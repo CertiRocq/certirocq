@@ -1,5 +1,4 @@
-include ../config.mk
-COQOPTS = $(PLUGINOPTS) -R ../lib CertiRocq.Tests.lib
+COQOPTS = -R ../lib CertiRocq.Tests.lib
 
 # Benchmarks compiled and run by this directory.
 TESTS=$(shell cat TESTS)

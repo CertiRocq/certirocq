@@ -9,46 +9,26 @@ Require compcert.common.AST
         compcert.lib.Coqlib
         compcert.lib.Floats
         compcert.common.Globalenvs
-    (*    Int31*).
+       (* Int63*).
 
-Require Glue.glue
+(* Loaded before the module [common] of WasmCert, so that the extraction numbers the two
+   modules in the same way each time (see the extracted modules in dune) *)
+From CertiRocq Require LambdaBox_to_LambdaANF.common.
+
+From CertiRocq Require Glue.glue
         Compiler.pipeline.
 
-From Stdlib Require Import extraction.Extraction.
-Require Import VanillaExtrOCamlInt63 VanillaExtrOCamlFloats.
-From Stdlib Require Import ExtrOCamlPString.
+From MetaRocq.ErasurePlugin Require Import Erasure.
 (* Standard lib *)
-
-(** Extraction to Ocaml : use of basic Ocaml types: be careful that this should
-  the representation in ML should exactly match the one of certirocq.
-  E.g. no constructor swapping allowed.
-  *)
-
-Extract Inductive bool => bool [ true false ]. (* Swaps the constructors *)
-Extract Inductive unit => unit [ "()" ].
-Extract Inductive list => list [ "[]" "( :: )" ].
-Extract Inductive prod => "( * )" [ "" ].
-
-(** NB: The "" above is a hack, but produce nicer code than "(,)" *)
-
-(** Restore laziness of andb, orb.
-    NB: without these Extract Constant, andb/orb would be inlined
-    by extraction in order to have laziness, producing inelegant
-    (if ... then ... else false) and (if ... then true else ...).
-*)
-
-Extract Inlined Constant andb => "(&&)".
-Extract Inlined Constant orb => "(||)".
-
+From Stdlib Require Import ExtrOcamlBasic ExtrOCamlFloats ExtrOCamlInt63 ExtrOCamlPString.
+From Stdlib Require Import extraction.Extraction.
 From Stdlib Require Import ZArith NArith.
 
 Extraction Inline Program.Wf.Fix_F_sub.
 Extraction Inline Program.Wf.Fix_sub.
 
-Set Extraction KeepSingleton.
-
 (* Coqlib *)
-(* Extract Inlined Constant Coqlib.proj_sumbool => "(fun x -> x)". *)
+Extract Inlined Constant Coqlib.proj_sumbool => "(fun x -> x)".
 
 (* LambdaANF_to_Clight *)
 (* Extract Constant pipeline.print_Clight => "PrintClight.print_if". *)
@@ -66,6 +46,19 @@ Extract Constant AstCommon.timePhase =>
                let time = (Unix.gettimeofday() -. time) in
                Feedback.msg_debug (Pp.str (Printf.sprintf ""Time elapsed in %s:  %f"" (Caml_bytestring.caml_string_of_bytestring c) time));
                temp)".
+
+(* Int31
+Extract Inductive Int31.digits => "bool" [ "false" "true" ].
+Extract Inductive Int31.int31 => "int" [ "Camlrocq.Int31.constr" ] "Camlrocq.Int31.destr".
+Extract Constant Int31.twice => "Camlrocq.Int31.twice".
+Extract Constant Int31.twice_plus_one => "Camlrocq.Int31.twice_plus_one".
+Extract Constant Int31.compare31 => "Camlrocq.Int31.compare".
+Extract Constant Int31.On => "0".
+Extract Constant Int31.In => "1". *)
+
+(* Extract Inductive Decimal.int => "decimal_int" [ "DecimalPos" "DecimalNeg" ] "(fun hp hn d -> match d with DecimalPos p -> hp p | DecimalNeg p -> hn p)". *)
+(* Extract Inductive Hexadecimal.int => "hexadecimal_int" [ "HexadecimalPos" "HexadecimalNeg" ] "(fun hp hn d -> match d with HexadecimalPos p -> hp p | HexadecimalNeg p -> hn p)". *)
+(* Extract Inductive Number.int => "number_int" [ "IntDecimal" "IntHexadecimal" ] "(fun hp hn d -> match d with IntDecimal p -> hp p | IntHexadecimal p -> hn p)". *)
 
 Extraction Inline Equations.Prop.Classes.noConfusion.
 Extraction Inline Equations.Prop.Logic.eq_elim.
@@ -85,10 +78,16 @@ Extraction Blacklist config List String Nat Int Ast Universes UnivSubst Typing R
            Instances Classes Term Monad Coqlib Errors Compile Checker Eq Classes0 Numeral
            Uint63 Number Values Sorts.
 
+(* Cutting the dependency to R.
+Extract Inlined Constant Fcore_defs.F2R => "fun _ -> assert false".
+Extract Inlined Constant Fappli_IEEE.FF2R => "fun _ -> assert false".
+Extract Inlined Constant Fappli_IEEE.B2R => "fun _ -> assert false".
+Extract Inlined Constant Fappli_IEEE.round_mode => "fun _ -> assert false".
+Extract Inlined Constant Fcalc_bracket.inbetween_loc => "fun _ -> assert false". *)
+
 Set Warnings "-extraction-reserved-identifier".
 Set Warnings "-extraction-opaque-accessed".
 
-Set Extraction Output Directory ".".
 
 (* Extraction Library Zeven. *)
 (* Extraction Library Zeven. *)
@@ -98,7 +97,6 @@ Set Extraction Output Directory ".".
 (* Extraction Library SpecFloat. *)
 Separate Extraction FloatOps.Prim2SF.
 
-Set Extraction Output Directory "ExtractionVanilla".
 Separate Extraction
          Ctypes.merge_attributes Ctypes.remove_attributes Ctypes.build_composite_env
          Csyntax
@@ -114,9 +112,9 @@ Separate Extraction
          Erasure.default_dearging_config
          Glue.glue.generate_glue
          term.M.elements
-         Compiler.pipeline.show_IR.
+         Compiler.pipeline.show_IR
+         Compiler.pipeline.compile_Wasm.
 
 Recursive Extraction Library Ascii.
 Recursive Extraction Library BinPos.
 Recursive Extraction Library OrdersTac.
-

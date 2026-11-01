@@ -1,6 +1,6 @@
-include ../config.mk
-COQOPTS = $(PLUGINOPTS) -R ./ CertiRocq.Tests -R ../lib CertiRocq.Tests.lib
-CCOMPILER?=gcc
+COQOPTS = -R ./ CertiRocq.Tests -R ../lib CertiRocq.Tests.lib
+CCOMPILER ?= $(shell { command -v clang || command -v gcc; } 2>/dev/null)
+INCLUDE=../../runtime
 WARN_OPTS=-w -Wno-everything
 
 # Names of the tests
@@ -43,7 +43,7 @@ cleanexec:
 	rm -f ./*_opt[1-5]
 
 lib/Makefile:
-	cd ../lib; coq_makefile -f _CoqProject -o Makefile
+	cd ../lib; rocq makefile -f _CoqProject -o Makefile
 
 lib: ../lib/Makefile
 	$(MAKE) -C ../lib

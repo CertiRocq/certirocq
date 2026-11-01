@@ -1,91 +1,64 @@
 {
   lib,
   pkgs,
-  mkCoqDerivation,
-  coq,
+  mkRocqDerivation,
+  rocq-core,
   wasmcert,
-  coqprime,
   compcert,
-  metarocq,
+  metarocq-erasure-plugin,
+  metarocq-safechecker-plugin,
   ExtLib,
   version ? null,
 }:
 
 with lib;
 let
-  # The bootstrapped plugins and the CI files take no part in this build:
-  # leave them out, so that changing them reuses the cached package.
-  isSourceDir = v: isString v && hasPrefix "/" v;
-  ignored = [ "bootstrap" ".github" ".nix" ];
-  filtered = builtins.path {
-    name = "source";
-    path = version;
-    filter = path: _: !elem (removePrefix "${version}/" path) ignored;
-  };
+  # The theories, the optimized plugin and its runtime, and the vanilla plugin
+  packages = [ "rocq-certirocq" "rocq-certirocq-vanilla" ];
 in
-mkCoqDerivation ({
+(mkRocqDerivation {
   pname = "CertiRocq";
+  owner = "CertiRocq";
+  repo = "certirocq";
+  opam-name = "rocq-certirocq";
+  useDune = true;
   mlPlugin = true;
 
   inherit version;
   releaseRev = v: "v${v}";
 
-  nativeBuildInputs = [
-    pkgs.clang
-    pkgs.python3
-  ];
-
   propagatedBuildInputs = [
+    # Used by the runtime, and by the programs compiled with its GMP bindings
+    pkgs.gmp
     wasmcert
-    coqprime
     compcert
     ExtLib
-    metarocq
+    metarocq-erasure-plugin
+    metarocq-safechecker-plugin
   ];
 
-  patchPhase = ''
-    patchShebangs ./configure.sh
-    patchShebangs ./clean_extraction.sh
-    patchShebangs ./make_plugin.sh
-  '';
-
-  configurePhase = ''
-    ./configure.sh local
-  '';
-
-  # The theories in parallel: a build phase of our own does not get the
-  # -j flag that the default one passes to make.
-  buildPhase = ''
-    runHook preBuild
-
-    make ''${enableParallelBuilding:+-j $NIX_BUILD_CORES}
-    make plugin
-    make cplugin
-
-    runHook postBuild
-  '';
-
-  installPhase = ''
-    runHook preInstall
-
-    OUTDIR=$out/lib/coq/${coq.coq-version}/user-contrib
-
-    DST=$OUTDIR/CertiRocq/Plugin/runtime make -C runtime install
-    COQLIBINSTALL=$OUTDIR make -C theories install
-    COQLIBINSTALL=$OUTDIR make -C libraries install
-    COQLIBINSTALL=$OUTDIR COQPLUGININSTALL=$OCAMLFIND_DESTDIR make -C plugins/plugin install
-    COQLIBINSTALL=$OUTDIR COQPLUGININSTALL=$OCAMLFIND_DESTDIR make -C plugins/cplugin install
-
-    runHook postInstall
-  '';
+  # The plugin invokes a C compiler to build the code it generates,
+  # so dependents need one too.
+  propagatedNativeBuildInputs = [
+    pkgs.clang
+  ];
 
   meta = {
     description = "CertiRocq";
     maintainers = with maintainers; [ womeier ];
     license = licenses.mit;
   };
-} // optionalAttrs (isSourceDir version) {
-  src = filtered;
-  # The bootstrap tests need the complete sources.
-  passthru.fullSrc = version;
+}).overrideAttrs (o: {
+  buildPhase = ''
+    runHook preBuild
+    dune build -p ${concatStringsSep "," packages} ''${enableParallelBuilding:+-j $NIX_BUILD_CORES}
+    runHook postBuild
+  '';
+  installPhase = ''
+    runHook preInstall
+    dune install --prefix=$out --libdir $OCAMLFIND_DESTDIR ${concatStringsSep " " packages}
+    mkdir $out/lib/coq/
+    mv $OCAMLFIND_DESTDIR/coq $out/lib/coq/${rocq-core.rocq-version}
+    runHook postInstall
+  '';
 })

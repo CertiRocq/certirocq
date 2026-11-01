@@ -1,6 +1,6 @@
-include ../config.mk
-COQOPTS = $(PLUGINOPTS) -R ./ CertiRocq.Tests
-CCOMPILER ?= gcc
+COQOPTS = -R ./ CertiRocq.Tests
+CCOMPILER ?= $(shell { command -v clang || command -v gcc; } 2>/dev/null)
+INCLUDE = ../../runtime
 WARN_OPTS = -w -Wno-everything
 
 TESTS=$(shell cat TESTS)
