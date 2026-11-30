@@ -150,9 +150,9 @@ Local Opaque translate_function.
 Record runtime_ok (ge : genv) : Prop :=
   { rt_structs : structs_ok ge;
     rt_gc : exists b fd,
-        Genv.find_symbol ge gcArgsId = Some b /\
+        Genv.find_symbol ge gcRootsId = Some b /\
         Genv.find_funct_ptr ge b = Some fd /\
-        type_of_fundef fd = gc_args_ty;
+        type_of_fundef fd = gc_roots_ty;
     rt_is_ptr : exists b,
         Genv.find_symbol ge isPtrId = Some b /\
         Genv.find_funct_ptr ge b
@@ -167,7 +167,7 @@ Definition has_functions (ge : genv) (defs : list (ident * globdef fundef type))
 
 (* No function of [e] or of the runtime has the identifier [id] *)
 Definition body_id_ok (e : exp) (id : ident) : Prop :=
-  ~ bound_var e id /\ id <> gcArgsId /\ id <> isPtrId.
+  ~ bound_var e id /\ id <> gcRootsId /\ id <> isPtrId.
 
 Lemma bodyId_ok e : (forall x, bound_var e x -> (100 <= x)%positive) -> body_id_ok e bodyId.
 Proof.
@@ -184,9 +184,9 @@ Section Program.
          (main : exp) : Prop :=
     { prog_structs : structs_ok ge;
       prog_gc : exists b fd,
-          Genv.find_symbol ge gcArgsId = Some b /\
+          Genv.find_symbol ge gcRootsId = Some b /\
           Genv.find_funct_ptr ge b = Some fd /\
-          type_of_fundef fd = gc_args_ty;
+          type_of_fundef fd = gc_roots_ty;
       prog_is_ptr : exists b,
           Genv.find_symbol ge isPtrId = Some b /\
           Genv.find_funct_ptr ge b
@@ -270,9 +270,9 @@ Section Program.
     - constructor.
       + exists (prog_comp_env p). split; [exact Hce | auto].
       + destruct (program_function
-                    p gcArgsId
-                    (External (extern "garbage_collect_args" gc_args_params tvoid)
-                              gc_args_params tvoid cc_default) Hnr) as (b & Hb & Hgcb).
+                    p gcRootsId
+                    (External (extern "garbage_collect_with_roots" gc_roots_params tvoid)
+                              gc_roots_params tvoid cc_default) Hnr) as (b & Hb & Hgcb).
         { rewrite Hdefs. apply Hincl. now left. }
         exists b. eexists. split; [exact Hb | split; [exact Hgcb | reflexivity]].
       + apply program_function; auto. rewrite Hdefs. apply Hincl. right. now left.
@@ -311,7 +311,7 @@ Section Program.
     constructor; [| constructor].
     - intros [Heq | Hin]; [discriminate |].
       apply in_app_or in Hin. destruct Hin as [Hin | [Heq | []]]; [| congruence].
-      apply (Hno gcArgsId); [reflexivity | auto].
+      apply (Hno gcRootsId); [reflexivity | auto].
     - intros Hin. apply in_app_or in Hin. destruct Hin as [Hin | [Heq | []]]; [| congruence].
       apply (Hno isPtrId); [reflexivity | auto].
     - apply list_norepet_append; auto using all_fun_name_norepet.
@@ -1484,7 +1484,7 @@ Section Correct.
         - reflexivity.
         - erewrite tinfo_address by (eauto; ofs_lia). exact Hsync2. }
       assert (Hrun_call : runs ge fn lenv
-                (Scall None (Evar gcArgsId gc_args_ty)
+                (Scall None (Evar gcRootsId gc_roots_ty)
                        [tinfo; const (Z.of_nat (length saved)) tvalue;
                         const (Z.of_nat n) tvalue]) le1 m1 le1 m2).
       { change le1 with (set_opttemp None wg le1) at 2.

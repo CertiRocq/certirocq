@@ -435,7 +435,7 @@ void garbage_collect(struct thread_info *ti)
   abort_with("Ran out of generations\n");
 }
 
-void garbage_collect_args(struct thread_info *ti, value n, value nalloc)
+void garbage_collect_with_roots(struct thread_info *ti, value n, value nalloc)
 /* See the header file for the interface-spec of this function. */
 {
   struct stack_frame frame;

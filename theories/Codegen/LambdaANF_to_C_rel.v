@@ -386,11 +386,11 @@ Section Relation.
                      exists w, Mem.load Mptr m' (free_block h) (free_start h + 8 * i)
                                = Some (Vlong w)) ->
           gc_inv (alloc_block h n) m' tb tofs;
-      (* [garbage_collect_args(tinfo, n, nalloc)] returns with room for [nalloc] words.
+      (* [garbage_collect_with_roots(tinfo, n, nalloc)] returns with room for [nalloc] words.
          The first [n] words of [tinfo->args] are roots. The function may be external or
          defined in the program. *)
       gc_collect : forall b fd tb tofs h fs m n nalloc,
-          Genv.find_symbol ge gcArgsId = Some b ->
+          Genv.find_symbol ge gcRootsId = Some b ->
           Genv.find_funct_ptr ge b = Some fd ->
           tinfo_ok h fs m tb tofs ->
           0 <= n <= max_args ->

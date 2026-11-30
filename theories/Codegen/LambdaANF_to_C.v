@@ -36,7 +36,7 @@ Definition nextId       : ident := 10%positive.
 Definition rootId       : ident := 11%positive.
 Definition prevId       : ident := 12%positive.
 (* The functions of [gc_stack.h] that the code calls *)
-Definition gcArgsId     : ident := 13%positive.
+Definition gcRootsId    : ident := 13%positive.
 Definition isPtrId      : ident := 14%positive.
 (* The variables of a C function. [allocId] is also the variable for [tinfo->alloc]. *)
 Definition tinfoId      : ident := 15%positive.
@@ -52,7 +52,7 @@ Definition reserved_names (body_id : ident) (body_name : string) : list (ident *
   [ (threadInfoId, "thread_info"); (allocId, "alloc"); (limitId, "limit"); (heapId, "heap");
     (argsId, "args"); (fpId, "fp"); (nallocId, "nalloc"); (odataId, "odata");
     (stackFrameId, "stack_frame"); (nextId, "next"); (rootId, "root"); (prevId, "prev");
-    (gcArgsId, "garbage_collect_args"); (isPtrId, "certirocq_is_ptr");
+    (gcRootsId, "garbage_collect_with_roots"); (isPtrId, "certirocq_is_ptr");
     (tinfoId, "tinfo"); (frameId, "frame"); (rootsId, "roots"); (resultId, "result");
     (boxedId, "boxed"); (body_id, body_name); (mainId, "main") ].
 
@@ -88,9 +88,9 @@ Definition composites : list composite_definition :=
         Member_plain nallocId tuintnat;
         Member_plain odataId (tptr tvoid) ] noattr ].
 
-(* [void garbage_collect_args(struct thread_info *, value n, value nalloc)] *)
-Definition gc_args_params : list type := [tptr tinfoT; tvalue; tvalue].
-Definition gc_args_ty : type := Tfunction gc_args_params tvoid cc_default.
+(* [void garbage_collect_with_roots(struct thread_info *, value n, value nalloc)] *)
+Definition gc_roots_params : list type := [tptr tinfoT; tvalue; tvalue].
+Definition gc_roots_ty : type := Tfunction gc_roots_params tvoid cc_default.
 (* [_Bool certirocq_is_ptr(value)] *)
 Definition is_ptr_params : list type := [tvalue].
 Definition is_ptr_ty : type := Tfunction is_ptr_params tbool cc_default.
@@ -604,7 +604,7 @@ Section Translation.
                (Ebinop Olt (Ebinop Osub tinfo_limit alloc tintnat)
                        (const (Z.of_nat n) tintnat) tint)
                (save_args 0 saved ;;;
-                Scall None (Evar gcArgsId gc_args_ty)
+                Scall None (Evar gcRootsId gc_roots_ty)
                       [tinfo; const (Z.of_nat (length saved)) tvalue;
                        const (Z.of_nat n) tvalue] ;;;
                 load_args 0 saved ;;;
@@ -865,7 +865,7 @@ Definition external (name : string) (params : list type) (res : type) : globdef 
 
 (* The functions of [gc_stack.h] that the code calls *)
 Definition runtime_defs : list (ident * globdef fundef type) :=
-  [ (gcArgsId, external "garbage_collect_args" gc_args_params tvoid);
+  [ (gcRootsId, external "garbage_collect_with_roots" gc_roots_params tvoid);
     (isPtrId, external "certirocq_is_ptr" is_ptr_params tbool) ].
 
 (* The printed programs have no [types]: the printed file includes [gc_stack.h] *)
