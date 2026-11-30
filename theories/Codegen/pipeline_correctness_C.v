@@ -85,7 +85,7 @@ Section EndToEnd.
     runState (compile_Clight [] r) o w' = (compM.Ret (names, header, prog), w'') ->
     make_program bodyId composites (prog_defs prog) = compM.Ret pc ->
     forall v c t,
-      @bstep_fuel (anf_cenv r) nat fuel_res (nat * nat) trace_res (anf_env r) (anf_exp r) c
+      @bstep_fuel _ (anf_cenv r) nat fuel_res (nat * nat) trace_res (anf_env r) (anf_exp r) c
         (Res v) t ->
       body_evaluates v \/ collector_aborts.
   Proof.

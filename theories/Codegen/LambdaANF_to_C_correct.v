@@ -3805,6 +3805,9 @@ Section Correct.
       - intros rho' rho x p e r cin cout Hrho Hstep IH. subst.
         eapply prim_val_correct; eauto.
       - intros x v rho Hx. apply halt_correct. exact Hx.
+      - (* no primitive operation: the primitive environment is empty *)
+        intros vs rho' rho x f f' ys e v r cin cout Hys Hget.
+        cbn [prim_funs empty_prim_env] in Hget. rewrite M.gempty in Hget. discriminate.
       - (* no fuel for a step *)
         intros rho e c Hlt i st s le h m Hc Hi Htr Hinv Huse Hexp.
         apply lt_one in Hlt. subst c. right. intros k0 k _ _. eexists.
@@ -4559,7 +4562,7 @@ Corollary program_diverges
     closed_exp e ->
     collector_ok cenv ge gc_inv aborted ->
     is_ptr_spec ge ->
-    @diverge cenv fuel _ trace _ (M.empty val) e ->
+    @diverge _ cenv fuel _ trace _ (M.empty val) e ->
     exists b fn,
       Genv.find_symbol ge body_id = Some b /\
       Genv.find_funct_ptr ge b = Some (Internal fn) /\
@@ -4676,7 +4679,7 @@ Corollary compile_diverges
     body_id_ok e body_id ->
     collector_ok cenv ge gc_inv aborted ->
     is_ptr_spec ge ->
-    @diverge cenv fuel _ trace _ (M.empty val) e ->
+    @diverge _ cenv fuel _ trace _ (M.empty val) e ->
     exists b fn,
       Genv.find_symbol ge body_id = Some b /\
       Genv.find_funct_ptr ge b = Some (Internal fn) /\

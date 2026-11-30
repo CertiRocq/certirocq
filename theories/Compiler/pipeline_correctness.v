@@ -86,18 +86,18 @@ Qed.
 
 (** LambdaANF evaluation is preserved by extension of the constructor environment, and does not
     depend on the trace resource. *)
-Lemma bstep_fuel_transfer {cenv cenv' : ctor_env} {fuel trace trace' : Type}
+Lemma bstep_fuel_transfer {cenv cenv' : ctor_env} {HPE : PrimEnv} {fuel trace trace' : Type}
   {Hf : @fuel_resource fuel} {Ht : @trace_resource trace} {Ht' : @trace_resource trace'} :
   cenv_extends cenv cenv' ->
   forall rho e c r t,
-    @bstep_fuel cenv fuel Hf trace Ht rho e c r t ->
-    exists t', @bstep_fuel cenv' fuel Hf trace' Ht' rho e c r t'.
+    @bstep_fuel HPE cenv fuel Hf trace Ht rho e c r t ->
+    exists t', @bstep_fuel HPE cenv' fuel Hf trace' Ht' rho e c r t'.
 Proof.
   intros hext rho e c r t hev.
-  set (P := fun rho e c r (_ : trace) => exists t', @bstep cenv' fuel Hf trace' Ht' rho e c r t').
-  set (Q := fun rho e c r (_ : trace) => exists t', @bstep_fuel cenv' fuel Hf trace' Ht' rho e c r t').
+  set (P := fun rho e c r (_ : trace) => exists t', @bstep HPE cenv' fuel Hf trace' Ht' rho e c r t').
+  set (Q := fun rho e c r (_ : trace) => exists t', @bstep_fuel HPE cenv' fuel Hf trace' Ht' rho e c r t').
   revert rho e c r t hev.
-  apply (@bstep_fuel_ind' cenv fuel Hf trace Ht P Q); unfold P, Q; clear P Q; intros;
+  apply (@bstep_fuel_ind' HPE cenv fuel Hf trace Ht P Q); unfold P, Q; clear P Q; intros;
     repeat match goal with H : exists _, _ |- _ => destruct H end;
     try solve [eexists; econstructor; eauto using caseConsistent_extends].
 Qed.
@@ -403,7 +403,7 @@ Theorem CertiRocq_pipeline_correct (next_id : positive) (dbg : bool) (o : Option
     exists v_er v_tgt c t,
       erasure_obseq o p v v_er /\
       eval_eprogram final_wcbv_flags (erased_program o p) v_er /\
-      @bstep_fuel (anf_cenv r) nat fuel_res (nat * nat) trace_res (anf_env r) (anf_exp r) c
+      @bstep_fuel _ (anf_cenv r) nat fuel_res (nat * nat) trace_res (anf_env r) (anf_exp r) c
         (Res v_tgt) t /\
       obs_val (erased_tag_map o p) v_er v_tgt.
 Proof.
@@ -449,7 +449,7 @@ Proof.
     as (e'' & c'' & hanf' & [hterm _] & _).
   { rewrite hnv. apply Pos.lt_add_r. }
   rewrite hanf in hanf'. injection hanf' as <- <-.
-  apply (@bstep_fuel_transfer _ _ _ _ (nat * nat) _ _ trace_res (fun _ _ h => h)) in hev_anf
+  apply (@bstep_fuel_transfer _ _ _ _ _ (nat * nat) _ _ trace_res (fun _ _ h => h)) in hev_anf
     as [t_anf hev_anf].
   destruct (hterm _ _ _ hev_anf) as (v_tgt & c_tgt & t_tgt & hev_tgt & hv_tgt).
   have hext : cenv_extends (top_cenv default_ctor_tag default_ind_tag (inductive_env_east p_er.1))
@@ -599,7 +599,7 @@ Corollary CertiRocq_pipeline_total_correct (next_id : positive) (dbg : bool) (o 
       exists v_er v_tgt c t,
         erasure_obseq o p v v_er /\
         eval_eprogram final_wcbv_flags (erased_program o p) v_er /\
-        @bstep_fuel (anf_cenv r) nat fuel_res (nat * nat) trace_res (anf_env r) (anf_exp r) c
+        @bstep_fuel _ (anf_cenv r) nat fuel_res (nat * nat) trace_res (anf_env r) (anf_exp r) c
           (Res v_tgt) t /\
         obs_val (erased_tag_map o p) v_er v_tgt.
 Proof.
@@ -800,7 +800,7 @@ Theorem CertiRocq_pipeline_firstorder (next_id : positive) (dbg : bool) (o : Opt
     forall v,
       eval_template_program_mapping (Pipeline_utils.inductives_mapping o, p) v ->
       exists v_tgt c t,
-        @bstep_fuel (anf_cenv r) nat fuel_res (nat * nat) trace_res (anf_env r) (anf_exp r) c
+        @bstep_fuel _ (anf_cenv r) nat fuel_res (nat * nat) trace_res (anf_env r) (anf_exp r) c
           (Res v_tgt) t /\
         fo_value_ref (erased_program o p).1 (erased_tag_map o p)
           (ErasureCorrectness.compile_value_box (pcuic_env p) (pcuic_term p v) []) v_tgt.
