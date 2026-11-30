@@ -366,11 +366,12 @@ Lemma erasure_pipeline_pre econf imap p :
   ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥ ->
   Transform.pre (erasure_pipeline econf) (imap, p).
 Proof.
-  intros hmap hwt. apply certirocq_erasure_pipeline_pre.
-  split; [exact hmap|]. split; [exact hwt|].
-  cbv [PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn].
-  pose proof @PCUICSN.normalization.
-  split; typeclasses eauto.
+  intros hmap hwt. apply certirocq_erasure_pipeline_pre. unfold run_erase_program_pre.
+  destruct enable_typed_erasure;
+  (split; [exact hmap|]; split; [exact hwt|];
+   cbv [PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn untyped_normalization_pre];
+   pose proof @PCUICSN.normalization;
+   split; typeclasses eauto).
 Qed.
 
 (** ** The end-to-end theorem *)
