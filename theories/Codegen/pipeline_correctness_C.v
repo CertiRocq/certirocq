@@ -25,17 +25,23 @@ From CertiRocq.Codegen Require Import toplevel LambdaANF_to_C LambdaANF_to_C_rel
 Import ListNotations.
 
 (* What the C code generator ran on, when it succeeds on the LambdaANF program [r] *)
-Lemma Clight_trans_C_inv name prims nparam (r : LambdaANF_FullTerm) names header prog log :
-  Clight_trans_C name prims nparam r = (compM.Ret (names, header, prog), log) ->
+Lemma compile_Clight_inv prims (r : LambdaANF_FullTerm) (o : Options) w w' names header prog :
+  runState (compile_Clight prims r) o w = (compM.Ret (names, header, prog), w') ->
   exists penv nenv names0,
-    LambdaANF_to_C.compile name bodyId [] nparam penv (anf_exp r) (anf_cenv r) nenv
+    LambdaANF_to_C.compile (body_name o) bodyId [] (c_args o) penv (anf_exp r) (anf_cenv r) nenv
     = compM.Ret (names0, header, prog).
 Proof.
   destruct r as [[[[[[[[pr penv] cenv] ctag] itag] nenv] fenv] rho] e].
-  unfold Clight_trans_C, anf_exp, anf_cenv. cbn [fst snd].
-  destruct (LambdaANF_to_C.compile _ _ _ _ _ _ _ _) as [msg | [[names0 header0] prog0]] eqn:hcomp;
-    [discriminate |].
-  intros [= _ <- <- _]. exists penv, nenv, names0. exact hcomp.
+  unfold compile_Clight, Pipeline_utils.LiftErrorLogCertiRocqTrans, Pipeline_utils.timePhase_opt,
+    AstCommon.timePhase, anf_exp, anf_cenv.
+  cbv beta iota zeta delta [Monad.bind Monad.ret compM.MonadErrorT compM.MonadState compM.ask
+    compM.get compM.put Pipeline_utils.ret compM.runState compM.compM compM.errorT
+    Pipeline_utils.debug_msg Pipeline_utils.get_options].
+  destruct w.
+  destruct (debug o), (Pipeline_utils.time o); cbv beta iota zeta;
+    (destruct (LambdaANF_to_C.compile _ _ _ _ _ _ _ _)
+       as [msg | [[names0 header0] prog0]] eqn:hcomp; [discriminate |]);
+    intros [= _ <- <- _]; exists penv, nenv, names0; exact hcomp.
 Qed.
 
 Section EndToEnd.
@@ -68,11 +74,11 @@ Section EndToEnd.
       value_ref_C (anf_cenv r) pc v m' w.
 
   (* The C function computes every value that the LambdaANF program computes *)
-  Lemma pipeline_C_refines w w' names header prog log :
+  Lemma pipeline_C_refines w w' w'' names header prog :
     direct o = true ->
     (100 <= next_id)%positive ->
     runState (CertiRocq_pipeline next_id [] dbg p) o w = (compM.Ret r, w') ->
-    Clight_trans_C (body_name o) [] (c_args o) r = (compM.Ret (names, header, prog), log) ->
+    runState (compile_Clight [] r) o w' = (compM.Ret (names, header, prog), w'') ->
     make_program bodyId composites (prog_defs prog) = compM.Ret pc ->
     forall v c t,
       @bstep_fuel (anf_cenv r) nat fuel_res (nat * nat) trace_res (anf_env r) (anf_exp r) c
@@ -83,14 +89,14 @@ Section EndToEnd.
     destruct (CertiRocq_pipeline_scoping _ _ _ _ _ _ _ hdirect hrun)
       as (henv & hcl & hub & habove).
     rewrite henv in hev.
-    destruct (Clight_trans_C_inv _ _ _ _ _ _ _ _ hC) as (penv & nenv & names0 & hcomp).
+    destruct (compile_Clight_inv _ _ _ _ _ _ _ _ hC) as (penv & nenv & names0 & hcomp).
     assert (hids : forall x, Ensembles.In var (bound_var (anf_exp r)) x -> (100 <= x)%positive).
     { intros x hx. apply habove in hx. lia. }
     exact (compile_top_correct (fuel := nat) (trace := nat * nat) (anf_cenv r) pc gc_inv Hgc Hptr
              tb tofs h fs m Htinfo _ _ _ _ _ _ _ _ hcl hub hids hcomp hmk v c t hev).
   Qed.
 
-  Theorem CertiRocq_pipeline_C_correct w w' names header prog log :
+  Theorem CertiRocq_pipeline_C_correct w w' w'' names header prog :
     (* The source program is well-typed *)
     wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o) ->
     ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥ ->
@@ -100,7 +106,7 @@ Section EndToEnd.
     (100 <= next_id)%positive ->
     (* The pipeline and the C code generator succeed *)
     runState (CertiRocq_pipeline next_id [] dbg p) o w = (compM.Ret r, w') ->
-    Clight_trans_C (body_name o) [] (c_args o) r = (compM.Ret (names, header, prog), log) ->
+    runState (compile_Clight [] r) o w' = (compM.Ret (names, header, prog), w'') ->
     make_program bodyId composites (prog_defs prog) = compM.Ret pc ->
     forall v,
       eval_template_program_mapping (Pipeline_utils.inductives_mapping o, p) v ->
@@ -119,7 +125,7 @@ Section EndToEnd.
 
   (* For a program that computes a value of a first-order inductive type, the C function
      returns the layout of the tree of constructors of the source value *)
-  Theorem CertiRocq_pipeline_C_firstorder w w' names header prog log i u args :
+  Theorem CertiRocq_pipeline_C_firstorder w w' w'' names header prog i u args :
     (* The source program is well-typed *)
     wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o) ->
     ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥ ->
@@ -140,7 +146,7 @@ Section EndToEnd.
     (100 <= next_id)%positive ->
     (* The pipeline and the C code generator succeed *)
     runState (CertiRocq_pipeline next_id [] dbg p) o w = (compM.Ret r, w') ->
-    Clight_trans_C (body_name o) [] (c_args o) r = (compM.Ret (names, header, prog), log) ->
+    runState (compile_Clight [] r) o w' = (compM.Ret (names, header, prog), w'') ->
     make_program bodyId composites (prog_defs prog) = compM.Ret pc ->
     forall v,
       eval_template_program_mapping (Pipeline_utils.inductives_mapping o, p) v ->
