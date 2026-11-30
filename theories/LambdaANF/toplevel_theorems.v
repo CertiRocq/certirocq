@@ -485,7 +485,7 @@ End DPE.
 
 End ToplevelTheorems.
 
-Require Import ExtLib.Structures.Monad LambdaANF.toplevel.
+Require Import ExtLib.Structures.Monad LambdaANF.toplevel LambdaANF.tail_letapp_correct.
 Require Import LambdaANF.merge_dup_funs LambdaANF.merge_dup_funs_correct.
 Import MonadNotation.
 
@@ -592,6 +592,23 @@ Section Compose.
     apply max_var_le. now apply Included_Union_compat.
   Qed.
 
+  (* The rewritten [Eletapp] takes one step more than the [Eapp]: [inline_bound 1 1]
+     absorbs it, see [tail_letapp_correct.v]. [P] is any condition that holds with fewer
+     bound variables. *)
+  Lemma tail_letapp_correct P :
+    (forall e e' c, bound_var e' \subset bound_var e -> P e c -> P e' c) ->
+    correct cenv P P tail_letapp_trans.
+  Proof.
+    intros HP e c [Hun Hdis] Hmax HPe.
+    edestruct (tail_letapp_correct_top cenv e) as [Hun' [Hdis' [Hfv [Hbv Hrel]]]]; eauto.
+    do 2 eexists. split; [ reflexivity | ].
+    split; [ split; eassumption | ].
+    split. eapply Pos.le_lt_trans; [| eassumption ]. eapply max_var_le. sets.
+    split. eapply HP; eassumption.
+    eexists. econstructor 1. intros. eapply Hrel. eassumption. eassumption.
+    split. eapply inline_bound_compat. lia. eapply inline_bound_post_upper_bound.
+  Qed.
+
   Lemma correct_id_trans P :
     correct cenv P P id_trans.
   Proof.
@@ -612,6 +629,11 @@ Section Compose.
   Proof.
     intros Heq.
     unfold anf_pipeline.
+    eapply correct_cc_compose_l.
+
+    eapply correct_time.
+    now eapply tail_letapp_correct.
+
     eapply correct_cc_compose_l.
 
     eapply correct_time.
