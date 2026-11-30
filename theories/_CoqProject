@@ -89,9 +89,6 @@ LambdaANF/toplevel.v
 LambdaANF/toplevel_theorems.v
 
 # Codegen
-Codegen/tactics.v
-Codegen/LambdaANF_to_Clight.v
-Codegen/LambdaANF_to_Clight_stack.v
 Codegen/LambdaANF_to_C.v
 Codegen/LambdaANF_to_C_static.v
 Codegen/LambdaANF_to_C_rel.v

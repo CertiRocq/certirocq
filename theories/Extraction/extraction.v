@@ -11,6 +11,10 @@ Require compcert.common.AST
         compcert.common.Globalenvs
        (* Int63*).
 
+(* Loaded before the module [common] of WasmCert, so that the extraction numbers the two
+   modules as the plugin manifest lists them *)
+Require LambdaBox_to_LambdaANF.common.
+
 Require Glue.glue
         Compiler.pipeline.
 

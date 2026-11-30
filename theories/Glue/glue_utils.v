@@ -25,13 +25,92 @@ Require Import compcert.common.AST
 Require Import LambdaANF.term
                LambdaANF.identifiers
                LambdaANF.cps_show
-               LambdaANF_to_Clight
                compM.
 
 Import MonadNotation.
 Open Scope monad_scope.
 
 Definition main_ident : positive := 1.
+
+(** * C types and expressions of the compiled code *)
+
+(* The types [struct thread_info] and [struct thread_info *] *)
+Definition threadStructInf (threadInfIdent : ident) : type := Tstruct threadInfIdent noattr.
+Definition threadInf (threadInfIdent : ident) : type :=
+  Tpointer (threadStructInf threadInfIdent) noattr.
+
+Definition uintTy : type :=
+  Tint I32 Unsigned {| attr_volatile := false; attr_alignas := None |}.
+Definition ulongTy : type :=
+  Tlong Unsigned {| attr_volatile := false; attr_alignas := None |}.
+
+(* The type of values, and of pointers to values *)
+Definition val : type := talignas (if Archi.ptr64 then 3%N else 2%N) (tptr tvoid).
+Definition valPtr : type :=
+  Tpointer val {| attr_volatile := false; attr_alignas := None |}.
+Definition val_typ : xtype := if Archi.ptr64 then Xlong else Xany32.
+
+(* Integers of the size of a value *)
+Definition Init_int (x : Z) : init_data :=
+  if Archi.ptr64 then (Init_int64 (Int64.repr x)) else (Init_int32 (Int.repr x)).
+Definition make_cint (z : Z) (t : type) : expr :=
+  if Archi.ptr64 then Econst_long (Int64.repr z) t else (Econst_int (Int.repr z) t).
+Definition c_int (n : Z) (t : type) : expr :=
+  if Archi.ptr64
+    then Econst_long (Int64.repr n) t
+    else Econst_int (Int.repr n%Z) t.
+
+(* The type of a function that takes the thread info *)
+Definition funTy (threadInfIdent : ident) : type :=
+  Tfunction (cons (threadInf threadInfIdent) nil) Tvoid cc_default.
+
+(* The variable for the thread info, and the struct it points to *)
+Definition tinf (threadInfIdent tinfIdent : ident) : expr :=
+  Etempvar tinfIdent (threadInf threadInfIdent).
+Definition tinfd (threadInfIdent tinfIdent : ident) : expr :=
+  Ederef (tinf threadInfIdent tinfIdent) (threadStructInf threadInfIdent).
+
+Definition add (a b : expr) := Ebinop Oadd a b valPtr.
+
+(* The extern declaration of a function that has a name, and of a variable when [gv] is set *)
+Definition make_extern_decl
+           (nenv : name_env)
+           (def : positive * globdef Clight.fundef type)
+           (gv : bool)
+           : option (positive * globdef Clight.fundef type) :=
+  match def with
+  | (fIdent, Gfun (Internal f)) =>
+    (match M.get fIdent nenv with
+     | Some (nNamed f_string) =>
+       Some (fIdent, Gfun (External (EF_external (String.to_string f_string)
+                                                 (signature_of_type (type_of_params (fn_params f))
+                                                                    (fn_return f)
+                                                                    (fn_callconv f)))
+                                    (type_of_params (fn_params f)) (fn_return f) (fn_callconv f)))
+     | _ => None
+     end)
+  | (vIdent, Gvar (mkglobvar v_info v_init v_r v_v)) =>
+      if gv
+      then Some (vIdent, Gvar (mkglobvar v_info nil v_r v_v))
+      else None
+  | _ => None
+  end.
+
+Fixpoint make_extern_decls
+         (nenv : name_env)
+         (defs : list (positive * globdef Clight.fundef type))
+         (gv : bool)
+         : list (positive * globdef Clight.fundef type) :=
+  match defs with
+  | fdefs::defs' =>
+    let decls := make_extern_decls nenv defs' gv in
+    (match make_extern_decl nenv fdefs gv with
+    | Some decl =>
+      decl :: decls
+    | None => decls
+    end)
+  | nil => nil
+  end.
 
 Notation "'var' x" := (Etempvar x val) (at level 20).
 
