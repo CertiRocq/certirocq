@@ -20,6 +20,8 @@ The CPS conversion is not yet proved correct.
 - **fuel_sem.v** — Source fuel-based semantics for source terms and semantic
   facts used by the correctness proofs.
 
+- **eval_SI_to_fuel_sem.v** — Transformation from MetaRocq's step-indexed evaluation relation to the one defined in fuel_sem.v.
+
 - **wf.v** — Source-side well-formedness infrastructure used by the ANF proofs.
 
 - **anf_util.v** — Shared ANF proof utilities:
@@ -39,8 +41,15 @@ The CPS conversion is not yet proved correct.
   used to lift expression-level correctness to programs with translated global
   declarations.
 
+- **anf_scoping.v** — The program produced by ANF conversion is closed and
+  has unique bindings.
+
 - **anf_toplevel.v** — End-to-end theorems for the top-level executable
   ANF conversion.
+
+- **anf_cenv.v** — Constructor environments: ANF conversion keeps the one
+  computed from the inductive declarations, and the LambdaANF pipeline only
+  extends it with fresh tags.
 
 ## Design Notes
 

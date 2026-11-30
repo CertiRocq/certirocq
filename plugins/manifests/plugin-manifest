@@ -114,6 +114,7 @@ MRPrelude
 MROption
 MRList
 MRProd
+MRClasses
 SemiLattice
 ReflectEq
 MRCompare
@@ -242,8 +243,24 @@ EBeta
 ECoInductiveToInductive
 EImplementBox
 EImplementLazyForce
+EPushForce
 EConstantsToValues
 ETransform
+GuardedToUnguardedFix
+RebuildWfEnv
+RemoveParams
+RemoveMatchOnBox
+InlineProjections
+ConstructorsAsBlocks
+CoInductiveToInductive
+PushForce
+ReorderCstrs
+Unboxing
+Inlining
+ConstsToValues
+ImplementBox
+ImplementLazyForce
+CheckWellformed
 Erasure0
 
 ZArith_dec
