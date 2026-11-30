@@ -1,8 +1,8 @@
 (* Lemmas about the relation of [LambdaANF_to_C_rel] and the memory of CompCert. *)
 
 From Stdlib Require Import ZArith.ZArith Lists.List micromega.Lia.
-From compcert Require Import lib.Coqlib lib.Maps lib.Integers common.AST common.Values
-     common.Memory common.Events common.Globalenvs common.Smallstep
+From compcert Require Import lib.Coqlib lib.Maps lib.Integers lib.Floats common.AST common.Values
+     common.Memdata common.Memory common.Events common.Globalenvs common.Smallstep
      cfrontend.Ctypes cfrontend.Clight Clightdefs.
 From MetaRocq.Utils Require Import bytestring.
 From CertiRocq.Common Require Import compM.
@@ -19,6 +19,25 @@ Local Arguments Z.sub : simpl never.
 
 Lemma ptr64 : Archi.ptr64 = true.
 Proof. reflexivity. Qed.
+
+(* A float that is stored is read back as the word of its bits *)
+Lemma load_store_float m b o f m' :
+  Mem.store Mfloat64 m b o (Vfloat f) = Some m' -> (8 | o) ->
+  Mem.load Mptr m' b o = Some (Vlong (Float.to_bits f)).
+Proof.
+  intros Hst Hal.
+  assert (Hva : Mem.valid_access m' Mptr b o Readable).
+  { destruct (Mem.store_valid_access_3 _ _ _ _ _ _ Hst) as [Hp _]. split; [| exact Hal].
+    intros i Hi. eapply Mem.perm_store_1; [exact Hst |].
+    eapply Mem.perm_implies; [apply Hp; exact Hi | constructor]. }
+  destruct (Mem.valid_access_load _ _ _ _ Hva) as [v Hv]. rewrite Hv. f_equal.
+  apply Mem.load_result in Hv. subst v.
+  rewrite (Mem.store_mem_contents _ _ _ _ _ _ Hst), PMap.gss.
+  replace (size_chunk_nat Mptr) with (length (encode_val Mfloat64 (Vfloat f)))
+    by (rewrite encode_val_length; reflexivity).
+  rewrite Mem.getN_setN_same.
+  exact (decode_encode_val_general (Vfloat f) Mfloat64 Mptr).
+Qed.
 
 (* Arithmetic with the offsets of the fields *)
 Ltac ofs_lia :=
@@ -96,6 +115,8 @@ Section Properties.
     - now constructor.
     - econstructor; eauto.
     - econstructor; eauto.
+    - now constructor.
+    - eapply Repr_raw; eauto.
     - constructor.
     - econstructor; eauto.
   Qed.
@@ -116,6 +137,13 @@ Section Properties.
         intros i Hi. apply H3. change (size_chunk Mptr) with 8 in Hi. lia.
       + apply H6. intros i Hi. apply H3. lia.
     - econstructor; eauto.
+    - now constructor.
+    - eapply Repr_raw; eauto.
+      + eapply Mem.load_unchanged_on; eauto.
+        intros i Hi. apply H3. change (size_chunk Mptr) with 8 in Hi. lia.
+      + intros i w Hn. eapply Mem.load_unchanged_on; [exact Hun | | apply H5; exact Hn].
+        intros j Hj. apply H3. change (size_chunk Mptr) with 8 in Hj.
+        assert (i < length ws)%nat by (apply nth_error_Some; congruence). lia.
     - constructor.
     - simpl length in H4. econstructor.
       + eapply Mem.load_unchanged_on; eauto.
@@ -827,6 +855,83 @@ Section Properties.
         * rewrite <- Hlen. exact Hroom.
         * rewrite <- Hlen. exact Hst.
         * exact Hws.
+  Qed.
+
+  (* A header of raw data and the integers [ws], written at the start of the free space,
+     lay out the primitive value [p], and keep the data and the thread info *)
+  Lemma new_raw_block_repr F h fs m m' tb tofs p ord ws :
+    tinfo_wf h fs m tb tofs ->
+    prim_block p = Some (ord, ws) ->
+    max_block_ordinal < ord <= 255 -> ws <> [] ->
+    free_start h + 8 * (Z.of_nat (length ws) + 1) <= free_end h ->
+    Mem.unchanged_on
+      (fun b o => ~ (b = free_block h /\
+                     free_start h <= o < free_start h + 8 * (Z.of_nat (length ws) + 1))) m m' ->
+    (forall b, keeps_perm m m' b) ->
+    Mem.load Mptr m' (free_block h) (free_start h)
+    = Some (Vlong (Int64.repr (block_header ord (Z.of_nat (length ws))))) ->
+    (forall i w, nth_error ws i = Some w ->
+                 Mem.load Mptr m' (free_block h) (free_start h + 8 + 8 * Z.of_nat i)
+                 = Some (Vlong w)) ->
+    repr_val F (alloc_block h (Z.of_nat (length ws))) m' (Vprim p)
+             (Vptr (free_block h) (Ptrofs.repr (free_start h + 8))) /\
+    data_kept h m (alloc_block h (Z.of_nat (length ws))) m' /\
+    tinfo_wf (alloc_block h (Z.of_nat (length ws))) fs m' tb tofs.
+  Proof.
+    intros Hwf Hp Hord Hnil Hroom Hun Hkp Hhdr Hws.
+    pose proof (wf_free _ _ _ _ _ _ _ _ Hwf) as [Hheap [Hs He] Hsize Hal Hpm].
+    assert (Hk : data_kept h m (alloc_block h (Z.of_nat (length ws))) m').
+    { split; [| apply heap_le_alloc_block; lia].
+      eapply Mem.unchanged_on_implies; [exact Hun |].
+      intros b o [_ Hlt] _ [Hb Ho]. specialize (Hlt Hb). lia. }
+    assert (Hu : Ptrofs.unsigned (Ptrofs.repr (free_start h + 8)) = free_start h + 8).
+    { apply Ptrofs.unsigned_repr. lia. }
+    split; [| split; [exact Hk |]].
+    - (* the new block *)
+      eapply Repr_raw; eauto; rewrite Hu.
+      + simpl. right. split; reflexivity.
+      + lia.
+      + lia.
+      + intros o Ho. split; auto. unfold alloc_block; simpl. intros _. lia.
+      + replace (free_start h + 8 - 8) with (free_start h) by lia. exact Hhdr.
+      + exact Hws.
+    - (* the thread info *)
+      assert (Hwf1 : tinfo_wf h fs m' tb tofs).
+      { eapply tinfo_wf_region
+          with (R := fun b o => b = free_block h /\
+                                free_start h <= o < free_start h + 8 * (Z.of_nat (length ws) + 1));
+          eauto.
+        intros b o [-> Ho] Hdep.
+        destruct (tinfo_dep_inv _ _ _ _ _ _ _ Hwf Hdep) as [[_ Hn] | [(Hnh & _) | [Hb _]]].
+        - apply Hn. split; [reflexivity | lia].
+        - contradiction.
+        - rewrite Hb in Hheap. eapply wf_block; eauto. }
+      destruct Hwf1 as [Hrange Hperm Hblock Hlimit Hfree Hfp Hfs Hvalid Hgc1].
+      constructor; auto.
+      + destruct Hfree as [? [? ?] ? Hal' Hp'].
+        constructor; unfold alloc_block; simpl; auto; try lia.
+        * apply Z.divide_add_r; auto. apply Z.divide_factor_l.
+        * intros o Ho. apply Hp'. lia.
+      + rewrite Forall_forall in *. intros fr Hin.
+        destruct (Hfs fr Hin) as [? ? ? ? Hv ? ? ?]. constructor; auto.
+        intros i Hi. destruct (Hv i Hi) as (w & Hw & Hval). exists w. split; auto.
+        eapply is_value_kept; [| exact Hval].
+        split; [apply Mem.unchanged_on_refl | apply heap_le_alloc_block; lia].
+      + (* the collector's invariant *)
+        apply (gc_alloc_raw _ _ _ Hcol h m m' tb tofs ord (Z.of_nat (length ws))).
+        * exact (wf_gc _ _ _ _ _ _ _ _ Hwf).
+        * exact Hord.
+        * destruct ws; [contradiction | simpl; lia].
+        * exact Hroom.
+        * exact Hun.
+        * intros b o k q Hq. apply Hkp. exact Hq.
+        * exact Hhdr.
+        * intros i Hi. destruct (nth_error ws (Z.to_nat (i - 1))) as [w |] eqn:Hn.
+          -- exists w.
+             replace (free_start h + 8 * i)
+               with (free_start h + 8 + 8 * Z.of_nat (Z.to_nat (i - 1))) by lia.
+             apply Hws. exact Hn.
+          -- apply nth_error_None in Hn. lia.
   Qed.
 
   (** * The collector *)

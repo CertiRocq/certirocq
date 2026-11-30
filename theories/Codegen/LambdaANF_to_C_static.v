@@ -532,6 +532,14 @@ Qed.
 Local Open Scope Z_scope.
 
 (* The low 8 bits of a header are the ordinal *)
+(* A string has at least the word of its padding *)
+Lemma string_words_not_nil s : string_words s <> [].
+Proof.
+  unfold string_words. generalize (map Uint63.to_Z (PrimStringAxioms.to_list s)) 0%nat 0.
+  induction l as [| c cs IH]; intros i w; cbn [string_words_aux]; [discriminate |].
+  destruct (Nat.eqb i 7); [discriminate | apply IH].
+Qed.
+
 Lemma header_tag ord n :
   0 <= ord <= max_block_ordinal -> 0 <= n ->
   Int64.unsigned (Int64.and (Int64.repr (block_header ord n)) (Int64.repr 255)) = ord.

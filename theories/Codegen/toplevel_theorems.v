@@ -100,14 +100,13 @@ Section Refinement.
     closed_exp e ->
     unique_bindings e ->
     (forall x, x \in bound_var e -> (100 <= x)%positive) ->
-    no_prims e ->
     compile body_name bodyId [] nparam prims e cenv nenv = Ret (names, header, prog) ->
     make_program bodyId composites (prog_defs prog) = Ret p ->
     refines_C e.
   Proof.
-    intros Hcl Hub Hid Hnp Hcomp Hmk.
+    intros Hcl Hub Hid Hcomp Hmk.
     destruct (compile_correct (fuel := fuel) (trace := trace)
-                              _ _ _ _ _ _ _ _ _ _ _ gc_inv Hcomp Hmk Hid Hub Hcl Hnp
+                              _ _ _ _ _ _ _ _ _ _ _ gc_inv Hcomp Hmk Hid Hub Hcl
                               (bodyId_ok e Hid) Hgc Hptr)
       as (b & body & Hb & Hbody & _ & Hcorrect).
     intros v c t Hstep.
@@ -123,15 +122,14 @@ Section Refinement.
     closed_exp e ->
     unique_bindings e ->
     (forall x, x \in bound_var e -> (100 <= x)%positive) ->
-    no_prims e ->
     compile body_name bodyId [] nparam prims e cenv nenv = Ret (names, header, prog) ->
     make_program bodyId composites (prog_defs prog) = Ret p ->
     diverge cenv (M.empty val) e ->
     diverges_C.
   Proof.
-    intros Hcl Hub Hid Hnp Hcomp Hmk Hdiv n.
+    intros Hcl Hub Hid Hcomp Hmk Hdiv n.
     destruct (compile_correct (fuel := fuel) (trace := trace)
-                              _ _ _ _ _ _ _ _ _ _ _ gc_inv Hcomp Hmk Hid Hub Hcl Hnp
+                              _ _ _ _ _ _ _ _ _ _ _ gc_inv Hcomp Hmk Hid Hub Hcl
                               (bodyId_ok e Hid) Hgc Hptr)
       as (b & body & Hb & Hbody & _ & Hcorrect).
     destruct (fuel_for_steps e n) as [c Hc]. destruct (Hdiv c) as [t Hstep].
@@ -183,7 +181,6 @@ Section Refinement.
     closed_exp e1 ->
     unique_bindings e1 ->
     (forall y, y \in bound_var e1 -> (100 <= y)%positive) ->
-    no_prims e1 ->
 
     occurs_free e2 \subset [set x] ->
     closed_fundefs (functions e2) ->
@@ -191,7 +188,6 @@ Section Refinement.
     (forall y, y \in bound_var e2 -> (100 <= y)%positive) ->
     (100 <= x)%positive ->
     ~ x \in bound_var e2 ->
-    no_prims e2 ->
 
     compile name1 id1 [] nparam prims1 e1 cenv nenv1 = Ret (names1, header1, prog1) ->
     compile name2 id2 [x] nparam prims2 e2 cenv nenv2 = Ret (names2, header2, prog2) ->
@@ -200,7 +196,7 @@ Section Refinement.
 
     refines_link_C (rel_comp.link lf x e1 e2).
   Proof.
-    intros Hcl1 Hub1 Hid1 Hnp1 Hfv2 Hfuns2 Hub2 Hid2 Hx Hxb Hnp2 Hcomp1 Hcomp2 Hnparam
+    intros Hcl1 Hub1 Hid1 Hfv2 Hfuns2 Hub2 Hid2 Hx Hxb Hcomp1 Hcomp2 Hnparam
            (Hrt & Hhas1 & Hhas2).
     destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp1 Hrt Hhas1)
       as (tmp1 & Htmp1 & _ & Hprog1).
@@ -208,7 +204,7 @@ Section Refinement.
       as (tmp2 & Htmp2 & Himp2 & Hprog2).
     destruct (link_correct (fuel := fuel) (trace := trace)
                            nparam prims1 prims2 cenv tmp1 tmp2 ge gc_inv lf x e1 e2 id1 id2
-                           Hprog1 Hprog2 Htmp1 Htmp2 Hnparam Hid1 Hub1 Hcl1 Hnp1 Hid2 Hub2 Hnp2
+                           Hprog1 Hprog2 Htmp1 Htmp2 Hnparam Hid1 Hub1 Hcl1 Hid2 Hub2
                            Hfv2 Hfuns2)
       as (b1 & fn1 & b2 & fn2 & Hb1 & Hfn1 & Hb2 & Hfn2 & Hlink); auto.
     { split; [exact Hx | apply Himp2; now left]. }
@@ -228,7 +224,6 @@ Section Refinement.
     closed_exp e1 ->
     unique_bindings e1 ->
     (forall y, y \in bound_var e1 -> (100 <= y)%positive) ->
-    no_prims e1 ->
 
     occurs_free e2 \subset [set x] ->
     closed_fundefs (functions e2) ->
@@ -236,7 +231,6 @@ Section Refinement.
     (forall y, y \in bound_var e2 -> (100 <= y)%positive) ->
     (100 <= x)%positive ->
     ~ x \in bound_var e2 ->
-    no_prims e2 ->
 
     compile name1 id1 [] nparam prims1 e1 cenv nenv1 = Ret (names1, header1, prog1) ->
     compile name2 id2 [x] nparam prims2 e2 cenv nenv2 = Ret (names2, header2, prog2) ->
@@ -246,7 +240,7 @@ Section Refinement.
     diverge cenv (M.empty val) (rel_comp.link lf x e1 e2) ->
     diverges_link_C.
   Proof.
-    intros Hcl1 Hub1 Hid1 Hnp1 Hfv2 Hfuns2 Hub2 Hid2 Hx Hxb Hnp2 Hcomp1 Hcomp2 Hnparam
+    intros Hcl1 Hub1 Hid1 Hfv2 Hfuns2 Hub2 Hid2 Hx Hxb Hcomp1 Hcomp2 Hnparam
            (Hrt & Hhas1 & Hhas2) Hdiv n.
     destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp1 Hrt Hhas1)
       as (tmp1 & Htmp1 & _ & Hprog1).
@@ -254,7 +248,7 @@ Section Refinement.
       as (tmp2 & Htmp2 & Himp2 & Hprog2).
     destruct (link_correct (fuel := fuel) (trace := trace)
                            nparam prims1 prims2 cenv tmp1 tmp2 ge gc_inv lf x e1 e2 id1 id2
-                           Hprog1 Hprog2 Htmp1 Htmp2 Hnparam Hid1 Hub1 Hcl1 Hnp1 Hid2 Hub2 Hnp2
+                           Hprog1 Hprog2 Htmp1 Htmp2 Hnparam Hid1 Hub1 Hcl1 Hid2 Hub2
                            Hfv2 Hfuns2)
       as (b1 & fn1 & b2 & fn2 & Hb1 & Hfn1 & Hb2 & Hfn2 & Hlink); auto.
     { split; [exact Hx | apply Himp2; now left]. }

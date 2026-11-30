@@ -2,17 +2,39 @@
    with its roots, and calls. *)
 
 From Stdlib Require Import ZArith.ZArith Lists.List.
-From compcert Require Import lib.Coqlib lib.Maps lib.Integers common.AST common.Values
+From compcert Require Import lib.Coqlib lib.Maps lib.Integers lib.Floats common.AST common.Values
      common.Memory common.Events common.Globalenvs common.Smallstep
      cfrontend.Ctypes cfrontend.Clight Clightdefs.
 From MetaRocq.Utils Require Import bytestring.
-From CertiRocq.Common Require Import compM.
+From CertiRocq.Common Require Import compM AstCommon.
 From CertiRocq.LambdaANF Require Import term algebra eval.
 From CertiRocq.Codegen Require Import LambdaANF_to_C.
 
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope bs_scope.
+
+(** * Primitive values *)
+
+(* The ordinals of [float_header] and [string_header] *)
+Definition float_ordinal : Z := 253.
+Definition string_ordinal : Z := 252.
+
+(* A primitive integer is a word *)
+Definition prim_word (p : primitive_value) : option int64 :=
+  match projT1 p as t return prim_value t -> option int64 with
+  | primInt => fun i => Some (int_value i)
+  | primFloat => fun _ => None
+  | primString => fun _ => None
+  end (projT2 p).
+
+(* A float or a string is a block of words that are not values: its ordinal and its words *)
+Definition prim_block (p : primitive_value) : option (Z * list int64) :=
+  match projT1 p as t return prim_value t -> option (Z * list int64) with
+  | primInt => fun _ => None
+  | primFloat => fun f => Some (float_ordinal, [Float.to_bits (float_value f)])
+  | primString => fun s => Some (string_ordinal, map Int64.repr (string_words s))
+  end (projT2 p).
 
 (** * Layout *)
 
@@ -132,6 +154,23 @@ Section Relation.
       Genv.find_funct_ptr ge b = Some fd ->
       F (Vfun rho fds f) fd ->
       repr_val F h m (Vfun rho fds f) (Vptr b Ptrofs.zero)
+  (* A primitive integer is a word *)
+  | Repr_int : forall p n,
+      prim_word p = Some n ->
+      repr_val F h m (Vprim p) (Vlong n)
+  (* A float or a string is a block whose words are the integers [ws] *)
+  | Repr_raw : forall p ord ws b ofs,
+      prim_block p = Some (ord, ws) ->
+      heap_objects h b (Ptrofs.unsigned ofs) ->
+      8 <= Ptrofs.unsigned ofs ->
+      Ptrofs.unsigned ofs + 8 * Z.of_nat (length ws) <= Ptrofs.max_unsigned ->
+      (forall o, Ptrofs.unsigned ofs - 8 <= o < Ptrofs.unsigned ofs + 8 * Z.of_nat (length ws) ->
+                 allocated h b o) ->
+      Mem.load Mptr m b (Ptrofs.unsigned ofs - 8)
+      = Some (Vlong (Int64.repr (block_header ord (Z.of_nat (length ws))))) ->
+      (forall i w, nth_error ws i = Some w ->
+                   Mem.load Mptr m b (Ptrofs.unsigned ofs + 8 * Z.of_nat i) = Some (Vlong w)) ->
+      repr_val F h m (Vprim p) (Vptr b ofs)
 
   (* [vs] are laid out at the words of block [b] from offset [o] *)
   with repr_fields (F : val -> fundef -> Prop) (h : heap) (m : mem)
@@ -331,6 +370,22 @@ Section Relation.
                     (Vlong (Int64.repr (block_header ord (Z.of_nat (length ws))))) = Some m0 ->
           store_words m0 (free_block h) (free_start h + 8) ws = Some m' ->
           gc_inv (alloc_block h (Z.of_nat (length ws))) m' tb tofs;
+      (* So are a header with an ordinal that the collector does not look inside ([No_scan]
+         in [gc_stack.h]) and [n] words that are integers *)
+      gc_alloc_raw : forall h m m' tb tofs ord n,
+          gc_inv h m tb tofs ->
+          max_block_ordinal < ord <= 255 ->
+          0 < n ->
+          free_start h + 8 * (n + 1) <= free_end h ->
+          Mem.unchanged_on (fun b o => ~ (b = free_block h /\
+                                          free_start h <= o < free_start h + 8 * (n + 1))) m m' ->
+          (forall b o k p, Mem.perm m b o k p -> Mem.perm m' b o k p) ->
+          Mem.load Mptr m' (free_block h) (free_start h)
+          = Some (Vlong (Int64.repr (block_header ord n))) ->
+          (forall i, 0 < i <= n ->
+                     exists w, Mem.load Mptr m' (free_block h) (free_start h + 8 * i)
+                               = Some (Vlong w)) ->
+          gc_inv (alloc_block h n) m' tb tofs;
       (* [garbage_collect_args(tinfo, n, nalloc)] returns with room for [nalloc] words.
          The first [n] words of [tinfo->args] are roots. The function may be external or
          defined in the program. *)

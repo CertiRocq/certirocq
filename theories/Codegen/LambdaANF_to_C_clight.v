@@ -808,6 +808,49 @@ Section Clight.
           rewrite Ptrofs.unsigned_repr by lia. exact Hst.
     Qed.
 
+    (* Stores the integers [ws] in the words of the block [x], from word number [i] *)
+    Lemma runs_store_consts le x b ofs : forall (ws : list Z) i m m',
+        le ! x = Some (Vptr b ofs) ->
+        Ptrofs.unsigned ofs + 8 * (Z.of_nat i + Z.of_nat (length ws)) <= Ptrofs.max_unsigned ->
+        store_words m b (Ptrofs.unsigned ofs + 8 * Z.of_nat i)
+                    (map (fun w => Vlong (Int64.repr w)) ws) = Some m' ->
+        runs f e (LambdaANF_to_C.store_words x i ws) le m le m'.
+    Proof.
+      induction ws as [| w ws IH]; intros i m m' Hle Hn Hst.
+      - inv Hst. apply runs_skip.
+      - simpl in Hst.
+        destruct (Mem.store Mptr m b _ (Vlong (Int64.repr w))) as [m1 |] eqn:Hm1; [| discriminate].
+        cbn [LambdaANF_to_C.store_words]. simpl in Hn. eapply runs_seq.
+        + eapply runs_assign.
+          * apply eval_index; [| reflexivity | reflexivity].
+            eapply eval_Ecast; [apply eval_Etempvar; exact Hle |].
+            apply sem_cast_word; [reflexivity | exact I].
+          * apply eval_const.
+          * reflexivity.
+          * reflexivity.
+          * exact I.
+          * rewrite field_address by lia. exact Hm1.
+        + apply IH; auto.
+          * lia.
+          * rewrite <- Hst. f_equal. lia.
+    Qed.
+
+    (* Stores the float [fl] in the first word of the block [x] *)
+    Lemma runs_store_float le m x b ofs fl m' :
+      le ! x = Some (Vptr b ofs) ->
+      Mem.store Mfloat64 m b (Ptrofs.unsigned ofs) (Vfloat fl) = Some m' ->
+      runs f e (Sassign (Ederef (Ecast (Etempvar x tvalue) (tptr tdouble)) tdouble)
+                        (Econst_float fl tdouble)) le m le m'.
+    Proof.
+      intros Hle Hst. split; [| discriminate]. intros k. apply star_one.
+      eapply step_assign.
+      - apply eval_Ederef. eapply eval_Ecast; [apply eval_Etempvar; exact Hle |].
+        apply sem_cast_word; [reflexivity | exact I].
+      - apply eval_Econst_float.
+      - reflexivity.
+      - eapply assign_loc_value; [reflexivity | exact Hst].
+    Qed.
+
   End Blocks.
 
   (** * Roots *)

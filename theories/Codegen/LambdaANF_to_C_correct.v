@@ -53,17 +53,6 @@ Proof.
   destruct e; simpl; intros H; try solve [constructor]. now inv H.
 Qed.
 
-(* An expression that the proof covers: it is not a primitive *)
-Definition good (e : exp) : Prop :=
-  match e with
-  | Eprim_val _ _ _ | Eprim _ _ _ _ => False
-  | _ => True
-  end.
-
-(* No primitive operations and no primitive values *)
-Definition no_prims (e : exp) : Prop :=
-  forall e', subterm_or_eq e' e -> good e'.
-
 (** * The C program *)
 
 Lemma composites_ok : exists ce, build_composite_env composites = Errors.OK ce.
@@ -379,6 +368,20 @@ Proof.
     apply Z.leb_le in Ho. inv H. right. auto.
 Qed.
 
+(* The block of a float or a string: the collector does not look inside it, and it has the
+   words that the generator counts *)
+Lemma prim_block_inv p ord ws :
+  prim_block p = Some (ord, ws) ->
+  max_block_ordinal < ord <= 255 /\ ws <> [] /\ prim_val_words p = S (length ws).
+Proof.
+  destruct p as [[| |] pv]; cbn [prim_block projT1 projT2]; intros H; [discriminate | |];
+    injection H as <- <-.
+  - split; [unfold max_block_ordinal, float_ordinal; lia |]. split; [discriminate | reflexivity].
+  - split; [unfold max_block_ordinal, string_ordinal; lia |]. split.
+    + intros Hnil. apply map_eq_nil in Hnil. exact (string_words_not_nil _ Hnil).
+    + cbn [prim_val_words projT1 projT2]. rewrite length_map. reflexivity.
+Qed.
+
 Lemma to_nat_zero {fuel : Type} {Hf : @fuel_resource fuel} :
   to_nat (@algebra.zero _ fuel _) = 0%nat.
 Proof.
@@ -412,7 +415,6 @@ Section Correct.
       bo_params_funs : forall x, In x ps -> M.get x fenv = None;
       bo_free : forall x, occurs_free e x -> In x ps \/ M.get x fenv <> None;
       bo_ids : forall x, bound_var e x \/ In x ps -> (100 <= x < tmp)%positive;
-      bo_sub : forall e', subterm_or_eq e' e -> good e';
       bo_depth : (depth e < ratio)%nat;
       bo_arity : Z.of_nat (length ps) <= max_args }.
 
@@ -736,7 +738,6 @@ Section Correct.
                              (100 <= x < tmp)%positive /\ M.get x fenv = None /\
                              ~ In x (st_slots st) /\ ~ occurs_free e x;
         eo_free : forall x, occurs_free e x -> (100 <= x < tmp)%positive;
-        eo_sub : forall e', subterm_or_eq e' e -> good e';
         eo_roots : (max_roots prims fenv e <= nroots)%nat;
         eo_loop : forall g ps, self = Some (g, ps) ->
                                calls_itself g (length ps) e = true -> loops = true }.
@@ -1221,19 +1222,12 @@ Section Correct.
 
     (** ** The expression *)
 
-    Lemma good_sub e e' :
-      (forall e0, subterm_or_eq e0 e -> good e0) -> dsubterm_e e' e ->
-      forall e0, subterm_or_eq e0 e' -> good e0.
-    Proof.
-      intros H Hd e0 He0. apply H. eapply rt_trans; [exact He0 |]. apply rt_step. exact Hd.
-    Qed.
-
     Lemma exp_ok_slots st st' e :
       exp_ok st e ->
       (forall x, In x (st_slots st') -> In x (st_slots st) \/ occurs_free e x) ->
       exp_ok st' e.
     Proof.
-      intros [Hu Hb Hfr Hs Hr Hl] Hsl. constructor; auto.
+      intros [Hu Hb Hfr Hr Hl] Hsl. constructor; auto.
       intros x Hx. destruct (Hb x Hx) as (H1 & H2 & H3 & H4).
       split; [exact H1 | split; [exact H2 | split; [| exact H4]]].
       intros Hin. destruct (Hsl x Hin); contradiction.
@@ -1242,7 +1236,6 @@ Section Correct.
     (* The expression after a binding of [x] *)
     Lemma exp_ok_bind st e x e' :
       exp_ok st e ->
-      dsubterm_e e' e ->
       unique_bindings e' -> bound_var e x -> ~ bound_var e' x ->
       (forall y, bound_var e' y -> bound_var e y) ->
       (forall y, occurs_free e' y -> y = x \/ occurs_free e y) ->
@@ -1250,12 +1243,11 @@ Section Correct.
       (forall g n, calls_itself g n e' = true -> calls_itself g n e = true) ->
       exp_ok st e'.
     Proof.
-      intros [Hu Hb Hfr Hs Hr Hl] Hd Hu' Hbx Hx Hbv Hfv Hmr Hci. constructor; auto.
+      intros [Hu Hb Hfr Hr Hl] Hu' Hbx Hx Hbv Hfv Hmr Hci. constructor; auto.
       - intros y Hy. destruct (Hb y (Hbv y Hy)) as (H1 & H2 & H3 & H4).
         split; [exact H1 | split; [exact H2 | split; [exact H3 |]]].
         intros Hfy. destruct (Hfv y Hfy) as [-> | Hfy']; contradiction.
       - intros y Hy. destruct (Hfv y Hy) as [-> | Hy']; [apply (Hb x Hbx) | auto].
-      - eapply good_sub; eauto.
       - lia.
       - intros g ps Hg Hc. eapply Hl; eauto.
     Qed.
@@ -1263,7 +1255,6 @@ Section Correct.
     (* The expression of a branch *)
     Lemma exp_ok_sub st e e' :
       exp_ok st e ->
-      dsubterm_e e' e ->
       unique_bindings e' ->
       (forall y, bound_var e' y -> bound_var e y) ->
       (forall y, occurs_free e' y -> occurs_free e y) ->
@@ -1271,11 +1262,10 @@ Section Correct.
       (forall g n, calls_itself g n e' = true -> calls_itself g n e = true) ->
       exp_ok st e'.
     Proof.
-      intros [Hu Hb Hfr Hs Hr Hl] Hd Hu' Hbv Hfv Hmr Hci. constructor; auto.
+      intros [Hu Hb Hfr Hr Hl] Hu' Hbv Hfv Hmr Hci. constructor; auto.
       - intros y Hy. destruct (Hb y (Hbv y Hy)) as (H1 & H2 & H3 & H4).
         split; [exact H1 | split; [exact H2 | split; [exact H3 |]]].
         intros Hfy. apply H4. auto.
-      - eapply good_sub; eauto.
       - lia.
       - intros g ps Hg Hc. eapply Hl; eauto.
     Qed.
@@ -2216,7 +2206,7 @@ Section Correct.
       apply Z.ltb_ge in Hmax.
       bind_inv Hc. apply Ret_inj in Hc. subst c. rename x into callee. rename E into Hcallee.
       (* the function *)
-      inversion Hrf as [| | ? ? ? b fd Hfp Hfr]; subst.
+      inversion Hrf as [| | ? ? ? b fd Hfp Hfr | |]; subst.
       destruct i as [| i']; [lia |].
       destruct (proj1 (fun_rel_S cenv ge nparam ratio gc_inv i' rho' fl f' fd) Hfr)
         as (t0 & xs0 & e0 & Hfind0 & Hty & Hcall).
@@ -2388,7 +2378,6 @@ Section Correct.
       - intros x Hx. destruct (bo_free _ _ Hbody x Hx) as [Hin | Hfn].
         + apply (bo_ids _ _ Hbody). now right.
         + apply Hfnames. exact Hfn.
-      - exact (bo_sub _ _ Hbody).
       - exact Hroots_body.
       - intros g ps Hg Hc. destruct (Hself g ps Hg) as (_ & _ & _ & Hl). congruence.
     Qed.
@@ -2400,7 +2389,6 @@ Section Correct.
     Proof.
       intros Hexp. pose proof (eo_unique _ _ Hexp) as Hub. inv Hub.
       apply (exp_ok_bind st (Econstr x t ys e) x e Hexp).
-      - constructor.
       - assumption.
       - constructor.
       - assumption.
@@ -2411,11 +2399,24 @@ Section Correct.
       - intros g n Hg. exact Hg.
     Qed.
 
+    Lemma exp_ok_prim_val st x p e : exp_ok st (Eprim_val x p e) -> exp_ok st e.
+    Proof.
+      intros Hexp. pose proof (eo_unique _ _ Hexp) as Hub. inv Hub.
+      apply (exp_ok_bind st (Eprim_val x p e) x e Hexp).
+      - assumption.
+      - constructor.
+      - assumption.
+      - intros z Hz. now constructor.
+      - intros z Hz. destruct (Pos.eq_dec z x) as [-> | Hne]; [now left | right].
+        apply Free_Eprim_val; [congruence | exact Hz].
+      - apply Nat.le_refl.
+      - intros g n Hg. exact Hg.
+    Qed.
+
     Lemma exp_ok_proj st x t n y e : exp_ok st (Eproj x t n y e) -> exp_ok st e.
     Proof.
       intros Hexp. pose proof (eo_unique _ _ Hexp) as Hub. inv Hub.
       apply (exp_ok_bind st (Eproj x t n y e) x e Hexp).
-      - constructor.
       - assumption.
       - constructor.
       - assumption.
@@ -2430,7 +2431,6 @@ Section Correct.
     Proof.
       intros Hexp. pose proof (eo_unique _ _ Hexp) as Hub. inv Hub.
       apply (exp_ok_bind st (Eletapp x f t ys e) x e Hexp).
-      - constructor.
       - assumption.
       - constructor.
       - assumption.
@@ -2448,7 +2448,6 @@ Section Correct.
       intros Hexp Hin. destruct (in_split _ _ Hin) as (cl1 & cl2 & ->).
       destruct (unique_bindings_Ecase_l _ _ _ _ _ (eo_unique _ _ Hexp)) as (Hue & _).
       apply (exp_ok_sub st (Ecase y (cl1 ++ (t, e) :: cl2)) e Hexp).
-      - econstructor. exact Hin.
       - exact Hue.
       - intros z Hz. eapply Bound_Ecase; eauto.
       - intros z Hz. eapply occurs_free_Ecase_Included; eauto.
@@ -2766,6 +2765,228 @@ Section Correct.
         + eapply exp_ok_slots; [exact Hexp' |]. intros z Hz. now left.
     Qed.
 
+    (* The code for a float or a string writes its block at the start of the free space *)
+    Lemma prim_block_run (x : var) p ord ws le h m :
+      prim_block p = Some (ord, ws) ->
+      x <> allocId ->
+      le ! allocId = Some (Vptr (free_block h) (Ptrofs.repr (free_start h))) ->
+      free_ok h m ->
+      free_start h + 8 * (Z.of_nat (length ws) + 1) <= free_end h ->
+      exists m',
+        runs ge fn lenv (prim_val x p) le m
+             (PTree.set allocId
+                        (Vptr (free_block h)
+                              (Ptrofs.repr (free_start h + 8 * (Z.of_nat (length ws) + 1))))
+                        (PTree.set x (Vptr (free_block h) (Ptrofs.repr (free_start h + 8))) le))
+             m' /\
+        Mem.unchanged_on
+          (fun b o => ~ (b = free_block h /\
+                         free_start h <= o < free_start h + 8 * (Z.of_nat (length ws) + 1)))
+          m m' /\
+        (forall b, keeps_perm m m' b) /\
+        Mem.load Mptr m' (free_block h) (free_start h)
+        = Some (Vlong (Int64.repr (block_header ord (Z.of_nat (length ws))))) /\
+        (forall j w, nth_error ws j = Some w ->
+                     Mem.load Mptr m' (free_block h) (free_start h + 8 + 8 * Z.of_nat j)
+                     = Some (Vlong w)).
+    Proof.
+      intros Hp Hx Hal [Hfh [Hfr1 Hfr2] Hfs Hfa Hfp] Hroom.
+      assert (Hofs : Ptrofs.unsigned (Ptrofs.repr (free_start h + 8)) = free_start h + 8).
+      { apply Ptrofs.unsigned_repr. lia. }
+      destruct (Mem.valid_access_store
+                  m Mptr (free_block h) (free_start h)
+                  (Vlong (Int64.repr (block_header ord (Z.of_nat (length ws)))))) as [m0 Hm0].
+      { split; [| exact Hfa]. intros o Ho. change (size_chunk Mptr) with 8 in Ho. apply Hfp. lia. }
+      assert (Hhdr0 : Mem.load Mptr m0 (free_block h) (free_start h)
+                      = Some (Vlong (Int64.repr (block_header ord (Z.of_nat (length ws)))))).
+      { erewrite Mem.load_store_same; [| exact Hm0]. reflexivity. }
+      assert (Hnew : runs ge fn lenv
+                          (new_block x (block_header ord (Z.of_nat (length ws)))
+                                     (Z.of_nat (length ws))) le m
+                          (PTree.set allocId
+                             (Vptr (free_block h)
+                                   (Ptrofs.repr (free_start h + 8 * (Z.of_nat (length ws) + 1))))
+                             (PTree.set x (Vptr (free_block h)
+                                                (Ptrofs.repr (free_start h + 8))) le))
+                          m0).
+      { apply runs_new_block; auto; lia. }
+      destruct p as [[| |] pv]; cbn [prim_block projT1 projT2] in Hp; [discriminate | |];
+        injection Hp as <- <-.
+      - (* a float *)
+        cbn [length] in *.
+        destruct (Mem.valid_access_store m0 Mfloat64 (free_block h) (free_start h + 8)
+                                         (Vfloat (float_value pv))) as [m' Hm'].
+        { split.
+          - intros o Ho. change (size_chunk Mfloat64) with 8 in Ho.
+            eapply Mem.perm_store_1; [exact Hm0 |]. apply Hfp. lia.
+          - change (align_chunk Mfloat64) with 4. destruct Hfa as [q Hq]. exists (2 * q + 2). lia. }
+        exists m'. split; [| split; [| split; [| split]]].
+        + unfold prim_val. cbn [projT1 projT2]. eapply runs_seq; [exact Hnew |].
+          eapply runs_store_float.
+          * rewrite PTree.gso by auto. apply PTree.gss.
+          * rewrite Hofs. exact Hm'.
+        + eapply Mem.unchanged_on_trans.
+          * eapply Mem.store_unchanged_on; [exact Hm0 |]. intros j Hj Hnot. apply Hnot.
+            change (size_chunk Mptr) with 8 in Hj. split; [reflexivity | lia].
+          * eapply Mem.store_unchanged_on; [exact Hm' |]. intros j Hj Hnot. apply Hnot.
+            change (size_chunk Mfloat64) with 8 in Hj. split; [reflexivity | lia].
+        + intros b o k q Hq. eapply Mem.perm_store_1; [exact Hm' |].
+          eapply Mem.perm_store_1; [exact Hm0 | exact Hq].
+        + rewrite <- Hhdr0. eapply Mem.load_store_other; [exact Hm' |]. right. left.
+          change (size_chunk Mptr) with 8. lia.
+        + intros j w Hj. destruct j as [| j]; [| destruct j; discriminate].
+          injection Hj as <-. rewrite Z.add_0_r.
+          eapply load_store_float; [exact Hm' |].
+          apply Z.divide_add_r; [exact Hfa | exists 1; reflexivity].
+      - (* a string *)
+        rewrite length_map in *.
+        destruct (store_words_exists (map (fun w => Vlong (Int64.repr w)) (string_words pv))
+                                     m0 (free_block h) (free_start h + 8)) as [m' Hm'].
+        { rewrite length_map. intros o Ho. eapply Mem.perm_store_1; [exact Hm0 |]. apply Hfp. lia. }
+        { apply Z.divide_add_r; [exact Hfa | exists 1; reflexivity]. }
+        pose proof (store_words_unchanged _ _ _ _ _ Hm') as Hun2. rewrite length_map in Hun2.
+        exists m'. split; [| split; [| split; [| split]]].
+        + unfold prim_val. cbn [projT1 projT2]. eapply runs_seq; [exact Hnew |].
+          eapply runs_store_consts with (b := free_block h) (ofs := Ptrofs.repr (free_start h + 8)).
+          * rewrite PTree.gso by auto. apply PTree.gss.
+          * rewrite Hofs. lia.
+          * rewrite Hofs.
+            replace (free_start h + 8 + 8 * Z.of_nat 0) with (free_start h + 8) by lia.
+            exact Hm'.
+        + eapply Mem.unchanged_on_trans.
+          * eapply Mem.store_unchanged_on; [exact Hm0 |]. intros j Hj Hnot. apply Hnot.
+            change (size_chunk Mptr) with 8 in Hj. split; [reflexivity | lia].
+          * eapply Mem.unchanged_on_implies; [exact Hun2 |].
+            intros b o Hnot _ [Hb Ho]. apply Hnot. split; [exact Hb | lia].
+        + intros b o k q Hq. eapply store_words_perm; [exact Hm' |].
+          eapply Mem.perm_store_1; [exact Hm0 | exact Hq].
+        + eapply Mem.load_unchanged_on; [exact Hun2 | | exact Hhdr0].
+          intros j Hj [_ Hr]. change (size_chunk Mptr) with 8 in Hj. lia.
+        + intros j w Hj. eapply store_words_load; [exact Hm' | | reflexivity].
+          rewrite nth_error_map in Hj |- *.
+          destruct (nth_error (string_words pv) j); [| discriminate].
+          injection Hj as <-. reflexivity.
+    Qed.
+
+    Lemma prim_val_correct rho (x : var) p e (c : fuel) r :
+      exp_correct (M.set x (Vprim p) rho) e c r 0 ->
+      exp_correct rho (Eprim_val x p e) c r 1.
+    Proof.
+      intros IH i st s le h m Hc Hi Htr Hinv Huse Hexp.
+      pose proof Hinv as (Hm & Hs & Htm).
+      pose proof (exp_ok_prim_val _ _ _ _ Hexp) as Hexp'.
+      destruct (eo_bound _ _ Hexp x) as (Hxr & Hxf & Hxs & Hxfree); [constructor |].
+      destruct (pipeline_ident x) as (Hx1 & Hx2 & _); [lia |].
+      assert (Huse' : uses_ok st e).
+      { intros z Hz. apply Huse. exact Hz. }
+      assert (Hfree' : forall z, occurs_free e z -> z = x \/ occurs_free (Eprim_val x p e) z).
+      { intros z Hz. destruct (Pos.eq_dec z x) as [-> | Hne]; [now left | right].
+        apply Free_Eprim_val; [congruence | exact Hz]. }
+      cbn [trans] in Htr.
+      destruct (prim_block p) as [[ord ws] |] eqn:Hp.
+      - (* a float or a string *)
+        destruct (prim_block_inv _ _ _ Hp) as (Hord & Hnil & Hwords).
+        rewrite Hwords in Htr. cbn [Nat.eqb] in Htr.
+        destruct (st_room st) eqn:Hroom; [| discriminate].
+        bind_inv_as Htr s' Htr'. apply Ret_inj in Htr. subst s.
+        assert (Hneed : alloc_need prims (Eprim_val x p e)
+                        = (S (length ws) + alloc_need prims e)%nat).
+        { cbn [alloc_need]. rewrite Hwords. reflexivity. }
+        destruct (ti_room _ _ _ _ _ _ _ Htm Hroom) as [Hal Hspace]. rewrite Hneed in Hspace.
+        pose proof (mi_wf _ _ _ _ _ Hm) as Hwf.
+        pose proof (wf_free _ _ _ _ _ _ _ _ Hwf) as Hfree.
+        pose proof Hfree as [Hfh [Hfr1 Hfr2] Hfs Hfa Hfp].
+        destruct (prim_block_run x p ord ws le h m Hp Hx2 Hal Hfree)
+          as (m' & Hrun & Hun & Hkp & Hhdr & Hws).
+        { lia. }
+        destruct (new_raw_block_repr cenv ge gc_inv Hgc (fun_rel i) h (cur_frames st) m m' tb tofs
+                                     p ord ws Hwf Hp Hord Hnil)
+          as (Hnew & Hk & Hwf'); auto.
+        { lia. }
+        set (h' := alloc_block h (Z.of_nat (length ws))) in *.
+        set (wx := Vptr (free_block h) (Ptrofs.repr (free_start h + 8))) in *.
+        set (le1 := PTree.set allocId
+                      (Vptr (free_block h)
+                            (Ptrofs.repr (free_start h + 8 * (Z.of_nat (length ws) + 1))))
+                      (PTree.set x wx le)) in *.
+        assert (Hun' : Mem.unchanged_on
+                         (fun b o => ~ (b = free_block h /\ free_start h <= o)) m m').
+        { eapply Mem.unchanged_on_implies; [exact Hun |].
+          intros b o Hnot _ [Hb Ho]. apply Hnot. split; [exact Hb | lia]. }
+        assert (Hrb : forall j, (j < length (st_slots st))%nat -> rb <> free_block h).
+        { intros j Hj Heq. assert (Hnr : nroots <> 0%nat) by (pose proof (so_nslots _ Hs); lia).
+          destruct (lo_heap _ _ (mi_locals _ _ _ _ _ Hm) Hnr) as [_ Hrh]. rewrite Heq in Hrh.
+          contradiction. }
+        assert (Hloc' : locals_ok h' m').
+        { destruct (mi_locals _ _ _ _ _ Hm) as [L1 L2 L3]. constructor.
+          - intros Hnr o Ho. apply Hkp. apply (L1 Hnr). exact Ho.
+          - intros Hnr o Ho. apply Hkp. apply (L2 Hnr). exact Ho.
+          - exact L3. }
+        assert (Hm1 : mem_inv i (LambdaANF_to_C.allocated st) (M.set x (Vprim p) rho) h' m').
+        { apply mem_inv_set; [| exact Hxs].
+          apply (mem_inv_kept i (LambdaANF_to_C.allocated st) rho h m h' m').
+          - eapply mem_inv_state; [exact Hm | reflexivity | reflexivity |].
+            intros Hd. simpl in Hd. discriminate.
+          - exact Hk.
+          - exact Hwf'.
+          - intros Hd. simpl in Hd. discriminate.
+          - intros j w0 Hj Hw0. eapply Mem.load_unchanged_on; [exact Hun' | | exact Hw0].
+            intros o _ [Heq _]. exact (Hrb j Hj Heq).
+          - exact Hloc'. }
+        assert (Htm1 : tmp_inv i (LambdaANF_to_C.allocated st) (M.set x (Vprim p) rho) e le1 h' m').
+        { destruct Htm as [T1 T2 T3 T4]. constructor.
+          - unfold le1. rewrite PTree.gso by discriminate. rewrite PTree.gso by congruence.
+            exact T1.
+          - intros _. split; [unfold le1; apply PTree.gss |].
+            unfold h', alloc_block. simpl. lia.
+          - intros z Hz Hfz. destruct (Pos.eq_dec z x) as [-> | Hne].
+            + exists (Vprim p). split; [apply M.gss |]. intros _. exists wx. split; [| exact Hnew].
+              unfold le1. rewrite PTree.gso by auto. apply PTree.gss.
+            + assert (Hz' : occurs_free (Eprim_val x p e) z).
+              { apply Free_Eprim_val; [congruence | exact Hz]. }
+              destruct (T3 z Hz' Hfz) as (v0 & Hv0 & Hw0). exists v0.
+              split; [rewrite M.gso; auto |].
+              intros Hns. destruct (Hw0 Hns) as (w0 & Hlw & Hr0). exists w0. split.
+              * unfold le1. rewrite PTree.gso; [rewrite PTree.gso; [exact Hlw | exact Hne] |].
+                apply (eo_free _ _ Hexp) in Hz'. unfold allocId. lia.
+              * eapply val_rel_kept; eauto.
+          - intros f0 Hf0. rewrite M.gso; [apply T4; exact Hf0 |]. intros ->. contradiction. }
+        assert (Hs1 : st_ok (LambdaANF_to_C.allocated st)).
+        { destruct Hs as [S1 S2 S3 S4 S5 S6]. constructor; auto. }
+        eapply outcome_after with (s1 := s') (le1 := le1) (h1 := h') (m1 := m');
+          [intros k; apply seq_star; exact Hrun
+          | | | | apply (IH i (LambdaANF_to_C.allocated st) s' le1 h' m'); auto].
+        + eapply step_ok_trans; [| apply step_ok_alloc; lia].
+          eapply (step_ok_region i st rho h m m'
+                    (fun b o => b = free_block h /\ free_start h <= o) Hm Hun' Hkp).
+          intros b o [-> Ho]. left. split; [exact Hfh |]. intros [_ Hlt].
+          specialize (Hlt eq_refl). lia.
+        + cbn [depth]. lia.
+        + lia.
+        + lia.
+        + split; [exact Hm1 | split; [exact Hs1 | exact Htm1]].
+        + eapply exp_ok_slots; [exact Hexp' |]. intros z Hz. now left.
+      - (* an integer *)
+        destruct p as [[| |] pv]; try discriminate.
+        cbn [prim_val_words projT1 projT2 Nat.eqb] in Htr.
+        bind_inv_as Htr s' Htr'. apply Ret_inj in Htr. subst s.
+        set (p := existT AstCommon.prim_value AstCommon.primInt pv) in *.
+        assert (Hr : val_rel i h m (Vprim p) (Vlong (int_value pv))).
+        { apply Repr_int. reflexivity. }
+        eapply outcome_after
+          with (s1 := s') (le1 := PTree.set x (Vlong (int_value pv)) le) (h1 := h) (m1 := m);
+          [intros k; apply seq_star; apply runs_set; constructor | apply step_ok_refl | | |
+           apply (IH i st s' (PTree.set x (Vlong (int_value pv)) le) h m); auto].
+        + cbn [depth]. lia.
+        + lia.
+        + lia.
+        + split; [| split; [exact Hs |]].
+          * apply mem_inv_set; auto.
+          * apply (tmp_inv_set i st rho (Eprim_val x p e) e le h m x _ _ Htm Hr Hx1 Hx2 Hxf).
+            -- exact Hfree'.
+            -- simpl. lia.
+    Qed.
+
     Lemma proj_correct rho (x : var) t n (y : var) e vs v0 (c : fuel) r :
       M.get y rho = Some (Vconstr t vs) -> nthN vs n = Some v0 ->
       exp_correct (M.set x v0 rho) e c r 0 ->
@@ -2784,7 +3005,7 @@ Section Correct.
       apply nthN_nth_error in Hn.
       assert (Hlt : (N.to_nat n < length vs)%nat).
       { apply nth_error_Some. intros Hnone. rewrite Hnone in Hn. discriminate. }
-      inversion Hry as [? ? Hrep | ? ? ord b ofs Hrep Hobj Hlo Hhi Hreg Hhdr Hfields |]; subst.
+      inversion Hry as [? ? Hrep | ? ? ord b ofs Hrep Hobj Hlo Hhi Hreg Hhdr Hfields | | |]; subst.
       { simpl in Hlt. lia. }
       destruct (repr_fields_nth _ _ _ _ _ _ _ _ Hfields _ _ Hn) as (w0 & Hw0 & Hr0).
       assert (Heval : eval_expr ge lenv le m (field (var_expr nparam fenv y) (Z.of_N n)) w0).
@@ -3042,7 +3263,8 @@ Section Correct.
                                       k lenv le m)
                         E0 (Clight.State fn (seq s_chk s_e) k' lenv le1 m) /\
                    (k' = k \/ exists rest, k' = Kseq rest (Kswitch k))).
-      { inversion Hry as [? ord Hrep' | ? ? ord b ofs Hrep' Hobj Hlo Hhi Hreg Hhdr Hfields |]; subst.
+      { inversion Hry
+          as [? ord Hrep' | ? ? ord b ofs Hrep' Hobj Hlo Hhi Hreg Hhdr Hfields | | |]; subst.
         - assert (Hr : rep = Constant ord) by congruence. subst rep.
           destruct (ctor_rep_of_inv _ _ _ Hrep)
             as (info & Hinfo & [(_ & Hle_ord & Hkind) | (_ & _ & Hkind)]); [| discriminate].
@@ -3514,9 +3736,8 @@ Section Correct.
         + eapply letapp_correct with (rc := OOT); eauto; simpl; auto.
       - intros rho B e r cin cout Hstep IH i st s le h m Hc Hi Htr.
         cbn [trans] in Htr. discriminate.
-      - intros rho' rho x p e r cin cout Hrho Hstep IH i st s le h m Hc Hi Htr Hinv Huse Hexp.
-        assert (Hg : good (Eprim_val x p e)) by (apply (eo_sub _ _ Hexp); apply rt_refl).
-        destruct Hg.
+      - intros rho' rho x p e r cin cout Hrho Hstep IH. subst.
+        eapply prim_val_correct; eauto.
       - intros x v rho Hx. apply halt_correct. exact Hx.
       - (* no fuel for a step *)
         intros rho e c Hlt i st s le h m Hc Hi Htr Hinv Huse Hexp.
@@ -3929,20 +4150,6 @@ End Correct.
 Lemma functions_free e x : occurs_free_fundefs (functions e) x -> occurs_free e x.
 Proof. destruct e; simpl; intros H; try solve [inv H]. now apply Free_Efun2. Qed.
 
-Lemma functions_subterm e e' : dsubterm_fds_e e' (functions e) -> subterm_or_eq e' e.
-Proof.
-  destruct e; simpl; intros H; try solve [inv H]. apply rt_step. apply dsubterm_fds. exact H.
-Qed.
-
-Lemma find_def_subterm : forall fds f t ps e,
-    find_def f fds = Some (t, ps, e) -> dsubterm_fds_e e fds.
-Proof.
-  induction fds as [g t0 ps0 e0 fds IH |]; simpl; intros f t ps e H; [| discriminate].
-  destruct (M.elt_eq f g).
-  - injection H as _ _ <-. apply dsubterm_cons.
-  - apply dsubterm_cons_fds. eauto.
-Qed.
-
 Lemma main_exp_unique e : unique_bindings e -> unique_bindings (main_exp e).
 Proof. destruct e; simpl; intros H; auto; now inv H. Qed.
 
@@ -3956,9 +4163,6 @@ Proof.
   destruct (M.get x (fun_arities f)) eqn:Hx; [left; congruence | right].
   apply Free_Efun1; [| exact H]. intros Hn. apply fun_arities_name in Hn. congruence.
 Qed.
-
-Lemma main_exp_subterm e : subterm_or_eq (main_exp e) e.
-Proof. destruct e; simpl; try apply rt_refl. apply rt_step. apply dsubterm_fds2. Qed.
 
 Lemma main_exp_disjoint e x :
   unique_bindings e -> bound_var (main_exp e) x -> ~ bound_var_fundefs (functions e) x.
@@ -4067,7 +4271,6 @@ Section Source.
   Hypothesis Hub : unique_bindings e.
   Hypothesis Hfree : forall x, occurs_free e x -> In x imports.
   Hypothesis Hfuns : closed_fundefs (functions e).
-  Hypothesis Hnoprims : no_prims e.
   Hypothesis Htmp : (max_var e 100 < tmp)%positive.
   Hypothesis Himports : NoDup imports.
   Hypothesis Himp : forall x, In x imports -> (100 <= x < tmp)%positive /\ ~ bound_var e x.
@@ -4089,8 +4292,6 @@ Section Source.
     pose proof (find_def_correct _ _ _ _ _ Hfind) as Hin.
     destruct (unique_bindings_fun_in_fundefs _ _ _ _ _ Hin (functions_unique _ Hub))
       as (Hue & Hfb & Hfx & [Hdn] & [Hdx] & [Hdbx] & Hnd).
-    assert (Hsub : subterm_or_eq e' e).
-    { apply functions_subterm. eapply find_def_subterm; eauto. }
     constructor.
     - exact Hue.
     - exact Hnd.
@@ -4108,7 +4309,6 @@ Section Source.
     - intros x Hx. apply source_ids. apply functions_bound.
       eapply fun_in_fundefs_bound_var_fundefs; [exact Hin |].
       destruct Hx; [right; right; assumption | right; left; assumption].
-    - intros e0 He0. apply Hnoprims. eapply rt_trans; [exact He0 | exact Hsub].
     - pose proof (depth_find_def _ _ _ _ _ Hfind). unfold fuel_ratio in Hratio. lia.
     - exact Harity.
   Qed.
@@ -4133,7 +4333,6 @@ Section Source.
       left. apply Hfree. exact Hfr.
     - intros x [Hx | Hin]; [| exact (proj1 (Himp x Hin))].
       apply source_ids. apply main_exp_bound. exact Hx.
-    - intros e0 He0. apply Hnoprims. eapply rt_trans; [exact He0 | apply main_exp_subterm].
     - unfold fuel_ratio in Hratio. lia.
     - exact Harity.
   Qed.
@@ -4161,7 +4360,6 @@ Theorem unit_correct
     (* the source program *)
     (forall x, bound_var e x -> (100 <= x)%positive) ->
     unique_bindings e ->
-    no_prims e ->
     (* its free variables are imports, and only the main expression uses them *)
     (forall x, occurs_free e x -> In x imports) ->
     closed_fundefs (functions e) ->
@@ -4187,7 +4385,7 @@ Theorem unit_correct
                        (Internal fn) (Vptr tb (Ptrofs.repr tofs) :: firstn nparam ws).
 Proof.
   intros nparam prims e cenv tmp ge gc_inv body_id imports ratio rho0 vs
-         Hprog Htmp Hratio Hids Hub Hnoprims Hfree Hfuns Hnd Himp Hget Hgc Hisptr.
+         Hprog Htmp Hratio Hids Hub Hfree Hfuns Hnd Himp Hget Hgc Hisptr.
   assert (Htmp100 : (100 <= tmp)%positive).
   { pose proof (proj1 acc_leq_max_var_mut e 100%positive). lia. }
   destruct (prog_body _ _ _ _ _ _ _ _ _ Hprog) as (b & fn & Hb & Hfn & Htf).
@@ -4237,7 +4435,6 @@ Theorem program_correct
     (forall x, bound_var e x -> (100 <= x)%positive) ->
     unique_bindings e ->
     closed_exp e ->
-    no_prims e ->
     (* the runtime *)
     collector_ok cenv ge gc_inv ->
     is_ptr_spec ge ->
@@ -4254,9 +4451,9 @@ Theorem program_correct
                        0 tb tofs fs h m
                        (Internal fn) [Vptr tb (Ptrofs.repr tofs)].
 Proof.
-  intros nparam prims e cenv tmp ge gc_inv body_id Hprog Htmp Hids Hub Hclosed Hnoprims Hgc Hisptr.
+  intros nparam prims e cenv tmp ge gc_inv body_id Hprog Htmp Hids Hub Hclosed Hgc Hisptr.
   destruct (unit_correct nparam prims e cenv tmp ge gc_inv body_id [] (fuel_ratio e)
-                         (M.empty val) [] Hprog Htmp (Nat.le_refl _) Hids Hub Hnoprims)
+                         (M.empty val) [] Hprog Htmp (Nat.le_refl _) Hids Hub)
     as (b & fn & Hb & Hfn & Hty & Hcall); auto.
   - intros x Hx. apply (proj1 Hclosed) in Hx. inv Hx.
   - split; intros x Hx; [| inv Hx]. apply functions_free in Hx. apply (proj1 Hclosed) in Hx.
@@ -4286,7 +4483,6 @@ Corollary program_diverges
     (forall x, bound_var e x -> (100 <= x)%positive) ->
     unique_bindings e ->
     closed_exp e ->
-    no_prims e ->
     collector_ok cenv ge gc_inv ->
     is_ptr_spec ge ->
     @diverge cenv fuel _ trace _ (M.empty val) e ->
@@ -4297,10 +4493,9 @@ Corollary program_diverges
         tinfo_ok cenv ge gc_inv h fs m tb tofs ->
         forall n, call_runs ge n m (Internal fn) [Vptr tb (Ptrofs.repr tofs)].
 Proof.
-  intros nparam prims e cenv tmp ge gc_inv body_id Hprog Htmp Hids Hub Hclosed Hnoprims Hgc
-         Hisptr Hdiv.
+  intros nparam prims e cenv tmp ge gc_inv body_id Hprog Htmp Hids Hub Hclosed Hgc Hisptr Hdiv.
   destruct (program_correct nparam prims e cenv tmp ge gc_inv body_id Hprog Htmp Hids Hub Hclosed
-                            Hnoprims Hgc Hisptr) as (b & fn & Hb & Hfn & _ & Hcall).
+                            Hgc Hisptr) as (b & fn & Hb & Hfn & _ & Hcall).
   exists b, fn. split; [exact Hb |]. split; [exact Hfn |].
   intros tb tofs h fs m Hti n.
   destruct (fuel_for_steps e n) as [c Hc]. destruct (Hdiv c) as [t Hstep].
@@ -4367,7 +4562,6 @@ Theorem compile_correct
     (forall x, bound_var e x -> (100 <= x)%positive) ->
     unique_bindings e ->
     closed_exp e ->
-    no_prims e ->
     body_id_ok e body_id ->
     (* the runtime *)
     collector_ok cenv ge gc_inv ->
@@ -4386,7 +4580,7 @@ Theorem compile_correct
                        (Internal fn) [Vptr tb (Ptrofs.repr tofs)].
 Proof.
   intros body_name body_id nparam prims e cenv nenv names header prog p gc_inv Hcomp Hmk ge
-         Hids Hub Hclosed Hnoprims Hbid Hgc Hisptr.
+         Hids Hub Hclosed Hbid Hgc Hisptr.
   destruct (compile_alone_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hmk Hids Hub Hbid) as [Hrt Hhas].
   destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hrt Hhas) as (tmp & Htmp & _ & Hprog).
   eapply program_correct; eauto.
@@ -4401,7 +4595,6 @@ Corollary compile_diverges
     (forall x, bound_var e x -> (100 <= x)%positive) ->
     unique_bindings e ->
     closed_exp e ->
-    no_prims e ->
     body_id_ok e body_id ->
     collector_ok cenv ge gc_inv ->
     is_ptr_spec ge ->
@@ -4414,7 +4607,7 @@ Corollary compile_diverges
         forall n, call_runs ge n m (Internal fn) [Vptr tb (Ptrofs.repr tofs)].
 Proof.
   intros body_name body_id nparam prims e cenv nenv names header prog p gc_inv Hcomp Hmk ge
-         Hids Hub Hclosed Hnoprims Hbid Hgc Hisptr Hdiv.
+         Hids Hub Hclosed Hbid Hgc Hisptr Hdiv.
   destruct (compile_alone_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hmk Hids Hub Hbid) as [Hrt Hhas].
   destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hrt Hhas) as (tmp & Htmp & _ & Hprog).
   eapply program_diverges; eauto.
@@ -4538,11 +4731,9 @@ Theorem link_correct
     (forall y, bound_var e1 y -> (100 <= y)%positive) ->
     unique_bindings e1 ->
     closed_exp e1 ->
-    no_prims e1 ->
     (* the second program, which uses [x] in its main expression only *)
     (forall y, bound_var e2 y -> (100 <= y)%positive) ->
     unique_bindings e2 ->
-    no_prims e2 ->
     occurs_free e2 \subset [set x] ->
     closed_fundefs (functions e2) ->
     (100 <= x < tmp2)%positive ->
@@ -4564,14 +4755,14 @@ Theorem link_correct
                        (Internal fn1) (Internal fn2).
 Proof.
   intros nparam prims1 prims2 cenv tmp1 tmp2 ge gc_inv lf x e1 e2 id1 id2
-         Hprog1 Hprog2 Htmp1 Htmp2 Hnparam Hids1 Hub1 Hcl1 Hnp1 Hids2 Hub2 Hnp2 Hfree2 Hfuns2
+         Hprog1 Hprog2 Htmp1 Htmp2 Hnparam Hids1 Hub1 Hcl1 Hids2 Hub2 Hfree2 Hfuns2
          Hx Hxb Hgc Hisptr.
   remember (link_ratio e1 e2) as ratio eqn:Hratio.
   assert (Hr1 : (fuel_ratio e1 <= ratio)%nat) by (subst ratio; unfold link_ratio; lia).
   assert (Hr2 : (fuel_ratio e2 <= ratio)%nat) by (subst ratio; unfold link_ratio; lia).
   (* the first program, in the environment of the linked programs *)
   destruct (unit_correct nparam prims1 e1 cenv tmp1 ge gc_inv id1 [] ratio
-                         (link_env lf x e1 e2) [] Hprog1 Htmp1 Hr1 Hids1 Hub1 Hnp1)
+                         (link_env lf x e1 e2) [] Hprog1 Htmp1 Hr1 Hids1 Hub1)
     as (b1 & fn1 & Hb1 & Hfn1 & _ & Hcall1); auto.
   { intros y Hy. apply (proj1 Hcl1) in Hy. inv Hy. }
   { split; intros y Hy; [| inv Hy]. apply functions_free in Hy. apply (proj1 Hcl1) in Hy.
@@ -4599,7 +4790,7 @@ Proof.
   { intros v1 r2 c2 t2 Hstep2 k2 w1 h1 m1 Hti1 Hv1.
     destruct (unit_correct nparam prims2 e2 cenv tmp2 ge gc_inv id2 [x] ratio
                            (M.set x v1 (link_env lf x e1 e2)) [v1]
-                           Hprog2 Htmp2 Hr2 Hids2 Hub2 Hnp2)
+                           Hprog2 Htmp2 Hr2 Hids2 Hub2)
       as (b2' & fn2' & Hb2' & Hfn2' & _ & Hc2); auto.
     - intros y Hy. apply Hfree2 in Hy. inv Hy. now left.
     - constructor; [intros [] | constructor].
