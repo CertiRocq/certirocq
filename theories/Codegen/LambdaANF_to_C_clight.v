@@ -546,6 +546,64 @@ Section Clight.
     apply star_one. apply step_returnstate.
   Qed.
 
+  (** * Statements that abort *)
+
+  (* The states in which the collector has aborted the program *)
+  Context (aborted : Clight.state -> Prop).
+
+  Notation aborts := (aborts ge aborted).
+
+  Lemma aborts_star s1 s2 : star step2 ge s1 E0 s2 -> aborts s2 -> aborts s1.
+  Proof.
+    intros H (s' & H' & Hs). exists s'. split; [eapply star_trans; eauto | exact Hs].
+  Qed.
+
+  (* The statement [s] aborts from [le, m], whatever comes after it *)
+  Definition stmt_aborts (f : function) (e : env) (s : statement) (le : temp_env) (m : mem)
+    : Prop :=
+    forall k, aborts (Clight.State f s k e le m).
+
+  Lemma stmt_aborts_seq f e s1 s2 le m le1 m1 :
+    runs f e s1 le m le1 m1 -> stmt_aborts f e s2 le1 m1 -> stmt_aborts f e (seq s1 s2) le m.
+  Proof.
+    intros H1 H2 k. eapply aborts_star; [apply seq_star; exact H1 | apply H2].
+  Qed.
+
+  Lemma stmt_aborts_seq_l f e s1 s2 le m :
+    s1 <> Sskip -> stmt_aborts f e s1 le m -> stmt_aborts f e (seq s1 s2) le m.
+  Proof.
+    intros N1 H1 k.
+    destruct (statement_eq_skip s2) as [-> | N2].
+    { replace (seq s1 Sskip) with s1 by (destruct s1; reflexivity). apply H1. }
+    replace (seq s1 s2) with (Ssequence s1 s2)
+      by (destruct s1; try congruence; destruct s2; try congruence; reflexivity).
+    eapply aborts_star; [apply star_one; apply step_seq | apply H1].
+  Qed.
+
+  Lemma stmt_aborts_ifthenelse f e a s1 s2 le m v b :
+    eval_expr ge e le m a v ->
+    bool_val v (typeof a) m = Some b ->
+    stmt_aborts f e (if b then s1 else s2) le m ->
+    stmt_aborts f e (Sifthenelse a s1 s2) le m.
+  Proof.
+    intros Ha Hb Hr k.
+    eapply aborts_star; [apply star_one; eapply step_ifthenelse; eauto | apply Hr].
+  Qed.
+
+  (* A call whose callee aborts *)
+  Lemma stmt_aborts_call f e le m optid a al tyargs tyres cc vf vargs fd :
+    classify_fun (typeof a) = fun_case_f tyargs tyres cc ->
+    eval_expr ge e le m a vf ->
+    eval_exprlist ge e le m al tyargs vargs ->
+    Genv.find_funct ge vf = Some fd ->
+    type_of_fundef fd = Tfunction tyargs tyres cc ->
+    call_aborts ge aborted m fd vargs ->
+    stmt_aborts f e (Scall optid a al) le m.
+  Proof.
+    intros Hc Ha Hal Hf Hty Hcall k.
+    eapply aborts_star; [apply star_one; eapply step_call; eauto | apply Hcall; exact I].
+  Qed.
+
   (* A [return] frees the variables of the function *)
   Lemma star_return f a k e le m v m' :
     eval_expr ge e le m a v ->

@@ -24,10 +24,18 @@ Section Refinement.
 
   Local Notation ge := (globalenv p).
 
+  (* A call of the collector that never returns: the collector has aborted the program *)
+  Definition gc_aborted (s : Clight.state) : Prop :=
+    exists b fd args k m1,
+      Genv.find_symbol ge gcRootsId = Some b /\
+      Genv.find_funct_ptr ge b = Some fd /\
+      s = Callstate fd args k m1 /\
+      forall t w m', ~ star step2 ge s t (Returnstate w k m').
+
   (* Its collector, with the invariant [gc_inv], and its pointer test meet their
-     specifications *)
+     specifications. A call of the collector returns with room, or it aborts the program. *)
   Context (gc_inv : heap -> mem -> block -> Z -> Prop)
-          (Hgc : collector_ok cenv ge gc_inv)
+          (Hgc : collector_ok cenv ge gc_inv gc_aborted)
           (Hptr : is_ptr_spec ge).
 
   (* The thread info at [tb, tofs] is set up in the memory [m] *)
@@ -50,6 +58,14 @@ Section Refinement.
       Genv.find_funct_ptr ge b = Some fd /\
       forall k, is_call_cont k ->
                 star step2 ge (Callstate fd args k m1) E0 (Returnstate w k m').
+
+  (* The same call reaches a call of the collector that never returns *)
+  Definition collector_aborts_in (id : ident) (args : list Values.val) (m1 : mem) : Prop :=
+    exists b fd,
+      Genv.find_symbol ge id = Some b /\
+      Genv.find_funct_ptr ge b = Some fd /\
+      forall k, is_call_cont k ->
+                exists s, star step2 ge (Callstate fd args k m1) E0 s /\ gc_aborted s.
 
   (* The same call makes [n] steps *)
   Definition call_steps (id : ident) (args : list Values.val) (m1 : mem) (n : nat) : Prop :=
@@ -84,17 +100,20 @@ Section Refinement.
 
   (** * A program that is compiled alone *)
 
-  (* The function [bodyId] of the C program refines the behavior of [e] *)
+  (* The function [bodyId] of the C program refines the behavior of [e]: it returns the
+     layout of the value of [e], unless the collector aborts the program *)
   Definition refines_C (e : exp) : Prop :=
     forall (v : val) (c : fuel) (t : trace),
       bstep_fuel cenv (M.empty val) e c (Res v) t ->
-      exists (w : Values.val) (m' : mem),
-        call_evaluates bodyId [tinfo] m w m' /\
-        value_ref_C v m' w.
+      (exists (w : Values.val) (m' : mem),
+          call_evaluates bodyId [tinfo] m w m' /\
+          value_ref_C v m' w) \/
+      collector_aborts_in bodyId [tinfo] m.
 
-  (* The call of the function [bodyId] makes [n] steps, for every [n] *)
+  (* The call of the function [bodyId] makes [n] steps, for every [n], unless the collector
+     aborts the program *)
   Definition diverges_C : Prop :=
-    forall n, call_steps bodyId [tinfo] m n.
+    forall n, call_steps bodyId [tinfo] m n \/ collector_aborts_in bodyId [tinfo] m.
 
   Theorem compile_top_correct body_name nparam prims e nenv names header prog :
     closed_exp e ->
@@ -106,13 +125,14 @@ Section Refinement.
   Proof.
     intros Hcl Hub Hid Hcomp Hmk.
     destruct (compile_correct (fuel := fuel) (trace := trace)
-                              _ _ _ _ _ _ _ _ _ _ _ gc_inv Hcomp Hmk Hid Hub Hcl
+                              _ _ _ _ _ _ _ _ _ _ _ gc_inv gc_aborted Hcomp Hmk Hid Hub Hcl
                               (bodyId_ok e Hid) Hgc Hptr)
       as (b & body & Hb & Hbody & _ & Hcorrect).
     intros v c t Hstep.
     destruct (Hcorrect (Res v) c t Hstep 0%nat tb tofs h fs m Htinfo)
-      as (w & h' & m' & Hsteps & Hres & _).
-    exists w, m'. split.
+      as [Habort | (w & h' & m' & Hsteps & Hres & _)].
+    { right. exists b, (Internal body). split; [exact Hb |]. split; [exact Hbody | exact Habort]. }
+    left. exists w, m'. split.
     - exists b, (Internal body). split; [exact Hb |]. split; [exact Hbody |].
       intros k Hk. destruct (Hsteps k Hk) as (j & _ & Hs). eapply starN_star. exact Hs.
     - exists h'. eapply repr_val_mono; [| apply heap_le_refl | exact Hres]. auto.
@@ -129,12 +149,13 @@ Section Refinement.
   Proof.
     intros Hcl Hub Hid Hcomp Hmk Hdiv n.
     destruct (compile_correct (fuel := fuel) (trace := trace)
-                              _ _ _ _ _ _ _ _ _ _ _ gc_inv Hcomp Hmk Hid Hub Hcl
+                              _ _ _ _ _ _ _ _ _ _ _ gc_inv gc_aborted Hcomp Hmk Hid Hub Hcl
                               (bodyId_ok e Hid) Hgc Hptr)
       as (b & body & Hb & Hbody & _ & Hcorrect).
     destruct (fuel_for_steps e n) as [c Hc]. destruct (Hdiv c) as [t Hstep].
-    exact (call_runs_steps _ _ _ _ _ _ _ Hb Hbody
-                           (Hcorrect OOT c t Hstep 0%nat tb tofs h fs m Htinfo) Hc).
+    destruct (Hcorrect OOT c t Hstep 0%nat tb tofs h fs m Htinfo) as [Habort | Hruns].
+    - right. exists b, (Internal body). split; [exact Hb |]. split; [exact Hbody | exact Habort].
+    - left. exact (call_runs_steps _ _ _ _ _ _ _ Hb Hbody Hruns Hc).
   Qed.
 
   (** * Two programs that are compiled separately *)
@@ -156,22 +177,33 @@ Section Refinement.
       call_evaluates id1 [tinfo] m w1 m1 /\
       call_evaluates id2 [tinfo; w1] m1 w m'.
 
-  (* The two functions refine the behavior of the linked programs [e] *)
+  (* The collector aborts the program in the function [id1], or after [id1] has returned,
+     in the function [id2] *)
+  Definition collector_aborts_link : Prop :=
+    collector_aborts_in id1 [tinfo] m \/
+    exists (w1 : Values.val) (m1 : mem),
+      call_evaluates id1 [tinfo] m w1 m1 /\
+      collector_aborts_in id2 [tinfo; w1] m1.
+
+  (* The two functions refine the behavior of the linked programs [e], unless the collector
+     aborts the program *)
   Definition refines_link_C (e : exp) : Prop :=
     forall (v : val) (c : fuel) (t : trace),
       bstep_fuel cenv (M.empty val) e c (Res v) t ->
-      exists (w : Values.val) (m' : mem),
-        link_evaluates w m' /\
-        value_ref_C v m' w.
+      (exists (w : Values.val) (m' : mem),
+          link_evaluates w m' /\
+          value_ref_C v m' w) \/
+      collector_aborts_link.
 
   (* For every [n], the function [id1] makes [n] steps, or it returns and then the function
-     [id2] makes [n] steps *)
+     [id2] makes [n] steps, unless the collector aborts the program *)
   Definition diverges_link_C : Prop :=
     forall n,
       call_steps id1 [tinfo] m n \/
-      exists (w1 : Values.val) (m1 : mem),
-        call_evaluates id1 [tinfo] m w1 m1 /\
-        call_steps id2 [tinfo; w1] m1 n.
+      (exists (w1 : Values.val) (m1 : mem),
+          call_evaluates id1 [tinfo] m w1 m1 /\
+          call_steps id2 [tinfo; w1] m1 n) \/
+      collector_aborts_link.
 
   (* The second program uses [x], in its main expression only. Its C function takes [x] as
      an argument. *)
@@ -203,19 +235,24 @@ Section Refinement.
     destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp2 Hrt Hhas2)
       as (tmp2 & Htmp2 & Himp2 & Hprog2).
     destruct (link_correct (fuel := fuel) (trace := trace)
-                           nparam prims1 prims2 cenv tmp1 tmp2 ge gc_inv lf x e1 e2 id1 id2
+                           nparam prims1 prims2 cenv tmp1 tmp2 ge gc_inv gc_aborted lf x e1 e2
+                           id1 id2
                            Hprog1 Hprog2 Htmp1 Htmp2 Hnparam Hid1 Hub1 Hcl1 Hid2 Hub2
                            Hfv2 Hfuns2)
       as (b1 & fn1 & b2 & fn2 & Hb1 & Hfn1 & Hb2 & Hfn2 & Hlink); auto.
     { split; [exact Hx | apply Himp2; now left]. }
     intros v c t Hstep.
     destruct (Hlink (Res v) c t Hstep 0%nat tb tofs h fs m Htinfo)
-      as (w1 & m1 & w & h' & m' & Hs1 & Hs2 & Hv & _).
-    exists w, m'. split.
-    - exists w1, m1. split.
+      as [[Habort1 | (w1 & m1 & Hs1 & Habort2)] | (w1 & m1 & w & h' & m' & Hs1 & Hs2 & Hv & _)].
+    - right. left. exists b1, (Internal fn1). auto.
+    - right. right. exists w1, m1. split.
       + exists b1, (Internal fn1). auto.
       + exists b2, (Internal fn2). auto.
-    - exists h'. eapply repr_val_mono; [| apply heap_le_refl | exact Hv]. auto.
+    - left. exists w, m'. split.
+      + exists w1, m1. split.
+        * exists b1, (Internal fn1). auto.
+        * exists b2, (Internal fn2). auto.
+      + exists h'. eapply repr_val_mono; [| apply heap_le_refl | exact Hv]. auto.
   Qed.
 
   Theorem compile_link_divergence_correct lf x e1 e2 name1 name2 nparam prims1 prims2
@@ -247,16 +284,21 @@ Section Refinement.
     destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp2 Hrt Hhas2)
       as (tmp2 & Htmp2 & Himp2 & Hprog2).
     destruct (link_correct (fuel := fuel) (trace := trace)
-                           nparam prims1 prims2 cenv tmp1 tmp2 ge gc_inv lf x e1 e2 id1 id2
+                           nparam prims1 prims2 cenv tmp1 tmp2 ge gc_inv gc_aborted lf x e1 e2
+                           id1 id2
                            Hprog1 Hprog2 Htmp1 Htmp2 Hnparam Hid1 Hub1 Hcl1 Hid2 Hub2
                            Hfv2 Hfuns2)
       as (b1 & fn1 & b2 & fn2 & Hb1 & Hfn1 & Hb2 & Hfn2 & Hlink); auto.
     { split; [exact Hx | apply Himp2; now left]. }
     destruct (link_fuel_for_steps e1 e2 n) as [c Hc]. destruct (Hdiv c) as [t Hstep].
     destruct (Hlink OOT c t Hstep 0%nat tb tofs h fs m Htinfo)
-      as [Hruns | (w1 & m1 & Hs1 & Hruns)].
+      as [[Habort1 | (w1 & m1 & Hs1 & Habort2)] | [Hruns | (w1 & m1 & Hs1 & Hruns)]].
+    - right. right. left. exists b1, (Internal fn1). auto.
+    - right. right. right. exists w1, m1. split.
+      + exists b1, (Internal fn1). auto.
+      + exists b2, (Internal fn2). auto.
     - left. exact (call_runs_steps _ _ _ _ _ _ _ Hb1 Hfn1 Hruns Hc).
-    - right. exists w1, m1. split.
+    - right. left. exists w1, m1. split.
       + exists b1, (Internal fn1). auto.
       + exact (call_runs_steps _ _ _ _ _ _ _ Hb2 Hfn2 Hruns Hc).
   Qed.

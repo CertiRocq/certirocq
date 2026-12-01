@@ -128,6 +128,10 @@ Section Relation.
      of the thread info. The proof never looks inside it. *)
   Context (gc_inv : heap -> mem -> block -> Z -> Prop).
 
+  (* The states in which the collector has aborted the program because memory ran out.
+     Nothing is assumed about them. *)
+  Context (aborted : Clight.state -> Prop).
+
   Context {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace}.
 
   (** * Values *)
@@ -286,12 +290,22 @@ Section Relation.
   Definition call_runs (lb : nat) (m : mem) (fd : fundef) (args : list Values.val) : Prop :=
     forall k, is_call_cont k -> exists s, steps lb (Callstate fd args k m) s.
 
+  (* [s] reaches a state in which the collector has aborted the program *)
+  Definition aborts (s : Clight.state) : Prop :=
+    exists s', star step2 ge s E0 s' /\ aborted s'.
+
+  (* So does the C function [fd] called with [args], whatever the caller does next *)
+  Definition call_aborts (m : mem) (fd : fundef) (args : list Values.val) : Prop :=
+    forall k, is_call_cont k -> aborts (Callstate fd args k m).
+
   (* A call whose source evaluation has the result [r]: it returns a result that [R]
-     accepts, or it runs out of fuel. Either way it makes at least [lb] steps. *)
+     accepts, or it runs out of fuel. Either way it makes at least [lb] steps. The other
+     possibility is that the collector aborts the program. *)
   Definition call_outcome (r : @res val) (lb : nat) (X : block -> Z -> Prop)
              (R : val -> heap -> mem -> Values.val -> Prop)
              (n : Z) (tb : block) (tofs : Z) (fs : list frame) (h : heap) (m : mem)
              (fd : fundef) (args : list Values.val) : Prop :=
+    call_aborts m fd args \/
     match r with
     | Res v => call_returns lb X (R v) n tb tofs fs h m fd args
     | OOT => call_runs lb m fd args
@@ -307,7 +321,8 @@ Section Relation.
   (* For [k] steps of the source program, the C function [fd] behaves as the function [v]:
      if the body of [v] evaluates to a value, the call of [fd] with related arguments
      returns a related result, and if it runs out of fuel the call runs. A body that takes
-     the fuel [c] makes the call take more than [c / ratio] steps. *)
+     the fuel [c] makes the call take more than [c / ratio] steps. The collector may abort
+     the program instead. *)
   Fixpoint fun_rel (k : nat) (v : val) (fd : fundef) {struct k} : Prop :=
     match v with
     | Vfun rho fds f =>
@@ -386,9 +401,9 @@ Section Relation.
                      exists w, Mem.load Mptr m' (free_block h) (free_start h + 8 * i)
                                = Some (Vlong w)) ->
           gc_inv (alloc_block h n) m' tb tofs;
-      (* [garbage_collect_with_roots(tinfo, n, nalloc)] returns with room for [nalloc] words.
-         The first [n] words of [tinfo->args] are roots. The function may be external or
-         defined in the program. *)
+      (* [garbage_collect_with_roots(tinfo, n, nalloc)] returns with room for [nalloc] words,
+         or it aborts the program. The first [n] words of [tinfo->args] are roots. The
+         function may be external or defined in the program. *)
       gc_collect : forall b fd tb tofs h fs m n nalloc,
           Genv.find_symbol ge gcRootsId = Some b ->
           Genv.find_funct_ptr ge b = Some fd ->
@@ -398,6 +413,8 @@ Section Relation.
           (forall i, 0 <= i < n ->
                      exists w, Mem.load Mptr m tb (tofs + args_ofs + 8 * i) = Some w /\
                                is_value h m w) ->
+          call_aborts m fd [Vptr tb (Ptrofs.repr tofs); Vlong (Int64.repr n);
+                           Vlong (Int64.repr nalloc)] \/
           call_returns 0 (fun _ _ => False)
                        (fun h' _ _ => 8 * nalloc <= free_end h' - free_start h')
                        n tb tofs fs h m fd

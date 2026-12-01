@@ -79,7 +79,7 @@ Proof. intros [A1 O1] [A2 O2]. split; auto. Qed.
 Section Properties.
 
   Context (cenv : ctor_env) (ge : genv) (nparam ratio : nat).
-  Context (gc_inv : heap -> mem -> block -> Z -> Prop).
+  Context (gc_inv : heap -> mem -> block -> Z -> Prop) (aborted : Clight.state -> Prop).
   Context {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace}.
 
   Notation repr_val := (repr_val cenv ge).
@@ -87,15 +87,15 @@ Section Properties.
   Notation is_value := (is_value cenv ge).
   Notation frame_ok := (frame_ok cenv ge).
   Notation still_represented := (still_represented cenv ge).
-  Notation fun_rel := (fun_rel cenv ge nparam ratio gc_inv).
-  Notation val_rel := (val_rel cenv ge nparam ratio gc_inv).
+  Notation fun_rel := (fun_rel cenv ge nparam ratio gc_inv aborted).
+  Notation val_rel := (val_rel cenv ge nparam ratio gc_inv aborted).
   Notation tinfo_wf := (tinfo_wf cenv ge gc_inv).
   Notation tinfo_ok := (tinfo_ok cenv ge gc_inv).
   Notation call_post := (call_post cenv ge gc_inv).
   Notation call_returns := (call_returns cenv ge gc_inv).
-  Notation call_outcome := (call_outcome cenv ge gc_inv).
+  Notation call_outcome := (call_outcome cenv ge gc_inv aborted).
 
-  Hypothesis Hcol : collector_ok cenv ge gc_inv.
+  Hypothesis Hcol : collector_ok cenv ge gc_inv aborted.
 
   (** * Values *)
 
@@ -402,7 +402,7 @@ Section Properties.
       intros b o [Ha | (fr' & [Heq | []] & Hb & Ho)] _; [left; now apply allocated_owned |].
       subst fr'. right. right. left. exists fr. auto.
     - intros b Hb. eapply Mem.valid_block_unchanged_on; eauto.
-    - eapply (gc_stable _ _ _ Hcol); eauto.
+    - eapply (gc_stable _ _ _ _ Hcol); eauto.
       eapply Mem.unchanged_on_implies; eauto. intros. now left.
   Qed.
 
@@ -445,7 +445,7 @@ Section Properties.
     (forall i, o <= i < o + size_chunk chunk -> ~ gc_owned h tb tofs b i) ->
     gc_inv h m' tb tofs.
   Proof.
-    intros Hgc Hst Hout. eapply (gc_stable _ _ _ Hcol); eauto.
+    intros Hgc Hst Hout. eapply (gc_stable _ _ _ _ Hcol); eauto.
     eapply Mem.store_unchanged_on; eauto.
   Qed.
 
@@ -683,7 +683,7 @@ Section Properties.
     destruct (frame_tinfo _ _ _ _ _ _ Hfr) as [Hfb Hrb].
     destruct (frame_heap _ _ _ _ _ _ Hfr) as [Hfh Hrh].
     assert (Hgc' : gc_inv h m' tb tofs).
-    { eapply (gc_stable _ _ _ Hcol); eauto. eapply Mem.unchanged_on_implies; eauto.
+    { eapply (gc_stable _ _ _ _ Hcol); eauto. eapply Mem.unchanged_on_implies; eauto.
       intros b o [[Hh _] | [Heq _]] _; simpl; intros Hb; rewrite Hb in *; contradiction. }
     constructor; auto.
     - intros o Ho. apply Hkp. auto.
@@ -845,7 +845,7 @@ Section Properties.
         eapply is_value_kept; [| exact Hval].
         split; [apply Mem.unchanged_on_refl | apply heap_le_alloc_block; lia].
       + (* the collector's invariant *)
-        rewrite Hlen. apply (gc_alloc _ _ _ Hcol h m m0 m' tb tofs ord ws).
+        rewrite Hlen. apply (gc_alloc _ _ _ _ Hcol h m m0 m' tb tofs ord ws).
         * exact (wf_gc _ _ _ _ _ _ _ _ Hwf).
         * exact Hord.
         * intros Hw. apply Hnil. destruct vs; [reflexivity |]. rewrite Hw in Hlen. discriminate.
@@ -918,7 +918,7 @@ Section Properties.
         eapply is_value_kept; [| exact Hval].
         split; [apply Mem.unchanged_on_refl | apply heap_le_alloc_block; lia].
       + (* the collector's invariant *)
-        apply (gc_alloc_raw _ _ _ Hcol h m m' tb tofs ord (Z.of_nat (length ws))).
+        apply (gc_alloc_raw _ _ _ _ Hcol h m m' tb tofs ord (Z.of_nat (length ws))).
         * exact (wf_gc _ _ _ _ _ _ _ _ Hwf).
         * exact Hord.
         * destruct ws; [contradiction | simpl; lia].

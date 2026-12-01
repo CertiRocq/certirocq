@@ -3,7 +3,7 @@
     [CertiRocq_pipeline_correct] in [Compiler/pipeline_correctness.v] goes from a Template
     program to LambdaANF. This file adds the C code generator, with [compile_top_correct] of
     [toplevel_theorems.v]: the C function [body] returns the layout of a value that is related
-    to the value of the source program. *)
+    to the value of the source program, unless the collector aborts the program. *)
 
 From Stdlib Require Import ssreflect ssrbool.
 From Stdlib Require Import ZArith NArith List micromega.Lia.
@@ -56,9 +56,9 @@ Section EndToEnd.
   Local Notation ge := (globalenv pc).
 
   (* Its collector, with the invariant [gc_inv], and its pointer test meet their
-     specifications *)
+     specifications. A call of the collector returns with room, or it aborts the program. *)
   Context (gc_inv : heap -> mem -> block -> Z -> Prop)
-          (Hgc : collector_ok (anf_cenv r) ge gc_inv)
+          (Hgc : collector_ok (anf_cenv r) ge gc_inv (gc_aborted pc))
           (Hptr : is_ptr_spec ge).
 
   (* The thread info at [tb, tofs] is set up in the memory [m] *)
@@ -73,7 +73,11 @@ Section EndToEnd.
       call_evaluates pc bodyId [tinfo] m w m' /\
       value_ref_C (anf_cenv r) pc v m' w.
 
-  (* The C function computes every value that the LambdaANF program computes *)
+  (* The collector aborts the program during the call of [body] *)
+  Definition collector_aborts : Prop := collector_aborts_in pc bodyId [tinfo] m.
+
+  (* The C function computes every value that the LambdaANF program computes, unless the
+     collector aborts the program *)
   Lemma pipeline_C_refines w w' w'' names header prog :
     direct o = true ->
     (100 <= next_id)%positive ->
@@ -83,7 +87,7 @@ Section EndToEnd.
     forall v c t,
       @bstep_fuel (anf_cenv r) nat fuel_res (nat * nat) trace_res (anf_env r) (anf_exp r) c
         (Res v) t ->
-      body_evaluates v.
+      body_evaluates v \/ collector_aborts.
   Proof.
     intros hdirect hid hrun hC hmk v c t hev.
     destruct (CertiRocq_pipeline_scoping _ _ _ _ _ _ _ hdirect hrun)
@@ -114,7 +118,7 @@ Section EndToEnd.
         erasure_obseq o p v v_er /\
         eval_eprogram final_wcbv_flags (erased_program o p) v_er /\
         obs_val (erased_tag_map o p) v_er v_tgt /\
-        body_evaluates v_tgt.
+        (body_evaluates v_tgt \/ collector_aborts).
   Proof.
     intros hmap hwt hdirect hid hrun hC hmk v hev.
     destruct (CertiRocq_pipeline_correct next_id dbg o p w w' r hmap hwt hdirect hrun v hev)
@@ -124,7 +128,8 @@ Section EndToEnd.
   Qed.
 
   (* For a program that computes a value of a first-order inductive type, the C function
-     returns the layout of the tree of constructors of the source value *)
+     returns the layout of the tree of constructors of the source value, unless the
+     collector aborts the program *)
   Theorem CertiRocq_pipeline_C_firstorder w w' w'' names header prog i u args :
     (* The source program is well-typed *)
     wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o) ->
@@ -153,7 +158,7 @@ Section EndToEnd.
       exists v_tgt,
         fo_value_ref (erased_program o p).1 (erased_tag_map o p)
           (ErasureCorrectness.compile_value_box (pcuic_env p) (pcuic_term p v) []) v_tgt /\
-        body_evaluates v_tgt.
+        (body_evaluates v_tgt \/ collector_aborts).
   Proof.
     intros hmap hwt hdirect hwf htyped hunsafe himap hax hty hfo hid hrun hC hmk v hev.
     destruct (CertiRocq_pipeline_firstorder next_id dbg o p w i u args hmap hwt hdirect hwf
