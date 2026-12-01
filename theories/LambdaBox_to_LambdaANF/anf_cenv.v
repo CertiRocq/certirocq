@@ -670,6 +670,9 @@ Proof. intros c. reflexivity. Qed.
 Lemma apres_merge_dup_funs_trans e : apres (merge_dup_funs_trans e).
 Proof. intros c. reflexivity. Qed.
 
+Lemma apres_tail_letapp_trans e : apres (tail_letapp_trans e).
+Proof. intros c. reflexivity. Qed.
+
 Lemma apres_id_trans e : apres (id_trans e).
 Proof. intros c. reflexivity. Qed.
 
@@ -682,7 +685,8 @@ Proof.
              | apply apres_inline_shrink_loop | apply apres_lambda_lift
              | apply apres_closure_conversion_hoist | intros ?; apply closure_conversion_top_R
              | apply apres_DPE | apply apres_inline_lifted
-             | apply apres_merge_dup_funs_trans | apply apres_id_trans ].
+             | apply apres_merge_dup_funs_trans | apply apres_tail_letapp_trans
+             | apply apres_id_trans ].
 Qed.
 
 (** The LambdaANF pipeline only extends the constructor environment *)

@@ -10,7 +10,8 @@ Import Monads.
 Import MonadNotation.
 Import ListNotations.
 
-From MetaRocq.Erasure Require Import EProgram ERemapInductives EBeta.
+From MetaRocq.Erasure Require Import EProgram ERemapInductives.
+From MetaRocq.Erasure.Optimizations Require EBetaCorrect.
 From MetaRocq.Common Require Import Transform.
 From MetaRocq.ErasurePlugin Require Import ETransform.
 From MetaRocq.ErasurePlugin.transforms Require Import RebuildWfEnv CoInductiveToInductive
@@ -104,8 +105,8 @@ Program Definition certirocq_post_metarocq_pipeline (extracted : list kername) e
        forget_inductive_extraction_info_transformation efl' final_wcbv_flags) ▷
   (* Heuristically do it twice for more beta-normal terms *)
   ETransform.optional_self_transform econf.(enable_unsafe).(Erasure.betared)
-    (betared_transformation efl' final_wcbv_flags ▷
-     betared_transformation efl' final_wcbv_flags) ▷  
+    (EBetaCorrect.betared_transformation efl' (hasapp := eq_refl) ▷
+     EBetaCorrect.betared_transformation efl' (hasapp := eq_refl)) ▷
   consts_to_values_transformation efl' final_wcbv_flags eq_refl eq_refl eq_refl ▷
   unforce_axioms_transformation extracted efl' final_wcbv_flags ▷
   implement_lazy_force_transformation efl' eq_refl eq_refl eq_refl eq_refl eq_refl true ▷
@@ -135,10 +136,10 @@ Program Definition certirocq_erasure_pipeline {guard : PCUICWfEnvImpl.abstract_g
     erasure_pipeline_mapping econf ▷ certirocq_post_metarocq_pipeline extracted econf.
 
 Lemma certirocq_erasure_pipeline_pre {guard : PCUICWfEnvImpl.abstract_guard_impl} extracted econf p :
-  pre pre_erasure_pipeline_mapping p ->
+  run_erase_program_pre econf p ->
   pre (certirocq_erasure_pipeline (guard := guard) extracted econf) p.
 Proof.
-  unfold certirocq_erasure_pipeline. now destruct enable_typed_erasure.
+  unfold certirocq_erasure_pipeline, run_erase_program_pre. now destruct enable_typed_erasure.
 Qed.
 
 Definition run_erase_program {guard : PCUICWfEnvImpl.abstract_guard_impl} (extracted : list kername)

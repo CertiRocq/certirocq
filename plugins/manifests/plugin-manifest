@@ -220,6 +220,7 @@ ESpineView
 EPretty
 Extract
 EEtaExpanded
+EEtaExpand
 ErasureFunction
 ErasureFunctionProperties
 EProgram
@@ -240,6 +241,7 @@ EInlining
 EReorderCstrs
 ERemapInductives
 EBeta
+EBetaCorrect
 ECoInductiveToInductive
 EImplementBox
 EImplementLazyForce
@@ -328,6 +330,7 @@ Anf
 Anf_convert_env
 Cps
 Merge_dup_funs
+Tail_letapp
 Toplevel
 Toplevel0
 Ssrnat :: plugin

@@ -78,14 +78,15 @@ Section Pipeline.
           (p : Ast.Env.program) : EAst.global_declarations * EAst.term :=
     run_erase_program (map (fun pr => (fst pr).(prim_name)) prims) econf (imap, p) _.
   Next Obligation.
-    apply certirocq_erasure_pipeline_pre.
-    split.
-    now eapply assume_wellformed_inductives_mapping.
-    split.
-    now eapply assume_that_we_only_erase_on_welltyped_programs.
-    cbv [PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn].
-    pose proof @PCUICSN.normalization.
-    split; typeclasses eauto.
+    apply certirocq_erasure_pipeline_pre. unfold run_erase_program_pre.
+    destruct Erasure.enable_typed_erasure;
+    (split;
+    [now eapply assume_wellformed_inductives_mapping|];
+    split;
+    [now eapply assume_that_we_only_erase_on_welltyped_programs|];
+    cbv [PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn untyped_normalization_pre];
+    pose proof @PCUICSN.normalization;
+    split; typeclasses eauto).
   Qed.
 
   Definition compile_LambdaBoxEAst (econf : Erasure.erasure_configuration) imap

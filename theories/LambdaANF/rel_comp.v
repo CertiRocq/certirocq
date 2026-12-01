@@ -55,13 +55,14 @@ Definition wf_trivial {A} : A -> A -> Prop := fun _ _ => True.
 
 Definition preserves_fv (e1 e2 : exp) := occurs_free e2 \subset occurs_free e1.
 
-Definition post_prop (cenv : ctor_env) : post_property :=
+Definition post_prop {HPE : PrimEnv} (cenv : ctor_env) : post_property :=
   fun P1 PG => Post_properties cenv P1 P1 PG /\ post_upper_bound P1.
 
 
 Section RelComp.
 
   Context (cenv : ctor_env) (ctag : ctor_tag).
+  Context {HPE : PrimEnv}.
 
   Context (wf_pres : exp -> exp -> Prop) (post_prop : post_property).
 
@@ -357,7 +358,7 @@ Section RelComp.
 
 End RelComp.
 
-Lemma preord_exp_n_refl cenv (wf_pres : exp -> exp -> Prop) (P : PostT) (PG : PostGT) e :
+Lemma preord_exp_n_refl {HPE : PrimEnv} cenv (wf_pres : exp -> exp -> Prop) (P : PostT) (PG : PostGT) e :
   (forall e, wf_pres e e) ->
   post_prop cenv P PG ->
   preord_exp_n cenv wf_pres (post_prop cenv) 1 e e.
@@ -370,6 +371,7 @@ Section Linking.
 
   Context (lft: fun_tag).
   Context (cenv : ctor_env) (ctag : ctor_tag).
+  Context {HPE : PrimEnv}.
 
 
   Definition link (x : var) (e1 e2 : exp) : exp :=
@@ -538,6 +540,7 @@ Section LinkingComp.
           (wf_pres : exp -> exp -> Prop)
           (cenv : ctor_env) (lf : var).
 
+  Context {HPE : PrimEnv}.
   Context (Hpr : forall P PG, Pr P PG -> Post_properties cenv P P PG).
 
 
@@ -655,6 +658,8 @@ Section LinkingCompTop.
           (cenv : ctor_env) (ctag : ctor_tag) (lf : var) (P : PostT) (PG : PostGT).
 
 
+  Context {HPE : PrimEnv}.
+
   Context (* (Hwf : forall e e', wf_pres e e' -> preserves_fv e e') *)
           (Hpr : forall P PG, Pr P PG -> Post_properties cenv P P PG)
           (Hp : Post_properties cenv P P PG).
@@ -729,6 +734,7 @@ Section LinkingFast.
 
   Context (lft: fun_tag).
   Context (cenv : ctor_env) (ctag : ctor_tag).
+  Context {HPE : PrimEnv}.
 
   Definition link' (x : var) (* the external reference that will be bound to e1 *)
              (e1 e2 : exp) : option exp :=
@@ -929,6 +935,7 @@ End LinkingFast.
 Section Refinement.
 
   Context (cenv : ctor_env) (ctag : ctor_tag).
+  Context {HPE : PrimEnv}.
 
   Fixpoint value_ref' (v1 v2 : val) : Prop:=
     let fix Forall2_aux vs1 vs2 :=

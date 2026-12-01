@@ -469,7 +469,7 @@ End MergeProps.
 
 Section Correct.
 
-  Context (cenv : ctor_env).
+  Context (cenv : ctor_env) {HPE : PrimEnv}.
   Context {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace}.
   Context (P1 : @logical_relations.PostT fuel trace) (PG : @logical_relations.PostGT fuel trace)
           (Hprops : Post_properties cenv P1 P1 PG).
@@ -685,9 +685,14 @@ Section Correct.
         apply andb_lazy_true in Heqb as [Heqb Hk].
         apply andb_lazy_true in Heqb as [Hpr Hys].
         apply Pos.eqb_eq in Hpr. subst.
-        eapply preord_exp_prim_compat; [ now eauto | ].
-        eapply alpha_env_vars; [ eassumption | | eassumption ].
-        normalize_occurs_free. now sets.
+        eapply preord_exp_prim_compat; [ now eauto | now eauto | | ].
+        + eapply alpha_env_vars; [ eassumption | | eassumption ].
+          normalize_occurs_free. now sets.
+        + intros m w1 w2 Hlt Hval. eapply IHe1; [ eassumption | |].
+          * eapply Disjoint_Included_l; [| eassumption ]. normalize_bound_var. now sets.
+          * eapply alpha_env_set; [ eassumption | | | eassumption | lia ].
+            -- intros z Hz Hneq. eapply Free_Eprim2; [ congruence | exact Hz ].
+            -- eapply Disjoint_sig_vars_binder; [ eassumption | now constructor ].
       - (* Ehalt *)
         eapply preord_exp_halt_compat; [ now eauto | now eauto | ].
         eapply Henv; [ eassumption |]. now constructor.
@@ -1017,7 +1022,7 @@ Proof. reflexivity. Qed.
 
 Section Iter.
 
-  Context (cenv : ctor_env).
+  Context (cenv : ctor_env) {HPE : PrimEnv}.
   Context {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace}.
   Context (P : @logical_relations.PostT fuel trace) (PG : @logical_relations.PostGT fuel trace)
           (Hpp : post_prop cenv P PG).
