@@ -446,7 +446,7 @@ Proof.
     apply Ensembles_util.Disjoint_Empty_set_r. }
   destruct (anf_pipeline_whole_program_correct (top_cenv default_ctor_tag default_ind_tag
               (inductive_env_east p_er.1)) next_id (make_anf_options o) e_anf c hclosed hws)
-    as (e'' & c'' & hanf' & hterm & _).
+    as (e'' & c'' & hanf' & [hterm _] & _).
   { rewrite hnv. apply Pos.lt_add_r. }
   rewrite hanf in hanf'. injection hanf' as <- <-.
   apply (@bstep_fuel_transfer _ _ _ _ (nat * nat) _ _ trace_res (fun _ _ h => h)) in hev_anf
@@ -458,6 +458,38 @@ Proof.
   apply (bstep_fuel_transfer (trace' := nat * nat) hext) in hev_tgt as [t' hev_tgt].
   exists v_tgt, c_tgt, t'. split; [now exists pre|]. split => //. split => //.
   eapply obs_val_compose; eauto.
+Qed.
+
+(** The LambdaANF program that the pipeline produces runs in the empty environment. It is
+    closed, binds each variable once, and its bound variables are above [next_id]. The code
+    generators need these facts. *)
+Lemma CertiRocq_pipeline_scoping (next_id : positive) (dbg : bool) (o : Options)
+  (p : Ast.Env.program) w w' r :
+  direct o = true ->
+  runState (CertiRocq_pipeline next_id [] dbg p) o w = (compM.Ret r, w') ->
+  anf_env r = M.empty _ /\
+  closed_exp (anf_exp r) /\
+  unique_bindings (anf_exp r) /\
+  (forall x, bound_var (anf_exp r) x -> (next_id < x)%positive).
+Proof.
+  intros hdirect hrun.
+  move: (CertiRocq_pipeline_inv _ _ _ _ _ _ _ hdirect hrun).
+  rewrite -/(erased_program o p). set (p_er := erased_program o p).
+  intros (_ & hwf & e_anf & data & log & hcvt & hrun').
+  apply check_wf_eprogram_spec in hwf. rewrite certirocq_check_flags_false in hwf.
+  destruct (convert_top_anf_closed_unique_bindings _ _ _ _ p_er.1 p_er.2 _ _ hwf hcvt)
+    as [hclosed huniq].
+  apply run_anf_pipeline_inv in hrun'
+    as (c & e' & c' & hnv & _ & _ & hanf & _ & henv & hexp).
+  cbn in hnv, hanf.
+  have hws : identifiers.well_scoped e_anf.
+  { split => //. eapply Ensembles_util.Disjoint_Included_r; [apply hclosed|].
+    apply Ensembles_util.Disjoint_Empty_set_r. }
+  destruct (anf_pipeline_whole_program_correct (state.cenv c) next_id (make_anf_options o) e_anf c
+              hclosed hws) as (e'' & c'' & hanf' & _ & hcl & hub & habove).
+  { rewrite hnv. apply Pos.lt_add_r. }
+  rewrite hanf in hanf'. injection hanf' as <- <-.
+  rewrite henv hexp. split; [reflexivity|]. split; [exact hcl|]. split; [exact hub|exact habove].
 Qed.
 
 (** ** Totality: the pipeline does not fail on programs without axioms nor primitive arrays *)
