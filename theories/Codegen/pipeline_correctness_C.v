@@ -53,6 +53,8 @@ Section EndToEnd.
 
   (* The source program, the options, and the LambdaANF program that the pipeline produces *)
   Context (next_id : positive) (dbg : bool) (o : Options) (p : Ast.Env.program).
+  Context (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+          (hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o)).
   Context (r : LambdaANF_FullTerm).
 
   (* The C program *)
@@ -86,7 +88,7 @@ Section EndToEnd.
   Lemma pipeline_C_refines w w' w'' names header prog :
     direct o = true ->
     (100 <= next_id)%positive ->
-    runState (CertiRocq_pipeline next_id [] dbg p) o w = (compM.Ret r, w') ->
+    runState (CertiRocq_pipeline next_id [] dbg o p hwt hmap) o w = (compM.Ret r, w') ->
     runState (compile_Clight [] r) o w' = (compM.Ret (names, header, prog), w'') ->
     make_program bodyId composites (prog_defs prog) = compM.Ret pc ->
     forall v c t,
@@ -95,7 +97,7 @@ Section EndToEnd.
       body_evaluates v \/ collector_aborts.
   Proof.
     intros hdirect hid hrun hC hmk v c t hev.
-    destruct (CertiRocq_pipeline_scoping _ _ _ _ _ _ _ hdirect hrun)
+    destruct (CertiRocq_pipeline_scoping _ _ _ _ _ _ _ _ _ hdirect hrun)
       as (henv & hcl & hub & habove).
     rewrite henv in hev.
     destruct (compile_Clight_inv _ _ _ _ _ _ _ _ hC) as (penv & nenv & names0 & hcomp).
@@ -106,27 +108,24 @@ Section EndToEnd.
   Qed.
 
   Theorem CertiRocq_pipeline_C_correct w w' w'' names header prog :
-    (* The source program is well-typed *)
-    wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o) ->
-    ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥ ->
     (* We use the ANF translation, and do not register primitives *)
     direct o = true ->
     (* The identifiers below 100 are those of the C code *)
     (100 <= next_id)%positive ->
     (* The pipeline and the C code generator succeed *)
-    runState (CertiRocq_pipeline next_id [] dbg p) o w = (compM.Ret r, w') ->
+    runState (CertiRocq_pipeline next_id [] dbg o p hwt hmap) o w = (compM.Ret r, w') ->
     runState (compile_Clight [] r) o w' = (compM.Ret (names, header, prog), w'') ->
     make_program bodyId composites (prog_defs prog) = compM.Ret pc ->
     forall v,
       eval_template_program_mapping (Pipeline_utils.inductives_mapping o, p) v ->
       exists v_er v_tgt,
-        erasure_obseq o p v v_er /\
-        eval_eprogram final_wcbv_flags (erased_program o p) v_er /\
-        obs_val (erased_tag_map o p) v_er v_tgt /\
+        erasure_obseq o p hwt hmap v v_er /\
+        eval_eprogram final_wcbv_flags (erased_program o p hwt hmap) v_er /\
+        obs_val (erased_tag_map o p hwt hmap) v_er v_tgt /\
         (body_evaluates v_tgt \/ collector_aborts).
   Proof.
-    intros hmap hwt hdirect hid hrun hC hmk v hev.
-    destruct (CertiRocq_pipeline_correct next_id dbg o p w w' r hmap hwt hdirect hrun v hev)
+    intros hdirect hid hrun hC hmk v hev.
+    destruct (CertiRocq_pipeline_correct next_id dbg o p w w' r hwt hmap hdirect hrun v hev)
       as (v_er & v_tgt & c & t & hobs & hev_er & hev_tgt & hv).
     exists v_er, v_tgt. split; [exact hobs|]. split; [exact hev_er|]. split; [exact hv|].
     eapply pipeline_C_refines; eauto.
@@ -136,13 +135,10 @@ Section EndToEnd.
      returns the layout of the tree of constructors of the source value, unless the
      collector aborts the program *)
   Theorem CertiRocq_pipeline_C_firstorder w w' w'' names header prog i u args :
-    (* The source program is well-typed *)
-    wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o) ->
-    ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥ ->
     (* We use the ANF translation, and do not register primitives *)
     direct o = true ->
     (* The erased program has no axioms nor primitive arrays *)
-    wf_eprogram (certirocq_flags env_flags) (erased_program o p) ->
+    wf_eprogram (certirocq_flags env_flags) (erased_program o p hwt hmap) ->
     (* Only the verified erasure passes are used, without inductive mappings *)
     enable_typed_erasure (erasure_config o) = false ->
     enable_unsafe (erasure_config o) = no_unsafe_passes ->
@@ -155,18 +151,18 @@ Section EndToEnd.
     (* The identifiers below 100 are those of the C code *)
     (100 <= next_id)%positive ->
     (* The pipeline and the C code generator succeed *)
-    runState (CertiRocq_pipeline next_id [] dbg p) o w = (compM.Ret r, w') ->
+    runState (CertiRocq_pipeline next_id [] dbg o p hwt hmap) o w = (compM.Ret r, w') ->
     runState (compile_Clight [] r) o w' = (compM.Ret (names, header, prog), w'') ->
     make_program bodyId composites (prog_defs prog) = compM.Ret pc ->
     forall v,
       eval_template_program_mapping (Pipeline_utils.inductives_mapping o, p) v ->
       exists v_tgt,
-        fo_value_ref (erased_program o p).1 (erased_tag_map o p)
+        fo_value_ref (erased_program o p hwt hmap).1 (erased_tag_map o p hwt hmap)
           (ErasureCorrectness.compile_value_box (pcuic_env p) (pcuic_term p v) []) v_tgt /\
         (body_evaluates v_tgt \/ collector_aborts).
   Proof.
-    intros hmap hwt hdirect hwf htyped hunsafe himap hax hty hfo hid hrun hC hmk v hev.
-    destruct (CertiRocq_pipeline_firstorder next_id dbg o p w i u args hmap hwt hdirect hwf
+    intros hdirect hwf htyped hunsafe himap hax hty hfo hid hrun hC hmk v hev.
+    destruct (CertiRocq_pipeline_firstorder next_id dbg o p w i u args hwt hmap hdirect hwf
                 htyped hunsafe himap hax hty hfo) as (r0 & w0 & hrun0 & hcorr).
     rewrite hrun in hrun0. injection hrun0 as <- <-.
     destruct (hcorr v hev) as (v_tgt & c & t & hev_tgt & hv).
@@ -251,8 +247,8 @@ Definition verified_options (o : Options) : Prop :=
 
 (* The C program that CertiRocq produces for [p], with the structs of [gc_stack.h], which the
    printed program includes *)
-Definition C_program (o : Options) (p : Ast.Env.program) : option Clight.program :=
-  match pipeline.compile o p with
+Definition C_program (o : Options) (p : Ast.Env.program) hwt hmap : option Clight.program :=
+  match pipeline.compile o p hwt hmap with
   | (compM.Ret (_, _, prog), _) =>
     match make_program bodyId composites (prog_defs prog) with
     | compM.Ret pc => Some pc
@@ -263,23 +259,23 @@ Definition C_program (o : Options) (p : Ast.Env.program) : option Clight.program
 
 (** ** Lemmas *)
 
-Lemma compile_inv o p names header prog log :
+Lemma compile_inv o p hwt hmap names header prog log :
   Pipeline_utils.prims o = [] ->
-  pipeline.compile o p = (compM.Ret (names, header, prog), log) ->
+  pipeline.compile o p hwt hmap = (compM.Ret (names, header, prog), log) ->
   exists w r w' w'',
-    runState (CertiRocq_pipeline next_id [] false p) o w = (compM.Ret r, w') /\
+    runState (CertiRocq_pipeline next_id [] false o p hwt hmap) o w = (compM.Ret r, w') /\
     runState (compile_Clight [] r) o w' = (compM.Ret (names, header, prog), w'').
 Proof.
   intros hprims hcomp.
   unfold pipeline.compile, run_pipeline in hcomp.
-  destruct (runState (pipeline p) o _) as [res cinfo] eqn:hrun.
+  destruct (runState (pipeline o p hwt hmap) o _) as [res cinfo] eqn:hrun.
   injection hcomp as -> _.
   unfold pipeline, register_prims in hrun.
   cbv beta iota zeta delta [Monad.bind Monad.ret compM.MonadErrorT compM.MonadState compM.ask
     compM.get compM.put Pipeline_utils.ret compM.runState compM.compM compM.errorT
     Pipeline_utils.get_options] in hrun.
   rewrite hprims in hrun. cbn [pick_prim_ident] in hrun.
-  destruct (CertiRocq_pipeline next_id [] false p) as [rcp] eqn:hcp.
+  destruct (CertiRocq_pipeline next_id [] false o p hwt hmap) as [rcp] eqn:hcp.
   cbv beta iota zeta in hrun.
   destruct (rcp o (Build_CompInfo [] [] [])) as [[|r] w'] eqn:h1;
     [cbv beta iota zeta in hrun; discriminate|].
@@ -596,16 +592,19 @@ Qed.
 (* For a Rocq program [p] that computes a value [v] of a first-order inductive type, the C
    function [body] returns the layout of [v], unless the collector aborts the program *)
 Theorem CertiRocq_C_correct (o : Options) (p : Ast.Env.program) (pc : Clight.program) i u args
-    gc_inv tb tofs h m v :
-  (* [p] is well-typed, has no axioms, and its value has the first-order inductive type [i] *)
-  ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥ ->
+    gc_inv tb tofs h m v
+    (* [p] is well-typed *)
+    (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+    (* The inductive mapping of [o] is well-formed *)
+    (hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o)) :
+  (* [p] has no axioms, and its value has the first-order inductive type [i] *)
   ErasureFirstorder.axiom_free p.1 ->
   ∥ @Template.Typing.typing config.extraction_checker_flags (Ast.Env.empty_ext p.1) [] p.2
       (Ast.mkApps (Ast.tInd i u) args) ∥ ->
   ErasureFirstorder.firstorder_ind p.1 (ErasureFirstorder.firstorder_env p.1) i ->
   (* CertiRocq, with the verified passes only, compiles [p] to [pc] *)
   verified_options o ->
-  C_program o p = Some pc ->
+  C_program o p hwt hmap = Some pc ->
   (* The collector and the pointer test of the runtime meet their specifications, and the
      thread info at [tb, tofs] is set up in the memory [m] *)
   (forall cenv, collector_ok cenv (globalenv pc) gc_inv (gc_aborted pc)) ->
@@ -618,31 +617,29 @@ Theorem CertiRocq_C_correct (o : Options) (p : Ast.Env.program) (pc : Clight.pro
                 layout p.1 m' v w) \/
   collector_aborts_in pc bodyId [Vptr tb (Ptrofs.repr tofs)] m.
 Proof.
-  intros hwt hax hty hfo [hdirect [hprims [himap [htyped hunsafe]]]] hC hgc hptr htinfo hev.
+  intros hax hty hfo [hdirect [hprims [himap [htyped hunsafe]]]] hC hgc hptr htinfo hev.
   move: hC. rewrite /C_program.
-  destruct (pipeline.compile o p) as [[msg|[[names header] prog]] log] eqn:hcomp;
+  destruct (pipeline.compile o p hwt hmap) as [[msg|[[names header] prog]] log] eqn:hcomp;
     [intros [=]|].
   destruct (make_program bodyId composites (prog_defs prog)) as [msg|pc'] eqn:hmk;
     [intros [=]|].
   intros [= <-].
-  destruct (compile_inv _ _ _ _ _ _ hprims hcomp) as (w & r & w' & w'' & hrun & hcl).
-  have hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o).
-  { rewrite himap. reflexivity. }
-  have hwf := CertiRocq_pipeline_wf _ _ _ _ _ _ _ hdirect hrun.
-  have hcenv := CertiRocq_pipeline_cenv _ _ _ _ _ _ _ hdirect hrun.
+  destruct (compile_inv _ _ _ _ _ _ _ _ hprims hcomp) as (w & r & w' & w'' & hrun & hcl).
+  have hwf := CertiRocq_pipeline_wf _ _ _ _ _ _ _ _ _ hdirect hrun.
+  have hcenv := CertiRocq_pipeline_cenv _ _ _ _ _ _ _ _ _ hdirect hrun.
   have hwfv : ∥ WfAst.wf p.1 v ∥.
-  { destruct hwt as [[hwfe [T hT]]]. destruct hev as [hev].
+  { have [[hwfe [T hT]]] := hwt. destruct hev as [hev].
     destruct (TypingWf.typing_wf _ hwfe.1 _ _ _ hT) as [hwfp _].
     constructor. exact (TemplateToPCUICWcbvEval.eval_wf (wfΣ := hwfe.1) hwfp hev). }
   destruct hwfv as [hwfv].
-  destruct (CertiRocq_pipeline_C_firstorder next_id false o p r pc' gc_inv (hgc (anf_cenv r)) hptr
-              tb tofs h [] m (htinfo (anf_cenv r)) w w' w'' names header prog i u args
-              hmap hwt hdirect hwf htyped hunsafe himap hax hty hfo (Pos.le_refl _) hrun hcl hmk
+  destruct (CertiRocq_pipeline_C_firstorder next_id false o p hwt hmap r pc' gc_inv
+              (hgc (anf_cenv r)) hptr tb tofs h [] m (htinfo (anf_cenv r)) w w' w'' names header prog i u args
+              hdirect hwf htyped hunsafe himap hax hty hfo (Pos.le_refl _) hrun hcl hmk
               v hev)
     as (v_tgt & hfov & [(w0 & m' & hcall & h' & hrepr) | habort]).
   - left. exists w0, m'. split; [exact hcall|].
-    exact (fo_value_ref_layout p (erased_program o p).1 (anf_cenv r) (globalenv pc') h' m'
-             (fun kn sh => erased_program_shape o p kn sh hwt htyped hunsafe himap)
+    exact (fo_value_ref_layout p (erased_program o p hwt hmap).1 (anf_cenv r) (globalenv pc') h' m'
+             (fun kn sh => erased_program_shape o p hwt hmap kn sh htyped hunsafe himap)
              (proj1 hwf) hcenv _ _ hfov v w0 hwfv eq_refl hrepr).
   - right. exact habort.
 Qed.

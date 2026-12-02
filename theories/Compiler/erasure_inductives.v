@@ -299,18 +299,15 @@ Proof.
   rewrite pcuic_shape_expand_lets. exact id.
 Qed.
 
-Theorem erased_program_shape (o : Options) (p : Ast.Env.program) kn sh :
-  ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥ ->
+Theorem erased_program_shape (o : Options) (p : Ast.Env.program) hwt hmap kn sh :
   enable_typed_erasure (erasure_config o) = false ->
   enable_unsafe (erasure_config o) = no_unsafe_passes ->
   Pipeline_utils.inductives_mapping o = [] ->
-  erased_shape (erased_program o p).1 kn = Some sh -> template_shape p.1 kn = Some sh.
+  erased_shape (erased_program o p hwt hmap).1 kn = Some sh -> template_shape p.1 kn = Some sh.
 Proof.
-  intros hwt htyped hunsafe himap.
-  have hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o)
-    by rewrite himap.
+  intros htyped hunsafe himap.
   have pr := erasure_pipeline_pre (erasure_config o) _ p hmap hwt.
-  rewrite /erased_program (erase_program_run _ _ _ pr).
+  rewrite /erased_program (erase_program_run _ _ _ _ _ pr).
   move: pr. rewrite himap /certirocq_erasure_pipeline htyped => pr.
   cbn [transform compose]. unfold run, time.
   move=> hs. have hs1 := post_pipeline_shapes _ hunsafe _ _ _ _ hs.
