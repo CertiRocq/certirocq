@@ -461,6 +461,41 @@ Proof.
   eapply obs_val_compose; eauto.
 Qed.
 
+(** The constructor table of the LambdaANF program extends the one built from the inductive
+    types of the erased program *)
+Lemma CertiRocq_pipeline_cenv (next_id : positive) (dbg : bool) (o : Options)
+  (p : Ast.Env.program) w w' r :
+  direct o = true ->
+  runState (CertiRocq_pipeline next_id [] dbg p) o w = (compM.Ret r, w') ->
+  cenv_extends (top_cenv default_ctor_tag default_ind_tag (inductive_env_east (erased_program o p).1))
+    (anf_cenv r).
+Proof.
+  intros hdirect hrun.
+  move: (CertiRocq_pipeline_inv _ _ _ _ _ _ _ hdirect hrun).
+  rewrite -/(erased_program o p).
+  intros (_ & _ & e_anf & data & log & hcvt & hrun').
+  apply run_anf_pipeline_inv in hrun' as (c & e' & c' & hnv & hc & hctag & hanf & -> & _ & _).
+  cbn in hc, hctag, hanf.
+  destruct (convert_top_anf_cenv _ _ _ _ _ _ _ _ _ _ _ _ hcvt) as (hcenv0 & htags & hlt).
+  rewrite -hc -hctag in htags hlt. rewrite -hc in hcenv0.
+  have hok := cenv_ok_init c htags hlt.
+  rewrite -hcenv0. exact (anf_pipeline_cenv_extends _ _ _ _ _ _ hok hanf).
+Qed.
+
+(** The erased program is well-formed: the pipeline checks it *)
+Lemma CertiRocq_pipeline_wf (next_id : positive) (dbg : bool) (o : Options)
+  (p : Ast.Env.program) w w' r :
+  direct o = true ->
+  runState (CertiRocq_pipeline next_id [] dbg p) o w = (compM.Ret r, w') ->
+  wf_eprogram (certirocq_flags env_flags) (erased_program o p).
+Proof.
+  intros hdirect hrun.
+  move: (CertiRocq_pipeline_inv _ _ _ _ _ _ _ hdirect hrun).
+  rewrite -/(erased_program o p).
+  intros (_ & hwf & _).
+  apply check_wf_eprogram_spec in hwf. now rewrite certirocq_check_flags_false in hwf.
+Qed.
+
 (** The LambdaANF program that the pipeline produces runs in the empty environment. It is
     closed, binds each variable once, and its bound variables are above [next_id]. The code
     generators need these facts. *)
