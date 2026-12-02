@@ -1039,7 +1039,7 @@ Section LogRelCC.
   End Compat.
 
   (** Lift a value predicate to a subset of an environment *)
-  Definition lift_P_env (S : Ensemble var) (P : Ensemble val) (rho : env) :=
+  Definition lift_P_env (S : Ensemble var) (P : val -> Prop) (rho : env) :=
     forall x v, S x -> M.get x rho = Some v -> P v.
 
   Lemma lift_P_env_antimon S S' P rho :
