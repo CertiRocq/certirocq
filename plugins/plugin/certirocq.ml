@@ -320,7 +320,9 @@ let quote_term ~opaque_access opts env sigma c =
   let term = Metarocq_template_plugin.Ast_quoter.quote_term_rec ~bypass ~opaque_access env sigma (EConstr.to_constr sigma c) in
   let time = (Unix.gettimeofday() -. time) in
   debug_msg debug (Printf.sprintf "Finished quoting in %f s.. compiling to L7." time);
-  term
+  (* constants implemented in C lose their bodies *)
+  let prims = quote_prims (get_global_prims () @ opts.prims) in
+  Obj.magic (Pipeline.strip_prim_bodies prims (Obj.magic term))
 
 let quote ~opaque_access opts gr =
   let env = Global.env () in
@@ -967,3 +969,207 @@ end
 
 module MLCompile = CompileFunctor (MLCompiler)
 include MLCompile
+
+(** Warnings for the proof fields and indexed inductives reachable from [a]: the parser checks neither. *)
+let fo_input_warnings env sigma (a : EConstr.types) : Pp.t list =
+  let warns = ref [] and seen = ref [] and seen_ind = ref Names.Indset.empty in
+  let warn p = warns := Pp.(p ++ str "; inputs violating it are accepted but not covered " ++
+                              str "by the correctness theorem") :: !warns in
+  (* rendered on one line first: a box in the message lets the formatter break before it *)
+  let pr env c =
+    let b = Buffer.create 80 in
+    let fmt = Format.formatter_of_buffer b in
+    Format.pp_set_margin fmt 1_000_000;
+    Format.pp_set_max_indent fmt 999_999;
+    Pp.pp_with fmt (Printer.pr_leconstr_env env sigma (Reductionops.nf_beta env sigma c));
+    Format.pp_print_flush fmt ();
+    Pp.str ("`" ^ Buffer.contents b ^ "`") in
+  (* A field [x] (in [ctx], the fields so far) passed to a parameter [fun n => ..] in [dom] is
+     renamed [n], e.g. [exist x (p : P x)] at [P := fun n => n = 0] shows [n = 0], not [x = 0]. *)
+  let rename ctx dom =
+    let hd, args = EConstr.decompose_app sigma dom in
+    let used id = List.exists (fun d ->
+        Names.Name.equal (Context.Rel.Declaration.get_name d) (Names.Name id)) ctx in
+    let rec go ctx hd i =
+      if i >= Array.length args then ctx else
+      match EConstr.kind sigma hd with
+      | Constr.Lambda (na, _, b) ->
+        let ctx = match na.Context.binder_name, EConstr.kind sigma args.(i) with
+          | Names.Name id, Constr.Rel k when k <= List.length ctx && not (used id) ->
+            List.mapi (fun j d ->
+                if j = k - 1 then Context.Rel.Declaration.set_name (Names.Name id) d else d) ctx
+          | _ -> ctx in
+        go ctx b (i + 1)
+      | _ -> ctx in
+    go ctx hd 0 in
+  let rec visit env t =
+    let hd, args = EConstr.decompose_app sigma (Reductionops.whd_all env sigma t) in
+    match EConstr.kind sigma hd with
+    | Constr.Ind (ind, u) ->
+      let mib, mip = Inductive.lookup_mind_specif env ind in
+      let np = min mib.Declarations.mind_nparams (Array.length args) in
+      let params = Array.to_list (Array.sub args 0 np) in
+      let ty = EConstr.mkApp (hd, Array.of_list params) in
+      if mip.Declarations.mind_nrealargs > 0 && not (Names.Indset.mem ind !seen_ind) then begin
+        seen_ind := Names.Indset.add ind !seen_ind;
+        warn Pp.(str "indices of `" ++ Printer.pr_inductive env ind ++ str "` must match")
+      end;
+      let key = Pp.string_of_ppcmds (pr env ty) in
+      if not (List.mem key !seen) then begin
+        seen := key :: !seen;
+        Array.iteri (fun j cname ->
+            let cty = Inductiveops.e_type_of_constructor env sigma ((ind, j + 1), u) in
+            fields env [] cname (pr env ty) (Reductionops.hnf_prod_applist env sigma cty params))
+          mip.Declarations.mind_consnames
+      end
+    | _ -> ()
+  and fields env0 ctx cname pty t =
+    match EConstr.kind sigma (Reductionops.whd_all (EConstr.push_rel_context ctx env0) sigma t) with
+    | Constr.Prod (na, dom, cod) ->
+      let ctx = rename ctx dom in
+      let env = EConstr.push_rel_context ctx env0 in
+      let s = Retyping.get_sort_of env sigma dom in
+      if EConstr.ESorts.is_prop sigma s || EConstr.ESorts.is_sprop sigma s then
+        warn Pp.(str "input field of `" ++ Names.Id.print cname ++ str "` in " ++ pty ++
+                 str " carries a proof of " ++ pr env dom)
+      else visit env dom;
+      fields env0 (Context.Rel.Declaration.LocalAssum (na, dom) :: ctx) cname pty cod
+    | _ -> () in
+  visit env a;
+  List.rev !warns
+
+(** [CertiRocq CompileIO f] for first-order [f : A -> B]: prints the Clight program of
+    [compile_fo_io] (its [main] reads stdin) and links it with the collector only. *)
+let compile_io ~opaque_access (opts : options) (gr : Names.GlobRef.t) : unit =
+  (* The erasure options of certirocq_fo_io: untyped erasure, no unsafe passes and no
+     inductives mapping. The extracted pipeline checks them again. *)
+  if opts.typed_erasure || opts.unsafe_erasure then
+    CErrors.user_err Pp.(str "CompileIO: typed and unsafe erasure are outside of the theorem " ++
+      str "certirocq_fo_io.");
+  (* The global [CertiRocq Extract Inductives] registrations (e.g. bool of Loader.v) are
+     ignored: the theorem needs an empty inductives mapping. *)
+  let opts = { opts with typed_erasure = false; unsafe_erasure = false; inductives_mapping = [];
+                         extracted_inductives = [] } in
+  let debug = opts.debug in
+  (* Compile [fun x : A => let _ := Byte.to_bits in let _ := c_1 in ... f x]: the [let]s keep
+     [Byte.byte] and the inductives of [A] and [B] in the erased environment. *)
+  let term, warnings =
+    let env = Global.env () in
+    let sigma = Evd.from_env env in
+    let sigma, f = Evd.fresh_global env sigma gr in
+    let fty = Retyping.get_type_of env sigma f in
+    let a, b = match EConstr.kind sigma (Reductionops.whd_all env sigma fty) with
+      | Constr.Prod (_, a, b) when EConstr.Vars.noccurn sigma 1 b -> a, b
+      | _ -> CErrors.user_err Pp.(str "CompileIO expects a function f : A -> B.") in
+    (* the mutual inductive blocks reachable from [A] and [B] *)
+    let seen = ref Names.Mindset.empty in
+    let order = ref [] in
+    let rec visit_constr c =
+      Constr.iter visit_constr c;
+      match Constr.kind c with
+      | Constr.Ind ((mind, _), _) | Constr.Construct (((mind, _), _), _) -> visit_mind mind
+      | _ -> ()
+    and visit_mind mind =
+      if not (Names.Mindset.mem mind !seen) then begin
+        seen := Names.Mindset.add mind !seen;
+        let mib = Environ.lookup_mind mind env in
+        Array.iter (fun mip -> Array.iter visit_constr mip.Declarations.mind_user_lc)
+          mib.Declarations.mind_packets;
+        order := mind :: !order
+      end in
+    (* [nf_all] unfolds aliases such as [T := list nat] *)
+    let visit_ty t =
+      visit_constr (EConstr.to_constr ~abort_on_undefined_evars:false sigma
+                      (Reductionops.nf_all env sigma t)) in
+    visit_ty a; visit_ty b;
+    let annot n = Context.make_annot n EConstr.ERelevance.relevant in
+    (* [fun params args => C params args] for the first constructor of each inductive with one *)
+    let sigma, ctors =
+      List.fold_left (fun (sigma, acc) mind ->
+        let mib = Environ.lookup_mind mind env in
+        let acc = ref acc and sigma = ref sigma in
+        Array.iteri (fun i mip ->
+          if Array.length mip.Declarations.mind_consnames > 0 then begin
+            let s, c = Evd.fresh_global env !sigma (Names.GlobRef.ConstructRef ((mind, i), 1)) in
+            let cty = Retyping.get_type_of env s c in
+            let ctx, _ = EConstr.decompose_prod_decls s cty in
+            let args = Context.Rel.instance_list EConstr.mkRel 0 (List.map EConstr.Unsafe.to_rel_decl ctx) in
+            let body = EConstr.it_mkLambda_or_LetIn (EConstr.mkApp (c, Array.of_list args)) ctx in
+            sigma := s; acc := body :: !acc
+          end) mib.Declarations.mind_packets;
+        (!sigma, !acc)) (sigma, []) (List.rev !order) in
+    let tb_ref = Nametab.global (Libnames.qualid_of_string "Corelib.Init.Byte.to_bits") in
+    let sigma, tb = Evd.fresh_global env sigma tb_ref in
+    let lets = tb :: List.rev ctors in
+    let sigma, lets = List.fold_left (fun (sigma, acc) c ->
+        let sigma, ty = Typing.type_of env sigma c in (sigma, (c, ty) :: acc)) (sigma, []) lets in
+    let lets = List.rev lets in
+    let n = List.length lets in
+    (* the [let] values are closed, so they are not lifted *)
+    let body = EConstr.mkApp (f, [| EConstr.mkRel (n + 1) |]) in
+    let body = List.fold_right (fun (c, ty) body ->
+        EConstr.mkLetIn (annot Names.Anonymous, c, ty, body)) lets body in
+    let c = EConstr.mkLambda (annot (Names.Name (Names.Id.of_string "x")), a, body) in
+    let sigma, _ = Typing.type_of env sigma c in
+    quote_term ~opaque_access opts env sigma c, fo_input_warnings env sigma a in
+  let options = make_pipeline_options opts in
+  match Pipeline_fo_plugin.compile_fo_io options (Obj.magic term) with
+  | (CompM.Ret (nenv, prg), dbg) ->
+    debug_msg debug (string_of_bytestring dbg);
+    let name = make_fname opts (opts.filename ^ opts.ext) in
+    (* CERTIROCQ_CC, else ccomp -fnone, else cc; plus CERTIROCQ_CFLAGS. *)
+    let getenv v = match Sys.getenv_opt v with Some c when c <> "" -> Some c | _ -> None in
+    let cc =
+      match getenv "CERTIROCQ_CC" with
+      | Some c -> c
+      | None ->
+        (try find_executable debug "which ccomp 2>/dev/null"
+         with Failure _ -> find_executable debug "which cc") in
+    let is_ccomp = String.starts_with ~prefix:"ccomp" (Filename.basename cc) in
+    let cflags = match getenv "CERTIROCQ_CFLAGS" with Some f -> f | None -> "" in
+    let ccomp_flags f = if is_ccomp then f else "" in
+    (* CERTIROCQ_RUNTIME_DIR overrides the installed runtime (e.g. for the tests of the source tree) *)
+    let rt_dir =
+      match Sys.getenv_opt "CERTIROCQ_RUNTIME_DIR" with
+      | Some d when d <> "" -> d
+      | _ -> runtime_dir () in
+    let run_cmd cmd =
+      debug_msg debug (Printf.sprintf "Executing command: %s" cmd);
+      ignore (execute cmd) in
+    (* [-fnone]: none of ccomp's language extensions (vararg and unprototyped calls are on by
+       default); gc_stack.c calls fprintf. *)
+    let rt_obj (f, flags) =
+      let o = make_fname opts (Filename.remove_extension f ^ "_rt.o") in
+      run_cmd (Printf.sprintf "%s %s -O2 %s -I %s -c -o %s %s"
+                 cc (ccomp_flags flags) cflags rt_dir o (Filename.concat rt_dir f));
+      o in
+    (* gc_stack.c is CertiGraph's collector; certirocq_gc.c has CertiRocq's additions to it
+       (garbage_collect_with_roots) *)
+    let rt_objs = List.map rt_obj ["gc_stack.c", "-fnone -fvararg-calls"; "certirocq_gc.c", "-fnone";
+                                   "certirocq_io.c", "-fnone"] in
+    let src =
+      match !Asm_backend.backend with
+      | Some compile_asm when not opts.c_backend ->
+        (* COMPCERT_BACKEND=1: extracted [transf_clight2_program], Asmexpand, PrintAsm; [cc] only assembles. *)
+        let names = List.filter_map (fun an ->
+            match PrintClight.remove_primes an with
+            | (a, BasicAst.Coq_nNamed s) -> Some (a, Caml_bytestring.caml_string_of_bytestring s)
+            | (_, BasicAst.Coq_nAnon) -> None) (Term0.M.elements nenv) in
+        (match compile_asm names prg (name ^ ".s") with
+         | Ok () -> ()
+         | Error e -> CErrors.user_err Pp.(str "CompileIO: " ++ str e));
+        run_cmd (Printf.sprintf "%s %s -c -o %s %s" cc cflags (name ^ ".o") (name ^ ".s"));
+        name ^ ".s"
+      | _ ->
+        (* Default: print [prg] as C and compile it. *)
+        MLCompiler.printProg prg nenv (name ^ ".c") [FromLibrary ("values.h", None)];
+        run_cmd (Printf.sprintf "%s %s -O2 %s -I %s -I %s -c -o %s %s"
+                   cc (ccomp_flags "-fnone") cflags opts.build_dir rt_dir (name ^ ".o") (name ^ ".c"));
+        name ^ ".c" in
+    run_cmd (Printf.sprintf "%s %s -o %s %s %s" cc cflags name (name ^ ".o") (String.concat " " rt_objs));
+    List.iter (fun w -> Feedback.msg_warning Pp.(str "CompileIO: " ++ w)) warnings;
+    Feedback.msg_notice Pp.(str "CompileIO: wrote " ++ str src ++ str " and the executable " ++
+      str name)
+  | (CompM.Err s, dbg) ->
+    debug_msg debug (string_of_bytestring dbg);
+    CErrors.user_err Pp.(str "Could not compile: " ++ pr_string s)

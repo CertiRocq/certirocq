@@ -109,6 +109,7 @@ Separate Extraction
          String.length
          Compiler.pipeline.make_opts
          Compiler.pipeline.compile
+         Compiler.pipeline.strip_prim_bodies
          Erasure.default_dearging_config
          Glue.glue.generate_glue
          term.M.elements

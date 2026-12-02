@@ -14,6 +14,7 @@ type command_args =
  | OUTPUT_SUFFIX of string
  | ENTRY_POINT of string
  | OUTPUT of string
+ | C_BACKEND
 
 type prim = ((Kernames.kername * Kernames.ident) * int * bool)
 
@@ -42,6 +43,7 @@ type options =
     prims : prim list;
     inductives_mapping : inductives_mapping;
     extracted_inductives : extract_inductives;
+    c_backend : bool; (* CompileIO: print C even with COMPCERT_BACKEND=1 *)
   }
 
 val check_build_dir : string -> string

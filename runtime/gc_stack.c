@@ -159,6 +159,17 @@ void abort_with(char *s) {
   exit(1);
 }
 
+/* External call modelled as the out-of-memory event of theories/Codegen/Harness.v; exits with 2. */
+void certirocq_out_of_memory(void) {
+  fprintf(stderr, "certirocq: out of memory\n");
+  exit(2);
+}
+
+static void oom_with(char *s) {
+  fprintf(stderr, "%s", s);
+  certirocq_out_of_memory();
+}
+
 int Is_from(value* from_start, value * from_limit,  value * v) {
     return (from_start <= v && v < from_limit);
 }
@@ -311,7 +322,7 @@ uintnat gensize(uintnat words)
      unsigned integer. */
   /* minor bug:  this assumes sizeof(uintnat)==sizeof(void*)==sizeof(value) */
   if (words > maxint/(2*sizeof(value)))
-    abort_with("Next generation would be too big for address space\n");
+    oom_with("Next generation would be too big for address space\n");
   d = maxint/RATIO;
   if (words<d) d=words;
   n = d*RATIO;
@@ -320,8 +331,9 @@ uintnat gensize(uintnat words)
 }
 #endif
 
-void create_space(struct space *s,  /* which generation to create */
-		  uintnat n) /* size of the generation */
+static void create_space_with(struct space *s,  /* which generation to create */
+		  uintnat n, /* size of the generation */
+		  void (*fail)(char *)) /* what to do when malloc fails */
   /* malloc an array of words for generation "s", and
      set s->start and s->next to the beginning, and s->limit to the end.
   */
@@ -330,7 +342,7 @@ void create_space(struct space *s,  /* which generation to create */
   value *p;
   p = (value *)malloc(n * sizeof(value));
   if (p==NULL)
-    abort_with ("Could not create the next generation\n");
+    fail("Could not create the next generation\n");
   /*  fprintf(stderr, "Created a generation of %d words\n", n); */
   s->start=p;
   s->next=p;
@@ -338,7 +350,15 @@ void create_space(struct space *s,  /* which generation to create */
   s->rem_limit = s->limit;
 }
 
-struct heap *create_heap()
+/* At startup (create_heap) and in export_heap, outside the model of the harness,
+   failing to create a generation aborts; in the collector, the program runs out of
+   memory (create_space_with ... oom_with in garbage_collect). */
+void create_space(struct space *s, uintnat n)
+{
+  create_space_with(s, n, abort_with);
+}
+
+struct heap *create_heap(void)
 /* To create a heap, first malloc the array of space-descriptors,
    then create only generation 0.  */
 {
@@ -386,7 +406,7 @@ void resume(struct thread_info *ti)
   lo = h->spaces[0].start;
   hi = h->spaces[0].limit;
   if (hi-lo < num_allocs)   /* See NOTE-POINTER-ARITH below */
-    abort_with ("Nursery is too small for function's num_allocs\n");
+    oom_with("Nursery is too small for function's num_allocs\n");
   ti->alloc = lo;
   ti->limit = hi;
   /* printf ("end gc\n"); */
@@ -409,7 +429,7 @@ void garbage_collect(struct thread_info *ti)
       /* If the next generation does not yet exist, create it */
       if (h->spaces[i+1].start==NULL) {
         intnat w = h->spaces[i].rem_limit-h->spaces[i].start;    /* See NOTE-POINTER-ARITH below */
-        create_space(h->spaces+(i+1), RATIO*w);
+        create_space_with(h->spaces+(i+1), RATIO*w, oom_with);
       }
       /* Copy all the objects in generation i, into generation i+1 */
       #ifdef CERTICOQ_DEBUG_GC
@@ -431,7 +451,7 @@ void garbage_collect(struct thread_info *ti)
 
   /* If we get to i==MAX_SPACES, that's bad news */
   /*  assert (MAX_SPACES == i); */
-  abort_with("Ran out of generations\n");
+  oom_with("Ran out of generations\n");
 }
 
 /* REMARK.  The generation-management policy in the garbage_collect function

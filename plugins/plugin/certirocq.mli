@@ -62,3 +62,7 @@ val compile_wasm : opaque_access:Global.indirect_accessor -> options -> Names.Gl
 val glue_command : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t list -> unit
 val eval_gr : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> import list -> Constr.t
 val eval : opaque_access:Global.indirect_accessor -> options -> Environ.env -> Evd.evar_map -> EConstr.t -> import list -> Constr.t
+
+(* [CertiRocq CompileIO]: the compiler of the theorem [certirocq_fo_io], with a generated
+   [main] that reads the input on stdin. *)
+val compile_io : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> unit
