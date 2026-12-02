@@ -238,14 +238,13 @@ Ltac unfold_post_pass :=
   cbn [transform fst decls_of decls_list decls_map
        Unboxing.unbox_transformation EUnboxing.unbox_program
        ConstsToValues.consts_to_values_transformation EConstantsToValues.consts_to_values_program
-       unforce_axioms_transformation unforce_axioms_program
        ImplementLazyForce.implement_lazy_force_transformation
        EImplementLazyForce.implement_lazy_force_program
        ImplementBox.implement_box_transformation EImplementBox.implement_box_program].
 
 Lemma post_pipeline_shapes econf :
   enable_unsafe econf = no_unsafe_passes ->
-  keeps_shapes (certirocq_post_metarocq_pipeline [] econf).
+  keeps_shapes (certirocq_post_metarocq_pipeline econf).
 Proof.
   destruct econf as [unsafe ? ? ? ? ?]. intros hunsafe. cbn in hunsafe. subst unsafe.
   unfold certirocq_post_metarocq_pipeline.
@@ -263,13 +262,6 @@ Proof.
   - unfold_post_pass.
     shape_by_lookup (EUnboxing.lookup_env_map_snd p.1
                        EConstantsToValues.consts_to_values_global_decl kn).
-  (* Axioms *)
-  - unfold_post_pass.
-    shape_by_lookup (EUnboxing.lookup_env_map_snd p.1 (fun d => match d with
-      | EAst.ConstantDecl cb =>
-        EAst.ConstantDecl
-          {| EAst.cst_body := option_map (unforce_axioms [] p.1) (EAst.cst_body cb) |}
-      | EAst.InductiveDecl i => EAst.InductiveDecl i end) kn).
   (* Lazy and force *)
   - unfold_post_pass.
     shape_by_lookup (EUnboxing.lookup_env_map_snd p.1

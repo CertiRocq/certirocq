@@ -31,8 +31,6 @@
     mapped to their LambdaANF tags. It builds on MetaRocq's [ErasureFirstorder], and only covers
     the verified passes of the untyped erasure pipeline, without inductive mappings.
 
-    Besides the assumptions of MetaRocq's erasure pipeline, the results depend on the correctness
-    of [unforce_axioms_transformation] ([metarocq_pipeline.v]), whose obligations are admitted.
     [erase_program] ([pipeline.v]) takes the precondition of erasure as two proofs: the program
     is well-typed and the inductive mapping is well-formed. *)
 
@@ -66,10 +64,10 @@ Import Monads.
 Import MonadNotation.
 Import ListNotations.
 Import Transform.
-Import EFirstorder (firstorder_evalue_block, firstorder_evalue_block_elim).
+Import EFirstorder (firstorder_evalue_block).
 Import ErasureFirstorder (is_unboxable_ctor, unbox_fo, unbox_fo_constr, unbox_fo_tree, unbox_fo_ext, unbox_tree,
   is_unboxable_ctor_map, is_unboxable_ctor_consts_to_values, consts_to_values_tree,
-  implement_lazy_force_tree, implement_box_tree, map_id_tree, obseq_compose_inv).
+  implement_lazy_force_tree, implement_box_tree, obseq_compose_inv).
 
 (** ** Constructor environments *)
 
@@ -340,7 +338,7 @@ Qed.
 
 (** ** Erasure *)
 
-Notation erasure_pipeline econf := (@certirocq_erasure_pipeline fake_guard_impl [] econf).
+Notation erasure_pipeline econf := (@certirocq_erasure_pipeline fake_guard_impl econf).
 
 Lemma erase_program_run econf imap p hwt hmap
   (pr : Transform.pre (erasure_pipeline econf) (imap, p)) :
@@ -352,7 +350,7 @@ Qed.
 
 Lemma erasure_pipeline_post econf p :
   Transform.post (erasure_pipeline econf) p ->
-  Transform.post (certirocq_post_metarocq_pipeline [] econf) p.
+  Transform.post (certirocq_post_metarocq_pipeline econf) p.
 Proof.
   unfold certirocq_erasure_pipeline. now destruct enable_typed_erasure.
 Qed.
@@ -418,7 +416,7 @@ Proof.
   intros (_ & hwf & e_anf & data & log & hcvt & hrun').
   apply check_wf_eprogram_spec in hwf. rewrite certirocq_check_flags_false in hwf.
   (* Erasure *)
-  have hpost : Transform.post (certirocq_post_metarocq_pipeline [] (erasure_config o)) p_er.
+  have hpost : Transform.post (certirocq_post_metarocq_pipeline (erasure_config o)) p_er.
   { apply erasure_pipeline_post. rewrite /p_er /erased_program (erase_program_run _ _ _ _ _ pre).
     apply Transform.correctness. }
   destruct (Transform.preservation (erasure_pipeline (erasure_config o)) _ v pre hev)
@@ -609,7 +607,7 @@ Proof.
   intros hdirect hwf.
   have pre := erasure_pipeline_pre (erasure_config o) _ _ hmap hwt.
   set (p_er := erased_program o p hwt hmap) in *.
-  have hpost : Transform.post (certirocq_post_metarocq_pipeline [] (erasure_config o)) p_er.
+  have hpost : Transform.post (certirocq_post_metarocq_pipeline (erasure_config o)) p_er.
   { apply erasure_pipeline_post. rewrite /p_er /erased_program (erase_program_run _ _ _ _ _ pre).
     apply Transform.correctness. }
   destruct (metarocq_to_anf_total fun_fun_tag kon_fun_tag default_ctor_tag default_ind_tag
@@ -697,32 +695,14 @@ Qed.
 
 (** *** The post-erasure passes on first-order values *)
 
-Lemma unforce_axioms_tree extracted Σ Σw t :
-  firstorder_evalue_block Σw t -> unforce_axioms extracted Σ t = t.
-Proof.
-  induction 1 using firstorder_evalue_block_elim. cbn. f_equal. now apply map_id_tree.
-Qed.
-
-Lemma is_unboxable_ctor_unforce_axioms extracted Σ ind c :
-  is_unboxable_ctor (unforce_axioms_env extracted Σ) ind c = is_unboxable_ctor Σ ind c.
-Proof.
-  rewrite /unforce_axioms_env.
-  apply (is_unboxable_ctor_map (fun d => match d with
-    | EAst.ConstantDecl cb =>
-      EAst.ConstantDecl
-        {| EAst.cst_body := option_map (unforce_axioms extracted Σ) (EAst.cst_body cb) |}
-    | EAst.InductiveDecl i => EAst.InductiveDecl i end)).
-  by case.
-Qed.
-
 (** Without unsafe passes, [certirocq_post_metarocq_pipeline] maps a first-order value to its
     unboxing. The environment [Σw] in which the value is first-order is arbitrary: the passes
     only depend on the shape of the value. *)
 Lemma post_pipeline_firstorder econf (p : eprogram) pr p' Σw v v' :
   enable_unsafe econf = no_unsafe_passes ->
   firstorder_evalue_block Σw v ->
-  Transform.obseq (certirocq_post_metarocq_pipeline [] econf) p pr p' v v' ->
-  v' = unbox_fo (Transform.transform (certirocq_post_metarocq_pipeline [] econf) p pr).1 v.
+  Transform.obseq (certirocq_post_metarocq_pipeline econf) p pr p' v v' ->
+  v' = unbox_fo (Transform.transform (certirocq_post_metarocq_pipeline econf) p pr).1 v.
 Proof.
   destruct econf as [unsafe ? ? ? ? ?]. intros hunsafe htree. cbn in hunsafe. subst unsafe.
   unfold certirocq_post_metarocq_pipeline in pr |- *.
@@ -731,28 +711,28 @@ Proof.
   cbn [Transform.obseq RebuildWfEnv.rebuild_wf_env_transform
        CoInductiveToInductive.coinductive_to_inductive_transformation Unboxing.unbox_transformation
        ETransform.optional_self_transform ConstsToValues.consts_to_values_transformation
-       unforce_axioms_transformation ImplementLazyForce.implement_lazy_force_transformation
+       ImplementLazyForce.implement_lazy_force_transformation
        ImplementBox.implement_box_transformation Erasure.no_unsafe_passes Erasure.make_unsafe_passes
        Erasure.inductives_extraction Erasure.betared Erasure.enable_unsafe] in *.
   subst.
   (* The value: only unboxing changes the tree *)
   rewrite (unbox_tree _ _ _ htree).
   match goal with |- context [unbox_fo ?Σu ?t] => have htree' := unbox_fo_tree _ Σu t htree end.
-  rewrite (consts_to_values_tree _ _ htree') (unforce_axioms_tree _ _ _ _ htree')
-    (implement_lazy_force_tree _ _ htree') (implement_box_tree _ _ htree').
+  rewrite (consts_to_values_tree _ _ htree') (implement_lazy_force_tree _ _ htree')
+    (implement_box_tree _ _ htree').
   (* The environment: the later passes do not change the constructors *)
   apply: (unbox_fo_ext _ _ Σw) => // ind c.
   cbn [Transform.transform Transform.compose Transform.run Transform.time fst
        ImplementBox.implement_box_transformation ImplementLazyForce.implement_lazy_force_transformation
-       unforce_axioms_transformation ConstsToValues.consts_to_values_transformation
+       ConstsToValues.consts_to_values_transformation
        Unboxing.unbox_transformation EImplementBox.implement_box_program
-       EImplementLazyForce.implement_lazy_force_program unforce_axioms_program
+       EImplementLazyForce.implement_lazy_force_program
        EConstantsToValues.consts_to_values_program EUnboxing.unbox_program].
   rewrite /EImplementBox.implement_box_env
     (is_unboxable_ctor_map EImplementBox.implement_box_decl); [|by case].
   rewrite /EImplementLazyForce.implement_lazy_force_env
     (is_unboxable_ctor_map EImplementLazyForce.implement_lazy_force_decl); [|by case].
-  rewrite is_unboxable_ctor_unforce_axioms is_unboxable_ctor_consts_to_values.
+  rewrite is_unboxable_ctor_consts_to_values.
   rewrite /EUnboxing.unbox_env (is_unboxable_ctor_map (EUnboxing.unbox_decl _)); [|by case].
   reflexivity.
 Qed.
