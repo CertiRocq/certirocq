@@ -120,6 +120,7 @@ Compiler/metarocq_pipeline.v
 Compiler/pipeline.v
 Compiler/correctness.v
 Compiler/pipeline_correctness.v
+Compiler/erasure_inductives.v
 
 # Extraction
 Extraction/extraction.v
