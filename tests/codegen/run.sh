@@ -8,10 +8,17 @@ trap 'rm -rf "$TMPDIR"' EXIT HUP INT TERM
 TOTAL=0
 PASSED=0
 
-# The C compiler (clang, or else gcc, unless CC is set) and the directory of the C
+# The C compiler (clang, or else gcc, unless CCOMPILER is set: not CC, which build
+# environments set to their default compiler) and the directory of the C
 # runtime, which the dune rule sets
-CC=${CC:-$(command -v clang || command -v gcc)}
+CCOMPILER=${CCOMPILER:-$(command -v clang || command -v gcc)}
 RUNTIME=${RUNTIME:?RUNTIME must be the directory of the C runtime}
+
+# Prints a command, then runs it
+run() {
+    echo "$@"
+    "$@"
+}
 
 for f in $FILES
 do
@@ -24,9 +31,8 @@ do
         prims_*) PRIMS="${RUNTIME}/prim_int63.c ${RUNTIME}/prim_floats.c ${RUNTIME}/prim_string.c" ;;
         *) PRIMS= ;;
     esac
-    echo "Compiling ${f}..."
     # shellcheck disable=SC2086
-    if ! ${CC} -o "${f}" -w -Wno-everything -O2 -fomit-frame-pointer -I"${RUNTIME}" \
+    if ! run ${CCOMPILER} -o "${f}" -w -Wno-everything -O2 -fomit-frame-pointer -I"${RUNTIME}" \
          main.c glue.c "${RUNTIME}/gc_stack.c" ${PRIMS} "CertiRocq.Tests.tests.${f}.c"; then
         echo "FAIL ${f}: compilation failed" >&2
         exit 1
