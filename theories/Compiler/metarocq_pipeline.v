@@ -140,6 +140,23 @@ Proof.
   unfold certirocq_erasure_pipeline, run_erase_program_pre. now destruct enable_typed_erasure.
 Qed.
 
+(** The untyped branch of [certirocq_erasure_pipeline]; its precondition needs no [assume_*] axiom. *)
+Program Definition certirocq_untyped_pipeline {guard : PCUICWfEnvImpl.abstract_guard_impl}
+  (econf : erasure_configuration) :
+  Transform.t inductives_mapping global_context template_program EAst.term Ast.term EAst.term
+    eval_template_program_mapping (eval_eprogram final_wcbv_flags) :=
+  erasure_pipeline_mapping econf ▷ certirocq_post_metarocq_pipeline econf.
+
+Lemma certirocq_untyped_pipeline_pre {guard : PCUICWfEnvImpl.abstract_guard_impl} econf imap p :
+  is_true (wf_template_inductives_mapping (fst p) imap) ->
+  ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥ ->
+  pre (certirocq_untyped_pipeline econf) (imap, p).
+Proof.
+  intros hmap hwt. split; [exact hmap|]. split; [exact hwt|].
+  cbv [PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn untyped_normalization_pre].
+  pose proof @PCUICSN.normalization. split; typeclasses eauto.
+Qed.
+
 Definition run_erase_program {guard : PCUICWfEnvImpl.abstract_guard_impl} (extracted : list kername)
   (econf : erasure_configuration)
   (p : Transform.program inductives_mapping template_program) :
@@ -151,6 +168,9 @@ Definition run_erase_program {guard : PCUICWfEnvImpl.abstract_guard_impl} (extra
     | [] => p'
     | _ => unforce_axioms_program extracted p'
     end.
+
+Lemma wf_template_inductives_mapping_nil Σ : is_true (wf_template_inductives_mapping Σ []).
+Proof. reflexivity. Qed.
 
 (** * Well-formedness of the programs given to CertiRocq's backend *)
 
