@@ -155,6 +155,9 @@ void garbage_collect_with_roots(struct thread_info *ti, value n, value nalloc);
 /* Like garbage_collect, with ti->args[0..n) as additional roots
    and ti->nalloc set to nalloc. */
 
+void certirocq_out_of_memory(void);
+/* Called by the collector when it runs out of memory; exits with status 2. */
+
 static inline _Bool certirocq_is_ptr(value x)
 /* Tells whether x is a pointer.  If it is not, it is an integer. */
 {

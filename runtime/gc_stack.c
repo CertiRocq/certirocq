@@ -155,6 +155,17 @@ void abort_with(char *s) {
   exit(1);
 }
 
+/* External call modelled as the out-of-memory event of theories/Codegen/Harness.v; exits with 2. */
+void certirocq_out_of_memory(void) {
+  fprintf(stderr, "certirocq: out of memory\n");
+  exit(2);
+}
+
+static void oom_with(char *s) {
+  fprintf(stderr, "%s", s);
+  certirocq_out_of_memory();
+}
+
 int Is_from(value* from_start, value * from_limit,  value * v) {
     return (from_start <= v && v < from_limit);
 }
@@ -312,7 +323,7 @@ uintnat gensize(uintnat words)
      unsigned integer. */
   /* minor bug:  this assumes sizeof(uintnat)==sizeof(void*)==sizeof(value) */
   if (words > maxint/(2*sizeof(value)))
-    abort_with("Next generation would be too big for address space\n");
+    oom_with("Next generation would be too big for address space\n");
   d = maxint/RATIO;
   if (words<d) d=words;
   n = d*RATIO;
@@ -331,7 +342,7 @@ void create_space(struct space *s,  /* which generation to create */
   value *p;
   p = (value *)malloc(n * sizeof(value));
   if (p==NULL)
-    abort_with ("Could not create the next generation\n");
+    oom_with("Could not create the next generation\n");
   /*  fprintf(stderr, "Created a generation of %d words\n", n); */
   s->start=p;
   s->next=p;
@@ -339,7 +350,7 @@ void create_space(struct space *s,  /* which generation to create */
   s->rem_limit = s->limit;
 }
 
-struct heap *create_heap()
+struct heap *create_heap(void)
 /* To create a heap, first malloc the array of space-descriptors,
    then create only generation 0.  */
 {
@@ -387,7 +398,7 @@ void resume(struct thread_info *ti)
   lo = h->spaces[0].start;
   hi = h->spaces[0].limit;
   if (hi-lo < num_allocs)   /* See NOTE-POINTER-ARITH below */
-    abort_with ("Nursery is too small for function's num_allocs\n");
+    oom_with("Nursery is too small for function's num_allocs\n");
   ti->alloc = lo;
   ti->limit = hi;
   /* printf ("end gc\n"); */
@@ -432,7 +443,7 @@ void garbage_collect(struct thread_info *ti)
 
   /* If we get to i==MAX_SPACES, that's bad news */
   /*  assert (MAX_SPACES == i); */
-  abort_with("Ran out of generations\n");
+  oom_with("Ran out of generations\n");
 }
 
 void garbage_collect_with_roots(struct thread_info *ti, value n, value nalloc)

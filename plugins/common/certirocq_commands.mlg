@@ -106,6 +106,7 @@ ARGUMENT EXTEND cargs
 | [ "--output-suffix" string(s) ] -> { OUTPUT_SUFFIX(s) }
 | [ "--output" string(s) ] -> { OUTPUT(s) }
 | [ "--entry-point" string(s) ] -> { ENTRY_POINT(s) }
+| [ "--c-backend" ] -> { C_BACKEND }
 END
 
 VERNAC ARGUMENT EXTEND extract_cnst
@@ -192,6 +193,14 @@ VERNAC COMMAND EXTEND CertiRocq_Compile CLASSIFIED AS QUERY STATE opaque_access
   let opts = Certirocq.make_options l [] (get_name gr) in
   Certirocq.compile_C opts gr []
   }
+#if CERTIROCQ_HAS_COMPILE_IO
+| [ "CertiRocq" "CompileIO" cargs_list(l) global(gr) ] -> {
+    fun ~opaque_access ->
+    let gr = Nametab.global gr in
+    let opts = Certirocq.make_options l [] (get_name gr) in
+    Certirocq.compile_io ~opaque_access opts gr
+  }
+#endif
 | [ "CertiRocq" "Show" "IR" cargs_list(l) global(gr) ] -> {
     let gr = Nametab.global gr in
     let opts = Certirocq.make_options l [] (get_name gr) in
