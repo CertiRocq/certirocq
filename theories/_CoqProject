@@ -88,6 +88,10 @@ LambdaANF/specialize.v
 LambdaANF/unthunk.v
 LambdaANF/lift_literals.v
 LambdaANF/merge_dup_funs_correct.v
+LambdaANF/case_inline_correct.v
+LambdaANF/lift_literals_correct.v
+LambdaANF/eta_rec_correct.v
+LambdaANF/specialize_correct.v
 LambdaANF/toplevel.v
 LambdaANF/toplevel_theorems.v
 

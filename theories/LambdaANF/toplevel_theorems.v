@@ -438,6 +438,8 @@ End ToplevelTheorems.
 
 Require Import ExtLib.Structures.Monad LambdaANF.toplevel.
 Require Import LambdaANF.merge_dup_funs LambdaANF.merge_dup_funs_correct.
+Require Import LambdaANF.case_inline_correct LambdaANF.lift_literals_correct LambdaANF.eta_rec_correct
+        LambdaANF.specialize_correct.
 Import MonadNotation.
 
 
@@ -561,11 +563,32 @@ Section Compose.
 
   Lemma lift_literals_correct :
     correct cenv lift_literals_trans.
-  Admitted.
+  Proof.
+    intros e c Hws Hmax.
+    destruct (lift_literals_correct_top cenv e c Hws Hmax) as [e' [c' [Heq [Hws' [Hfv [Hmax' Hrel]]]]]].
+    exists e', c'. split.
+    { unfold lift_literals_trans. now rewrite Heq. }
+    split; [ exact Hws' |]. split; [ exact Hmax' |].
+    exists 1%nat. econstructor 1.
+    + intros k rho1 rho2 Henv _. now eapply Hrel.
+    + exact Hfv.
+    + split; [ eapply inline_bound_compat; lia | eapply inline_bound_post_upper_bound ].
+  Qed.
 
   Lemma inline_case_correct :
     correct cenv inline_case_trans.
-  Admitted.
+  Proof.
+    intros e c Hws Hmax.
+    destruct (inline_case_correct_top cenv e Hws) as [Hws' [Hfv [Hbv Hrel]]].
+    exists (ic e), c. split.
+    { unfold inline_case_trans. now rewrite (proj1 inline_case_ic). }
+    split; [ exact Hws' |]. split.
+    - eapply Pos.le_lt_trans; [| exact Hmax ]. apply max_var_le. now apply Included_Union_compat.
+    - exists 1%nat. econstructor 1.
+      + intros k rho1 rho2 Henv _. now eapply Hrel.
+      + exact Hfv.
+      + split; [ eapply inline_bound_compat; lia | eapply inline_bound_post_upper_bound ].
+  Qed.
 
   Lemma sink_correct :
     correct cenv sink_trans.
@@ -573,15 +596,45 @@ Section Compose.
 
   Lemma eta_correct :
     correct cenv eta_trans.
-  Admitted.
+  Proof.
+    intros e c Hws Hmax.
+    destruct (eta_correct_top cenv e c Hws Hmax) as [e' [c' [Heq [Hws' [Hfv [Hmax' Hrel]]]]]].
+    exists e', c'. split.
+    { unfold eta_trans. now rewrite Heq. }
+    split; [ exact Hws' |]. split; [ exact Hmax' |].
+    exists 1%nat. econstructor 1.
+    + intros k rho1 rho2 Henv _. now eapply Hrel.
+    + exact Hfv.
+    + split; [ eapply inline_bound_compat; lia | eapply inline_bound_post_upper_bound ].
+  Qed.
 
   Lemma tail_calls_correct :
     correct cenv tail_calls_trans.
-  Admitted.
+  Proof.
+    intros e c Hws Hmax.
+    destruct (tail_calls_correct_top cenv e Hws) as [Hws' [Hfv [Hbv Hrel]]].
+    do 2 eexists. split; [ reflexivity |].
+    split; [ exact Hws' |]. split.
+    - eapply Pos.le_lt_trans; [| exact Hmax ]. apply max_var_le. now apply Included_Union_compat.
+    - exists 1%nat. econstructor 1.
+      + intros k rho1 rho2 Henv _. now eapply Hrel.
+      + exact Hfv.
+      + split; [ eapply inline_bound_compat; lia | eapply inline_bound_post_upper_bound ].
+  Qed.
 
   Lemma specialize_correct :
     correct cenv specialize_trans.
-  Admitted.
+  Proof.
+    intros e c Hws Hmax.
+    destruct (specialize_correct_top cenv 40 e c Hws Hmax) as [e' [c' [Heq [Hws' [Hfv [Hmax' Hrel]]]]]].
+    exists e', c'. split.
+    { unfold specialize_trans. now rewrite Heq. }
+    split; [ exact Hws' |]. split; [ exact Hmax' |].
+    exists 1%nat. econstructor 1.
+    + intros k rho1 rho2 Henv _. now eapply Hrel.
+    + exact Hfv.
+    + split; [ eapply inline_bound_compat; lia | eapply inline_bound_post_upper_bound ].
+  Qed.
 
   Lemma apply_n_correct :
     correct cenv apply_n_trans.
