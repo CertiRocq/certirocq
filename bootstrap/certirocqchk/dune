@@ -114,3 +114,24 @@
  (action
   (system
    "rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q %{workspace_root}/plugins/cplugin CertiRocq.VanillaPlugin -Q . CertiRocq.CertiRocqCheck test.v")))
+
+; The checker on MetaRocq's hott_example.v (tests/bench_hott.sh compares its running time
+; with rocqchk and MetaRocq SafeCheck)
+(rule
+ (alias runtest)
+ (package rocq-certirocqchk)
+ (deps
+  tests/hott_example.v
+  tests/hott_certirocqchk.v
+  (glob_files *.vo)
+  (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  (glob_files %{workspace_root}/plugins/cplugin/*.vo)
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.plugin:../META}
+  %{lib:rocq-certirocq-vanilla.plugin:certirocq_vanilla_plugin.cmxs}
+  %{lib:rocq-certirocq-vanilla.plugin:../META}
+  %{lib:rocq-certirocqchk.plugin:certirocqchk_plugin.cmxs}
+  %{lib:rocq-certirocqchk.plugin:../META})
+ (action
+  (system
+   "rocq c -Q tests CertiRocq.CertiRocqCheck.tests tests/hott_example.v && ulimit -Ss \"$(ulimit -Hs)\" && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q %{workspace_root}/plugins/cplugin CertiRocq.VanillaPlugin -Q . CertiRocq.CertiRocqCheck -Q tests CertiRocq.CertiRocqCheck.tests tests/hott_certirocqchk.v")))
