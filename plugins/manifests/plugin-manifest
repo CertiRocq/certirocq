@@ -137,12 +137,14 @@ Config0
 Kernames
 Reflect
 Transform
-NonEmptyLevelExprSet
 UnivConstraintType
-Universes0
-PCUICGlobalEnv
 All_Forall
 BasicAst
+NonEmptyLevelExprSet
+Levels
+Sorts0
+Universes0
+PCUICGlobalEnv
 Primitive :: cplugin
 Show
 Primitive :: plugin
