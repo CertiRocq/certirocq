@@ -98,9 +98,11 @@
 
 (copy_files# ../../runtime/get_ordinal.c)
 
+; With COMPCERT_BACKEND=1, the plugin is the library of ../plugin_compcert instead
 (library
  (name certirocq_plugin)
  (public_name rocq-certirocq.plugin)
+ (enabled_if (= %{env:COMPCERT_BACKEND=0} 0))
  (flags (:standard -rectypes -w +a-4-8-9-20-26-27-32..34-37-39-41-42-44-45-48-56-58-60-67-68-70 -warn-error -a))
  (libraries
   rocq-runtime.plugins.ltac

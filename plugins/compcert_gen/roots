@@ -1,0 +1,10 @@
+         Codegen.Clight_to_Asm.transf_clight2_program
+         compcert.x86.Conventions1.callee_save_type compcert.x86.Conventions1.is_float_reg
+         compcert.x86.Conventions1.int_caller_save_regs compcert.x86.Conventions1.float_caller_save_regs
+         compcert.x86.Conventions1.int_callee_save_regs compcert.x86.Conventions1.float_callee_save_regs
+         compcert.x86.Conventions1.dummy_int_reg compcert.x86.Conventions1.dummy_float_reg
+         compcert.x86.Conventions1.allocatable_registers
+         compcert.backend.RTL.instr_defs compcert.backend.RTL.instr_uses
+         compcert.x86.Machregs.mregs_for_operation compcert.x86.Machregs.mregs_for_builtin
+         compcert.x86.Machregs.two_address_op compcert.x86.Machregs.is_stack_reg
+         compcert.x86.Machregs.destroyed_at_indirect_call.
