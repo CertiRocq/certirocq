@@ -171,12 +171,7 @@ Section EndToEnd.
 
 End EndToEnd.
 
-(** * The theorem on the Rocq program and the C program only
-
-    [CertiRocq_C_correct] states the end-to-end theorem without the intermediate programs: for
-    a Rocq program that computes a value of a first-order inductive type, the C function [body]
-    returns the layout of that value, computed from the declarations of the Rocq program,
-    unless the collector aborts the program. *)
+(** * The theorem on the Rocq program and the C program only *)
 
 (** ** The layout of Rocq values in C *)
 
