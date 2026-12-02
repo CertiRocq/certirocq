@@ -1,8 +1,8 @@
 {
   lib,
   pkgs,
-  mkRocqDerivation,
-  rocq-core,
+  mkCoqDerivation,
+  coq,
   wasmcert,
   compcert,
   metarocq-erasure,
@@ -10,7 +10,7 @@
   ExtLib,
   version ? null,
   # Whether to build and test the bootstrapped compiler and checker instead of the
-  # packages (only in the bootstrap bundle of .nix/config.nix)
+  # packages (only in the CertiRocq-bootstrap overlay)
   bootstrap ? false,
 }:
 
@@ -36,9 +36,21 @@ let
               '^ +(ocamldep|ocamlc|ocamlopt|ocamlmklib|ocamlfind|ocaml-index|ocamllex|menhir|ppx|odoc) ' \
             || true; } )
   '';
+  # Without the bootstrap, the bootstrapped plugins and the CI files take no part in
+  # the build: leave them out of the local sources, so that changing them reuses the
+  # cached package.
+  isSourceDir = v: isString v && hasPrefix "/" v;
+  ignored = [ "bootstrap" ".github" ".nix" ];
+  filtered = builtins.path {
+    name = "source";
+    path = version;
+    filter = path: _: !elem (removePrefix "${version}/" path) ignored;
+  };
 in
-(mkRocqDerivation {
-  pname = "CertiRocq";
+(mkCoqDerivation ({
+  # A name of its own for the bootstrap, which the Nix CI needs to tell the two
+  # jobs apart (and to compute the jobs the bootstrap needs)
+  pname = if bootstrap then "CertiRocq-bootstrap" else "CertiRocq";
   owner = "CertiRocq";
   repo = "certirocq";
   opam-name = "rocq-certirocq";
@@ -69,9 +81,11 @@ in
     maintainers = with maintainers; [ womeier ];
     license = licenses.mit;
   };
-}).overrideAttrs (o: {
+} // optionalAttrs (isSourceDir version && !bootstrap) {
+  src = filtered;
+})).overrideAttrs (o: {
   # With the bootstrap, only the theories of the compiler, without its proofs (the
-  # default bundle builds them), the plugins and the runtime
+  # CertiRocq job builds them), the plugins and the runtime
   buildPhase = ''
     runHook preBuild
   '' + (if bootstrap then dune-rocq "build -p ${allPackages} @@compiler"
@@ -82,15 +96,22 @@ in
   # For the Wasm tests
   nativeCheckInputs = [ pkgs.nodejs_22 pkgs.python3 ];
   # The tests under tests/, or with the bootstrap those of the bootstrapped compiler
-  # and checker (the default bundle runs the others), which dune runs with the plugins
-  # of the build directory
+  # and checker (the CertiRocq job runs the others), which dune runs with the plugins
+  # of the build directory.
+  # With the bootstrap, also the benchmark of certirocqchk on MetaRocq's
+  # hott_example.v. Its results are printed as a GitHub Actions notice, which shows
+  # up as an annotation of the CI run and of the pull request; a failure of the
+  # benchmark only gives a warning.
   checkPhase = ''
     runHook preCheck
-  '' + (if bootstrap then dune "short" "build -p ${allPackages} @bootstrap/runtest"
-        else dune "short" "build -p ${packages} @runtest") + ''
+  '' + (if bootstrap then dune "short" "build -p ${allPackages} @bootstrap/runtest" + ''
+    ( set -x; BENCH_ANNOTATIONS=github RUNS=3 dune build -p ${allPackages} \
+        @bootstrap/certirocqchk/bench-hott --display=short ) \
+      || echo "::warning title=certirocqchk benchmark::the benchmark failed"
+  '' else dune "short" "build -p ${packages} @runtest") + ''
     runHook postCheck
   '';
-  # The bootstrap bundle only tests: there is nothing to install
+  # The bootstrap only tests: there is nothing to install
   installPhase = ''
     runHook preInstall
   '' + (if bootstrap then ''
@@ -98,7 +119,7 @@ in
   '' else ''
     dune install --prefix=$out --libdir $OCAMLFIND_DESTDIR ${replaceStrings [","] [" "] packages}
     mkdir $out/lib/coq/
-    mv $OCAMLFIND_DESTDIR/coq $out/lib/coq/${rocq-core.rocq-version}
+    mv $OCAMLFIND_DESTDIR/coq $out/lib/coq/${coq.coq-version}
   '') + ''
     runHook postInstall
   '';

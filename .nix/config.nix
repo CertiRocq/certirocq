@@ -27,9 +27,20 @@
       wasmcert.override.version = "v2.2.1";
       ExtLib.job = false;
       ExtLib.override.version = "0.13.0";
-      metarocq.job = true;
-      metarocq.override.version = "9.1";
-      # Built against the cached CertiRocq package, see its overlay.
+      # Equations by its nixpkgs release name: it is then built with the coq
+      # shims (coqc), which dune's coq.theory needs (a git tag builds as dev,
+      # without them).
+      equations.job = false;
+      equations.override.version = "1.3.1+9.1";
+      # MetaRocq's dune build (its overlay in .nix/coq-overlays/metarocq is a
+      # copy of that branch's): back to "9.1" once it is merged there.
+      metarocq.job = false;
+      metarocq.override.version = "dune-build-9.1";
+      # One job per MetaRocq package that CertiRocq uses, which builds (and
+      # caches) the packages they depend on.
+      metarocq-erasure.job = true;
+      metarocq-safechecker.job = true;
+      # CertiRocq with bootstrap = true, see its overlay.
       CertiRocq-bootstrap.job = true;
     }; rocqPackages = {
       rocq-core.override.version = "9.1";
