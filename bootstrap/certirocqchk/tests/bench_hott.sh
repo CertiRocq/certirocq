@@ -14,7 +14,7 @@
 #
 # Usage: [RUNS=n] [BENCH_ANNOTATIONS=github] tests/bench_hott.sh <rocq c options to find the
 #   certirocqchk plugin>
-# Run by make bench-hott in bootstrap/certirocqchk, after building the plugin (make plugin).
+# Run by dune build @bootstrap/certirocqchk/bench-hott, which builds the plugins first.
 
 set -eo pipefail
 cd "$(dirname "$0")/.."
