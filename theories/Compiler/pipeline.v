@@ -40,11 +40,34 @@ Definition register_prims (id : positive) (env : Ast.Env.global_declarations) : 
   o <- get_options ;;
   ret (pick_prim_ident id (prims o)).
 
+(** Constants implemented in C lose their bodies, so that extracted constants are bodiless.
+    The plugin strips the quoted program before compiling. *)
+Definition is_prim (prs : primitives) (kn : kername) : bool :=
+  existsb (fun pr => ReflectEq.eqb kn pr.(prim_name)) prs.
+
+Definition strip_prim_decl (prs : primitives) (d : kername * Ast.Env.global_decl) :=
+  match d with
+  | (kn, Ast.Env.ConstantDecl cb) =>
+      (* record syntax would extract via the alias [TemplateToPCUICCorrectness.S] *)
+      if is_prim prs kn then (kn, Ast.Env.ConstantDecl
+        (Ast.Env.Build_constant_body cb.(Ast.Env.cst_type) None
+           cb.(Ast.Env.cst_ulvls) cb.(Ast.Env.cst_relevance)))
+      else d
+  | _ => d
+  end.
+
+Definition strip_prim_bodies (prs : primitives) (p : Ast.Env.program) : Ast.Env.program :=
+  match prs with
+  | [] => p
+  | _ => (Ast.Env.set_declarations (fst p) (map (strip_prim_decl prs) (fst p).(Ast.Env.declarations)), snd p)
+  end.
+
 (** * CertiRocq's Compilation Pipeline, without code generation *)
 
 Section Pipeline.
 
-  Context (next_id : positive)
+  Context {guard : PCUICWfEnvImpl.abstract_guard_impl}
+          (next_id : positive)
           (prims : list (primitive * positive))
           (debug : bool).
 
