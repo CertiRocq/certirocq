@@ -1,0 +1,10 @@
+; The rules of the plugin with CompCert's verified backend (COMPCERT_BACKEND=1), included by
+; plugins/plugin_compcert/dune. Empty otherwise, so that the default build needs neither the
+; CompCert submodule nor compiles any of CompCert's OCaml code.
+(rule
+ (targets dune.inc)
+ (deps (env_var COMPCERT_BACKEND) compcert.inc)
+ (action
+  (with-stdout-to
+   %{targets}
+   (system "if [ \"%{env:COMPCERT_BACKEND=0}\" = 1 ]; then cat compcert.inc; fi"))))

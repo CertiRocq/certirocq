@@ -37,6 +37,55 @@ Andrew Appel, Abhishek Anand, Anvay Grover, John Li, Greg Morrisett, Randy Polla
 
 CertiRocq is open source and distributed under the [MIT license](LICENSE.md).
 
+### `CertiRocq CompileIO` and CompCert
+
+`CertiRocq CompileIO f` (for `f : A -> B` on first-order types) builds an executable that reads
+the printed `a : A` from stdin and prints `f a`. It can be built in two ways.
+
+The proofs import the Rocq development of CompCert (`coq-compcert`, installed via opam) and are
+the same for both routes. `certirocq_compile_io_clight` (`theories/Compiler/compile_io_correct.v`)
+states that every behaviour of the generated Clight program `pc` (`Clight.semantics2`) on the
+input `print_value p a` terminates with exit code 0 after printing exactly `print_value p v`
+(`f a` evaluates to `v`), or runs out of memory. `certirocq_compile_io_correct`
+states the same for `tp`, where `transf_clight2_program pc = OK tp` (CompCert's verified
+backend, down to Asm); it is derived from the Clight theorem with CompCert's
+`transf_clight2_program_preservation`. The `_total` variants drop the hypothesis that `f a`
+evaluates. All assume that
+the runtime (`runtime/gc_stack.c`, `runtime/certirocq_io.c`) meets `runtime_input_spec`
+(`theories/Codegen/Harness_input.v`: the GC, `getchar` and `putchar` behave as specified).
+
+1. **Default build (C route).** `dune build`. The plugin prints `pc` as C and compiles it
+   with a C compiler: `$CERTIROCQ_CC` if set, else `ccomp` if it is on the `PATH`, else `cc`
+   (extra flags in `$CERTIROCQ_CFLAGS`; with `ccomp` the plugin passes `-fnone`). No CompCert
+   OCaml code is compiled into the plugin. Trusted, besides the theorem's assumptions: the C
+   printer (`plugins/plugin/static/printCsyntax.ml`), the C compiler (for `ccomp`: its parser
+   and elaboration to Clight, `Asmexpand`, `PrintAsm`; the rest is verified), the assembler
+   and the linker.
+2. **Optional build (verified backend).** `git submodule update --init submodules/CompCert`,
+   then `COMPCERT_BACKEND=1 dune build`. The plugin is then the library of
+   `plugins/plugin_compcert`: its extraction also contains `transf_clight2_program`
+   (`plugins/compcert_gen/directives.v`), and it compiles CompCert's hand-written OCaml
+   (register allocation, `Asmexpand`, `PrintAsm`, ...), copied unmodified from the submodule
+   (`plugins/compcert_gen/compcert.inc`). The build fails if the submodule is missing or its
+   version differs from the installed `coq-compcert` or from `ccomp -version`
+   (`plugins/compcert_gen/check.sh`). Building again without `COMPCERT_BACKEND=1` switches
+   back to the default plugin. `CompileIO` then emits the Asm program `tp` and assembles it (option
+   `--c-backend` selects the C route). Trusted: CompCert's `Asmexpand` and `PrintAsm`, the
+   assembler and the linker.
+
+CompCert is not part of this repository: it is referenced as a git submodule
+(`submodules/CompCert`, pinned to the release matching the supported `coq-compcert`). The
+default build compiles CertiRocq code and the OCaml extracted from the parts of CompCert's
+Rocq development that CertiRocq already used (Clight syntax, `Ctypes`, `AST`, `Integers`,
+`Maps`, ...; in CompCert these files are dual-licensed under the INRIA Non-Commercial License
+Agreement and the GNU LGPL, the Flocq files under the LGPL). The printers and conversions in
+`plugins/*/static/{printCsyntax,printClight,printAST,camlrocq}.ml` were adapted from CompCert
+and keep its headers (INRIA Non-Commercial and LGPL 2.1+, resp. GPL 2+ for `camlrocq.ml`).
+Building the optional route compiles further CompCert code (most of it under
+the INRIA Non-Commercial License Agreement, some files dual-licensed under it and the GNU
+LGPL), and the resulting plugin is subject to CompCert's license terms, see
+`submodules/CompCert/LICENSE`. This is a factual note, not legal advice.
+
 ## Directory structure
 
 * `libraries/` contains shared Rocq utilities used throughout the development
