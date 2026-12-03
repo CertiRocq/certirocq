@@ -95,7 +95,7 @@ Section Inline.
    eexists. econstructor. now eauto. eassumption.
    split.
    unfold inline_bound_top. eapply inline_bound_compat. lia.
-   eapply inline_bound_post_upper_bound.
+   eapply post_upper_bound_div; eapply inline_bound_post_upper_bound.
  Qed.
 
 
@@ -111,7 +111,7 @@ Section Inline.
    eexists. econstructor. now eauto. eassumption.
    split.
    unfold inline_bound_top. eapply inline_bound_compat. lia.
-   eapply inline_bound_post_upper_bound.
+   eapply post_upper_bound_div; eapply inline_bound_post_upper_bound.
  Qed.
 
 
@@ -163,7 +163,7 @@ Section LambdaLift.
     edestruct lambda_lift_correct; eauto. destructAll.
     do 2 eexists. repeat (split; [ eassumption | ]).
     eexists. econstructor. now eauto. eassumption. split.
-    eapply ll_bound_compat. eapply simple_bound_post_upper_bound.
+    eapply ll_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound.
   Qed.
 
 
@@ -225,13 +225,13 @@ Section CCHoist.
         * do 2 eexists. econstructor. split.
           ++ eapply preord_exp_n_refl.
              clear; firstorder.
-             split. eapply simple_bound_compat. eapply simple_bound_post_upper_bound.
+             split. eapply simple_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound.
           ++ eexists. split. split.
              2:{ eassumption. }
              2:{ econstructor. intros. eapply H6. eassumption.
                  eassumption.
                  split. eapply hoisting_bound_compat. lia.
-                 eapply hoisting_bound_post_upper_bound. }
+                 eapply post_upper_bound_div; eapply hoisting_bound_post_upper_bound. }
              intros. eassumption.
   Qed.
 
@@ -315,7 +315,7 @@ Section InlineLoop.
      split. eassumption. split. eassumption.
      eexists. eapply preord_exp_n_refl.
      intros. unfold preserves_fv. sets.
-     split. eapply simple_bound_compat. eapply simple_bound_post_upper_bound.
+     split. eapply simple_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound.
    - destructAll. simpl.
      edestruct inline_correct with (e := e). eassumption.
      destructAll.
@@ -332,7 +332,7 @@ Section InlineLoop.
        econstructor 2.
        * econstructor 1. now eauto. eassumption.
          split. eapply inline_bound_compat. lia.
-         eapply inline_bound_post_upper_bound.
+         eapply post_upper_bound_div; eapply inline_bound_post_upper_bound.
        * econstructor 2. eassumption. eassumption.
      + do 2 eexists. rewrite H1.
        split. reflexivity.
@@ -343,7 +343,7 @@ Section InlineLoop.
        econstructor 2.
        * econstructor 1. now eauto. eassumption.
          split. eapply inline_bound_compat. lia.
-         eapply inline_bound_post_upper_bound.
+         eapply post_upper_bound_div; eapply inline_bound_post_upper_bound.
        * eassumption.
   Qed.
 
@@ -387,7 +387,7 @@ Section Uncurry.
     do 2 eexists. repeat (split; [ eassumption | ]).
     eexists.
     econstructor; try eassumption. split.
-    eapply simple_bound_compat. eapply simple_bound_post_upper_bound.
+    eapply simple_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound.
   Qed.
 
 End Uncurry.
@@ -429,7 +429,7 @@ Section DPE.
     edestruct DPE_correct; eauto. destructAll.
     do 2 eexists. repeat (split; [ eassumption | ]).
     eexists. econstructor. now eauto. eassumption. split.
-    eapply simple_bound_compat. eapply simple_bound_post_upper_bound.
+    eapply simple_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound.
   Qed.
 
 End DPE.
@@ -533,7 +533,7 @@ Section Compose.
   Proof.
     intros e c Hws Hmax.
     assert (Hpp : post_prop cenv (simple_bound 0) (simple_bound 0)).
-    { split. eapply simple_bound_compat. eapply simple_bound_post_upper_bound. }
+    { split. eapply simple_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound. }
     destruct (merge_dup_funs_iter cenv _ _ Hpp 10 e Hws) as [Hws' [Hbv [Hfv Hrel]]].
     do 2 eexists. split; [ reflexivity |].
     split; [ exact Hws' |].
@@ -550,7 +550,7 @@ Section Compose.
     split. eassumption.
     split. eassumption.
     eexists. econstructor 1.
-    3:{ split. eapply simple_bound_compat. eapply simple_bound_post_upper_bound. }
+    3:{ split. eapply simple_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound. }
     intros. eapply preord_exp_refl.
     eapply simple_bound_compat. eassumption.
     clear. firstorder.
@@ -572,7 +572,7 @@ Section Compose.
     exists 1%nat. econstructor 1.
     + intros k rho1 rho2 Henv _. now eapply Hrel.
     + exact Hfv.
-    + split; [ eapply inline_bound_compat; lia | eapply inline_bound_post_upper_bound ].
+    + split; [ eapply inline_bound_compat; lia | eapply post_upper_bound_div; eapply inline_bound_post_upper_bound ].
   Qed.
 
   Lemma inline_case_correct :
@@ -587,7 +587,7 @@ Section Compose.
     - exists 1%nat. econstructor 1.
       + intros k rho1 rho2 Henv _. now eapply Hrel.
       + exact Hfv.
-      + split; [ eapply inline_bound_compat; lia | eapply inline_bound_post_upper_bound ].
+      + split; [ eapply inline_bound_compat; lia | eapply post_upper_bound_div; eapply inline_bound_post_upper_bound ].
   Qed.
 
   Lemma sink_correct :
@@ -605,7 +605,7 @@ Section Compose.
     exists 1%nat. econstructor 1.
     + intros k rho1 rho2 Henv _. now eapply Hrel.
     + exact Hfv.
-    + split; [ eapply inline_bound_compat; lia | eapply inline_bound_post_upper_bound ].
+    + split; [ eapply inline_bound_compat; lia | eapply post_upper_bound_div; eapply inline_bound_post_upper_bound ].
   Qed.
 
   Lemma tail_calls_correct :
@@ -619,7 +619,7 @@ Section Compose.
     - exists 1%nat. econstructor 1.
       + intros k rho1 rho2 Henv _. now eapply Hrel.
       + exact Hfv.
-      + split; [ eapply inline_bound_compat; lia | eapply inline_bound_post_upper_bound ].
+      + split; [ eapply inline_bound_compat; lia | eapply post_upper_bound_div; eapply inline_bound_post_upper_bound ].
   Qed.
 
   Lemma specialize_correct :
@@ -633,7 +633,7 @@ Section Compose.
     exists 1%nat. econstructor 1.
     + intros k rho1 rho2 Henv _. now eapply Hrel.
     + exact Hfv.
-    + split; [ eapply inline_bound_compat; lia | eapply inline_bound_post_upper_bound ].
+    + split; [ eapply inline_bound_compat; lia | eapply post_upper_bound_div; eapply inline_bound_post_upper_bound ].
   Qed.
 
   Lemma apply_n_correct :

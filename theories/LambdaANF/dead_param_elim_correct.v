@@ -743,6 +743,7 @@ Section Correct.
         * econstructor 2.
           econstructor; try eassumption. now eauto.
         * simpl. eapply HPost. eassumption. eassumption. eassumption. eassumption.
+          eassumption.
           eapply HGPost. eassumption. eassumption.
   Qed.
 

@@ -934,6 +934,7 @@ Section LogRelCC.
      * eapply cc_approx_res_monotonic. eassumption.
        simpl in *; lia.
     + inv H5. contradiction.
+      assert (Hgetx1 := H2).
       edestruct Hexp_tl with (cin1 := cin <+> one (Ecase x1 B1)) as [v2 [c2 [c3 [Hstep2 [Hpost2 Hpre2]]]]].
       * rewrite to_nat_add. unfold one in *; simpl in *; lia.
       * econstructor 2; eauto. econstructor; eauto.
@@ -943,12 +944,13 @@ Section LogRelCC.
         inv Hstep2.
         -- destruct v1; try contradiction.
            exists OOT, c2, <0>. split; [| split ]. constructor 1.
-           simpl in *; eassumption. eapply Hposttl; eassumption. eauto.
+           simpl in *; eassumption.
+           eapply Hposttl; [ exact Hgetx1 | now eauto | eassumption ]. eauto.
         -- inv H.  repeat subst_exp.
            do 3 eexists. split; [| split ].
            econstructor 2. econstructor; eauto. econstructor; eauto.
            now econstructor; eauto.
-           eapply Hposttl. eassumption.
+           eapply Hposttl; [ exact Hgetx1 | now eauto | eassumption ].
            simpl. rewrite to_nat_add in Hpre2. unfold one in *. eassumption.
   Qed.
 

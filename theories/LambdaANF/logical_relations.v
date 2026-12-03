@@ -589,13 +589,18 @@ Section Log_rel.
          (Eproj x' t' N' y' e2, rho2, c2 <+> one (Eproj x' t' N' y' e2), cout2 <+> one (Eproj x t N y e1)).
 
   Definition post_case_compat_hd' x t e1 B1 rho1 x' t' e2 B2 rho2 (P1 P2 : PostT) :=
-    forall c1 c2 cout1 cout2,
+    forall vl c1 c2 cout1 cout2,
+      (* the source takes the first branch *)
+      M.get x rho1 = Some (Vconstr t vl) ->
       P1 (e1, rho1, c1, cout1)  (e2, rho2, c2, cout2)  ->
       P2 (Ecase x ((t, e1) :: B1), rho1, c1 <+> one (Ecase x ((t, e1) :: B1)), cout1 <+> one (Ecase x ((t, e1) :: B1)))
          (Ecase x' ((t', e2) :: B2), rho2, c2 <+> one (Ecase x' ((t', e2) :: B2)), cout2 <+> one (Ecase x' ((t', e2) :: B2))).
 
   Definition post_case_compat_tl' x t e1 B1 rho1 x' t' e2 B2 rho2  (P1 P2 : PostT) :=
-    forall c1 c2 cout1 cout2,
+    forall t0 vl c1 c2 cout1 cout2,
+      (* the source takes another branch *)
+      M.get x rho1 = Some (Vconstr t0 vl) ->
+      t0 <> t ->
       P1 (Ecase x B1, rho1, c1, cout1)  (Ecase x' B2, rho2, c2, cout2) ->
       P2 (Ecase x ((t, e1) :: B1), rho1, c1, cout1) (Ecase x' ((t', e2) :: B2), rho2, c2, cout2).
 
@@ -654,6 +659,8 @@ Section Log_rel.
       get_list ys rho1 = Some vs ->
       find_def h fl = Some (t, xs, e_b1) ->
       set_lists xs vs (def_funs fl fl rhoc1 rhoc1) = Some rhoc1' ->
+      (* the body times out *)
+      bstep_fuel cenv rhoc1' e_b1 c1 OOT cout1 ->
 
       (* for simplicity don't model the semantics of the target since it doesn't matter *)
       PG (e_b1, rhoc1', c1, cout1)  (e_b2, rhoc2, c2, cout2) ->
@@ -1034,10 +1041,11 @@ Section Log_rel.
           econstructor 2; eauto. eapply caseConsistent_same_ctor_tags. eassumption. eassumption.
           now constructor.
 
-          eapply Hcompat_hd. eassumption.
+          eapply Hcompat_hd. eassumption. eassumption.
           eapply preord_res_monotonic. eassumption.
           rewrite to_nat_add. unfold one in *; simpl in *; lia.
         + inv H5. contradiction.
+          assert (Hgetx1 := H2).
           edestruct Hexp_tl as [v2 [c2 [cout' [Hstep2 [Hpost2 Hpre2]]]]].
           2:{ econstructor 2; eauto. econstructor; eauto. }
           * rewrite to_nat_add. unfold one in *. simpl in *; lia.
@@ -1047,13 +1055,14 @@ Section Log_rel.
             inv Hstep2.
             -- destruct v1; try contradiction.
                exists OOT, c2, <0>. split; [| split ]. econstructor 1.
-               simpl in *; eassumption. eapply Hcompat_tl. eassumption.
+               simpl in *; eassumption.
+               eapply Hcompat_tl; [ exact Hgetx1 | now eauto | eassumption ].
                eauto.
             -- inv H.  repeat subst_exp.
                do 3 eexists. split; [| split ].
                ++ constructor 2. econstructor; eauto. econstructor; eauto.
                   econstructor; eauto.
-               ++ eapply Hcompat_tl. eassumption.
+               ++ eapply Hcompat_tl; [ exact Hgetx1 | now eauto | eassumption ].
                ++ eassumption.
     Qed.
 
@@ -2010,6 +2019,39 @@ Section Log_rel.
       reflexivity. eassumption.
       destruct v2; try contradiction.
       eapply H in Hp. inv Hp.
+      eapply bstep_fuel_OOT_monotonic in Hs2. destructAll. eexists. eassumption.
+    Qed.
+
+    (* If the source diverges, the fuel of the target grows with the fuel of the source *)
+    Definition post_div_bound (P : PostT) :=
+      forall e1 rho1 e2 rho2,
+        @diverge cenv fuel _ trace _ rho1 e1 ->
+        forall (c0 : fuel),
+        exists (cin1 : fuel),
+        forall cin2 cout1 cout2,
+          P (e1, rho1, cin1, cout1) (e2, rho2, cin2, cout2) ->
+          exists (c : fuel), cin2 = (c <+> c0).
+
+    Lemma post_upper_bound_div P :
+      post_upper_bound P -> post_div_bound P.
+    Proof.
+      intros Hub e1 rho1 e2 rho2 _ c0. destruct (Hub e1 rho1 e2 rho2) as [f Hbound].
+      exists (f c0). intros cin2 cout1 cout2 HP. eapply Hbound. eassumption.
+    Qed.
+
+    Lemma preord_exp_preserves_divergence_div P PG e1 rho1 e2 rho2
+          (Hrel : post_div_bound P) :
+      (forall k, preord_exp P PG k (e1, rho1) (e2, rho2)) ->
+      @diverge cenv fuel _ trace _ rho1 e1 ->
+      @diverge cenv fuel _ trace _ rho2 e2.
+    Proof.
+      intros Hexp Hdiv c2.
+      destruct (Hrel e1 rho1 e2 rho2 Hdiv c2) as [cin1 Hb].
+      destruct (Hdiv cin1) as [cout1 Hs1].
+      edestruct Hexp as [v2 [c2' [cout2 [Hs2 [Hp Hval]]]]].
+      reflexivity. eassumption.
+      destruct v2; try contradiction.
+      eapply Hb in Hp. inv Hp.
       eapply bstep_fuel_OOT_monotonic in Hs2. destructAll. eexists. eassumption.
     Qed.
 

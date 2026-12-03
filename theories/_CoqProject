@@ -64,6 +64,7 @@ LambdaANF/closure_conversion_invariants.v
 LambdaANF/closure_conversion_correct.v
 LambdaANF/closure_conversion_corresp.v
 LambdaANF/bounds.v
+LambdaANF/div_bound.v
 LambdaANF/shrink_cps.v
 LambdaANF/shrink_cps_correct.v
 LambdaANF/shrink_cps_toplevel.v
