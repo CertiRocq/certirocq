@@ -181,7 +181,10 @@ static value run_pipeline(value opts, value prog) {
   // printf("about to call compiler\n");
   closure = body(tinfo);
   closure = call(tinfo, closure, opts);
-  restemp = call(tinfo, closure, prog);
+  closure = call(tinfo, closure, prog);
+  // Placeholders for the two proofs that certirocqc takes: erasure removed their uses
+  closure = call(tinfo, closure, Val_unit);
+  restemp = call(tinfo, closure, Val_unit);
   // printf("compiler returned a value\n");
   end = clock();
 

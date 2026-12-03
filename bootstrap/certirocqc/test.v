@@ -32,9 +32,9 @@ From CertiRocq.Common Require Import Pipeline_utils.
 From CertiRocq.CertiRocqC.Compiler Require Import CertiRocqC.
 From CertiRocq.CertiRocqC Require Import Loader.
 
-Definition certirocqc (opts : Options) (p : Template.Ast.Env.program) :=
+Definition certirocqc (opts : Options) (p : Template.Ast.Env.program) hwt hmap :=
   let () := msg_info "certirocqc called" in
-  compile opts p.
+  compile opts p hwt hmap.
 
 Set Warnings "-primitive-turned-into-axiom".
 

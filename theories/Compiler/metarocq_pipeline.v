@@ -24,11 +24,19 @@ Import TemplateProgram.
 From MetaRocq.Utils Require Import MRSquash.
 From MetaRocq.Erasure Require EGlobalEnv EPrimitive EWcbvEval.
 
-(** [consts_to_values] forces every constant. For axioms and for constants implemented in C
-    ([Extract Constants], [CertiRocq Register]), CertiRocq calls the C function directly, so
-    the force only adds a spurious [□] argument to every call. This pass removes the force
-    on those constants; [extracted] lists the ones implemented in C.
-    TODO: prove [unforce_axioms_transformation] correct. *)
+(* Erasure applies every constant to [iBox]. Axioms and the constants implemented in C
+   ([extracted]) are called without this argument, so [unforce_axioms] removes it. *)
+
+Definition is_iBox (t : term) : bool :=
+  match t with
+  | tFix [ {| dbody := tLambda nAnon (tRel 1); rarg := 0 |} ] 0 => true
+  | _ => false
+  end.
+
+(* Fails if MetaRocq changes [iBox] *)
+Lemma is_iBox_iBox : is_iBox iBox = true.
+Proof. reflexivity. Qed.
+
 Section UnforceAxioms.
   Context (extracted : list kername) (Σ : EAst.global_context).
 
@@ -41,7 +49,8 @@ Section UnforceAxioms.
 
   Fixpoint unforce_axioms (t : term) : term :=
     match t with
-    | tForce (tConst kn) => if unforce kn then tConst kn else tForce (tConst kn)
+    | tApp (tConst kn) arg =>
+        if andb (unforce kn) (is_iBox arg) then tConst kn else tApp (tConst kn) (unforce_axioms arg)
     | tLambda nm bod => tLambda nm (unforce_axioms bod)
     | tLetIn nm dfn bod => tLetIn nm (unforce_axioms dfn) (unforce_axioms bod)
     | tApp fn arg => tApp (unforce_axioms fn) (unforce_axioms arg)
@@ -69,16 +78,6 @@ Definition unforce_axioms_env extracted (Σ : EAst.global_context) : EAst.global
 Definition unforce_axioms_program extracted (p : eprogram) : eprogram :=
   (unforce_axioms_env extracted (fst p), unforce_axioms extracted (fst p) (snd p)).
 
-Program Definition unforce_axioms_transformation (extracted : list kername) (efl : EEnvFlags)
-  (wfl : EWcbvEval.WcbvFlags) :
-  Transform.t _ _ EAst.term EAst.term _ _ (eval_eprogram wfl) (eval_eprogram wfl) :=
-  {| name := "Unforce axioms"%bs;
-     transform p _ := unforce_axioms_program extracted p;
-     pre p := wf_eprogram efl p /\ ∥ EWcbvEval.lazy_glob (fst p) ∥;
-     post p := wf_eprogram efl p /\ ∥ EWcbvEval.lazy_glob (fst p) ∥;
-     obseq p hp p' v v' := v' = unforce_axioms extracted (fst p) v |}.
-Admit Obligations.
-
 (** The CertiRocq MetaRocq pipeline is composed of the verified typed or untyped MetaRocq pipelines plus:
 
     - Transformation of constants to values (verified, simplifies the ANF proof)
@@ -86,7 +85,7 @@ Admit Obligations.
     - Unboxing of single argument constructors (verified)
     - Implementation of "box" as a fixpoint expression (verified) *)
 
-Program Definition certirocq_post_metarocq_pipeline (extracted : list kername) econf :
+Program Definition certirocq_post_metarocq_pipeline econf :
   Transform.t global_context global_context term term term term
   (eval_eprogram final_wcbv_flags)
   (eval_eprogram final_wcbv_flags) :=
@@ -108,7 +107,6 @@ Program Definition certirocq_post_metarocq_pipeline (extracted : list kername) e
     (EBetaCorrect.betared_transformation efl' (hasapp := eq_refl) ▷
      EBetaCorrect.betared_transformation efl' (hasapp := eq_refl)) ▷
   consts_to_values_transformation efl' final_wcbv_flags eq_refl eq_refl eq_refl ▷
-  unforce_axioms_transformation extracted efl' final_wcbv_flags ▷
   implement_lazy_force_transformation efl' eq_refl eq_refl eq_refl eq_refl eq_refl true ▷
   implement_box_transformation (switch_off_thunk efl') eq_refl eq_refl eq_refl eq_refl eq_refl true.
 Next Obligation.
@@ -127,17 +125,17 @@ Qed.
 (** The full erasure pipeline used by CertiRocq: MetaRocq's (typed or untyped) erasure pipeline
     followed by [certirocq_post_metarocq_pipeline]. *)
 Program Definition certirocq_erasure_pipeline {guard : PCUICWfEnvImpl.abstract_guard_impl}
-  (extracted : list kername) (econf : erasure_configuration) :
+  (econf : erasure_configuration) :
   Transform.t inductives_mapping global_context template_program EAst.term Ast.term EAst.term
     eval_template_program_mapping (eval_eprogram final_wcbv_flags) :=
   if econf.(enable_typed_erasure) then
-    typed_erasure_pipeline econf ▷ certirocq_post_metarocq_pipeline extracted econf
+    typed_erasure_pipeline econf ▷ certirocq_post_metarocq_pipeline econf
   else
-    erasure_pipeline_mapping econf ▷ certirocq_post_metarocq_pipeline extracted econf.
+    erasure_pipeline_mapping econf ▷ certirocq_post_metarocq_pipeline econf.
 
-Lemma certirocq_erasure_pipeline_pre {guard : PCUICWfEnvImpl.abstract_guard_impl} extracted econf p :
+Lemma certirocq_erasure_pipeline_pre {guard : PCUICWfEnvImpl.abstract_guard_impl} econf p :
   run_erase_program_pre econf p ->
-  pre (certirocq_erasure_pipeline (guard := guard) extracted econf) p.
+  pre (certirocq_erasure_pipeline (guard := guard) econf) p.
 Proof.
   unfold certirocq_erasure_pipeline, run_erase_program_pre. now destruct enable_typed_erasure.
 Qed.
@@ -145,8 +143,14 @@ Qed.
 Definition run_erase_program {guard : PCUICWfEnvImpl.abstract_guard_impl} (extracted : list kername)
   (econf : erasure_configuration)
   (p : Transform.program inductives_mapping template_program) :
-  pre (certirocq_erasure_pipeline extracted econf) p -> Transform.program global_context EAst.term :=
-  run (certirocq_erasure_pipeline extracted econf) p.
+  pre (certirocq_erasure_pipeline econf) p -> Transform.program global_context EAst.term :=
+  fun pr =>
+    let p' := run (certirocq_erasure_pipeline econf) p pr in
+    (* Without constants implemented in C, [check_axioms] rejects all axioms: nothing to remove *)
+    match extracted with
+    | [] => p'
+    | _ => unforce_axioms_program extracted p'
+    end.
 
 (** * Well-formedness of the programs given to CertiRocq's backend *)
 

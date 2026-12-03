@@ -571,3 +571,181 @@ Proof.
   exists cinfo, cinfo'; split => //; split => //.
   congruence.
 Qed.
+
+(** * The arity and the ordinal of each constructor
+
+    [convert_env] numbers the constructors of each inductive type in order, from 0, separately
+    for the constructors without arguments and for those with arguments. *)
+
+(* The numbers of arguments of the constructors of [ity] *)
+Definition ityp_arities (ity : ityp) : list nat := map CnstrArity (itypCnstrs ity).
+
+(* The ordinal of a constructor with [k] arguments that comes after constructors with [ks]
+   arguments *)
+Definition ordinal_after (ks : list nat) (k : nat) : nat :=
+  if Nat.eqb k 0 then #|filter (fun k' => Nat.eqb k' 0) ks|
+  else #|filter (fun k' => negb (Nat.eqb k' 0)) ks|.
+
+(* The constructors of [tgm] have in [cenv] the arity and the ordinal that their inductive
+   type in [ie] gives them *)
+Definition tags_ok (ie : ienv) (cenv : ctor_env) (tgm : conId_map) : Prop :=
+  forall ind n itag tag, In (ind, n, itag, tag) tgm ->
+  exists pack ity k info,
+    lookup_env_east ie (inductive_mind ind) = Some pack /\
+    nth_error pack (inductive_ind ind) = Some ity /\
+    nth_error (ityp_arities ity) (N.to_nat n) = Some k /\
+    M.get tag cenv = Some info /\ ctor_arity info = N.of_nat k /\
+    ctor_ordinal info = N.of_nat (ordinal_after (firstn (N.to_nat n) (ityp_arities ity)) k).
+
+Lemma tags_ok_set ie cenv tgm tag info p :
+  bounded_conIdMap tgm p -> (p <= tag)%positive ->
+  tags_ok ie cenv tgm -> tags_ok ie (M.set tag info cenv) tgm.
+Proof.
+  intros hb hle hok ind n itag tag' hin.
+  destruct (hok _ _ _ _ hin) as (pack & ity & k & info' & h1 & h2 & h3 & h4 & h5 & h6).
+  exists pack, ity, k, info'. repeat split => //.
+  rewrite M.gso //. eapply Forall_forall in hb; [|exact hin]. cbn in hb. lia.
+Qed.
+
+Lemma firstn_S_nth_error {A} (l : list A) n x :
+  nth_error l n = Some x -> firstn (S n) l = firstn n l ++ [x].
+Proof.
+  induction l as [|a l IH] in n |- *; [now rewrite nth_error_nil|].
+  destruct n as [|n]; [now intros [= ->]|].
+  intros h. change (a :: firstn (S n) l = a :: (firstn n l ++ [x])). now rewrite (IH n h).
+Qed.
+
+Lemma filter_firstn_S {A} (f : A -> bool) (l : list A) n x :
+  nth_error l n = Some x ->
+  #|filter f (firstn (S n) l)| = (#|filter f (firstn n l)| + (if f x then 1 else 0))%nat.
+Proof.
+  intros h. rewrite (firstn_S_nth_error _ _ _ h) filter_app length_app /=. now destruct (f x).
+Qed.
+
+Lemma skipn_cons_nth_error {A} (l : list A) n x xs :
+  x :: xs = skipn n l -> nth_error l n = Some x /\ xs = skipn (S n) l.
+Proof.
+  induction l as [|a l IH] in n |- *; destruct n as [|n]; cbn; try discriminate.
+  - intros [= -> ->]. now split.
+  - apply IH.
+Qed.
+
+Lemma convert_cnstrs_tags_ok ie pack ity tyname l cstrs ncstrs ind nCon unboxed boxed niT ce dcm
+    ce' dcm' p p' :
+  fromNP p ncstrs l p' ->
+  ncstrs = #|cstrs| ->
+  lookup_env_east ie (inductive_mind ind) = Some pack ->
+  nth_error pack (inductive_ind ind) = Some ity ->
+  cstrs = skipn (N.to_nat nCon) (itypCnstrs ity) ->
+  unboxed = N.of_nat #|filter (fun k => Nat.eqb k 0) (firstn (N.to_nat nCon) (ityp_arities ity))| ->
+  boxed = N.of_nat #|filter (fun k => negb (Nat.eqb k 0))
+                       (firstn (N.to_nat nCon) (ityp_arities ity))| ->
+  convert_cnstrs tyname l cstrs ind nCon unboxed boxed niT ce dcm = (ce', dcm') ->
+  bounded_conIdMap dcm p ->
+  tags_ok ie ce dcm ->
+  tags_ok ie ce' dcm' /\ bounded_conIdMap dcm' p'.
+Proof.
+  intros hfr. revert cstrs nCon unboxed boxed ce dcm.
+  induction hfr as [|p n l p' hfr IH];
+    intros cstrs nCon unboxed boxed ce dcm hlen hpack hity hcs hun hbo hconv hb hok.
+  - destruct cstrs => //. cbn in hconv. now injection hconv as <- <-.
+  - destruct cstrs as [|[cname ccn] cstrs] => //. cbn in hlen. injection hlen as hlen.
+    cbn in hconv.
+    destruct (skipn_cons_nth_error _ _ _ _ hcs) as [hnth hcs'].
+    have hnth' : nth_error (ityp_arities ity) (N.to_nat nCon) = Some ccn.
+    { rewrite /ityp_arities nth_error_map hnth //. }
+    eapply IH; [exact hlen|exact hpack|exact hity| | | |exact hconv| |].
+    + have -> : N.to_nat (nCon + 1) = S (N.to_nat nCon) by lia. exact hcs'.
+    + have -> : N.to_nat (nCon + 1) = S (N.to_nat nCon) by lia.
+      rewrite (filter_firstn_S _ _ _ _ hnth') hun.
+      destruct (Nat.eqb ccn 0); cbn; lia.
+    + have -> : N.to_nat (nCon + 1) = S (N.to_nat nCon) by lia.
+      rewrite (filter_firstn_S _ _ _ _ hnth') hbo.
+      destruct (Nat.eqb ccn 0); cbn; lia.
+    + constructor; [cbn; lia|]. eapply Forall_impl; [exact hb|]. intros [[] ?]. lia.
+    + intros ind' n' itag tag [hin|hin].
+      * injection hin as <- <- <- <-.
+        exists pack, ity, ccn. eexists.
+        split; [exact hpack|]. split; [exact hity|]. split; [exact hnth'|].
+        split; [rewrite M.gss; reflexivity|]. split; [reflexivity|].
+        cbn [ctor_ordinal]. rewrite /ordinal_after. destruct (Nat.eqb ccn 0); [exact hun|exact hbo].
+      * eapply tags_ok_set; [exact hb|reflexivity|exact hok|exact hin].
+Qed.
+
+Lemma convert_typack_tags_ok ie pack typ id n acc acc' :
+  lookup_env_east ie id = Some pack ->
+  typ = skipn n pack ->
+  convert_typack typ id n acc = acc' ->
+  bounded_conIdMap acc.2 acc.1.1.2 ->
+  tags_ok ie acc.1.1.1.2 acc.2 ->
+  tags_ok ie acc'.1.1.1.2 acc'.2 /\ bounded_conIdMap acc'.2 acc'.1.1.2.
+Proof.
+  induction typ as [|[itN itC] typ IH] in n, acc, acc' |- *;
+    destruct acc as ((((ie0 & ce) & ncT) & niT) & dcm); cbn.
+  - intros _ _ <-. now cbn.
+  - intros hpack hskip.
+    destruct fromN as [cct ncT'] eqn:hfr.
+    destruct convert_cnstrs as [ce' dcm'] eqn:hconv.
+    intros hty hb hok.
+    destruct (skipn_cons_nth_error _ _ _ _ hskip) as [hnth hskip'].
+    have he := fromN_spec ncT #|itC|. rewrite hfr /= in he.
+    destruct (convert_cnstrs_tags_ok ie pack (mkItyp itN itC) itN cct itC #|itC| (mkInd id n)
+                0 0 0 niT ce dcm ce' dcm' ncT ncT'
+                he eq_refl hpack hnth eq_refl eq_refl eq_refl hconv hb hok) as [hok' hb'].
+    eapply IH; [exact hpack| |exact hty|exact hb'|exact hok'].
+    now rewrite Nat.add_1_r.
+Qed.
+
+Lemma convert_env'_tags_ok ie g acc acc' :
+  (forall id ty, In (id, ty) g -> lookup_env_east ie id = Some ty) ->
+  convert_env' g acc = acc' ->
+  bounded_conIdMap acc.2 acc.1.1.2 ->
+  tags_ok ie acc.1.1.1.2 acc.2 ->
+  tags_ok ie acc'.1.1.1.2 acc'.2.
+Proof.
+  induction g as [|[id ty] g IH] in acc, acc' |- *;
+    destruct acc as ((((ie0 & ce) & ncT) & niT) & dcm); cbn.
+  - intros _ <-. now cbn.
+  - intros hin hconv hb hok.
+    destruct (convert_typack_tags_ok ie ty ty id 0 (ie0, ce, ncT, niT, dcm) _
+                (hin _ _ (or_introl eq_refl)) eq_refl eq_refl hb hok) as [hok' hb'].
+    eapply IH; [|exact hconv|exact hb'|exact hok'].
+    intros id' ty' h. apply hin. now right.
+Qed.
+
+Lemma wf_env_east_lookup ie id ty :
+  wf_env_east ie -> In (id, ty) ie -> lookup_env_east ie id = Some ty.
+Proof.
+  induction 1 as [|ie kn p hwf IH hfresh]; [easy|].
+  intros [hin|hin]; cbn.
+  - injection hin as <- <-. now rewrite eqb_refl.
+  - case: eqb_spec => [heq|_]; [|now apply IH].
+    subst id. eapply Forall_forall in hfresh; [|exact hin]. cbn in hfresh. now exfalso; apply hfresh.
+Qed.
+
+(* The arity and the ordinal of a constructor in the constructor table of [ie] *)
+Lemma convert_env_ctor default_tag default_itag ie ind c tag :
+  wf_env_east ie ->
+  dcon_to_tag (dcon_of_con ind c) (top_tgm default_tag default_itag ie) = Some tag ->
+  exists pack ity k info,
+    lookup_env_east ie (inductive_mind ind) = Some pack /\
+    nth_error pack (inductive_ind ind) = Some ity /\
+    nth_error (ityp_arities ity) c = Some k /\
+    M.get tag (top_cenv default_tag default_itag ie) = Some info /\
+    ctor_arity info = N.of_nat k /\
+    ctor_ordinal info = N.of_nat (ordinal_after (firstn c (ityp_arities ity)) k).
+Proof.
+  intros hwf htag.
+  apply dcon_to_info_spec in htag as [itag hin].
+  rewrite /top_tgm /top_cenv in hin |- *.
+  destruct (convert_env default_tag default_itag ie) as ((((ie' & ce) & ct) & it) & dcm) eqn:hconv.
+  cbn in hin.
+  have hok : tags_ok ie ce dcm.
+  { move: hconv. rewrite /convert_env. intros hconv.
+    exact (convert_env'_tags_ok ie ie _ _ (fun id ty => wf_env_east_lookup ie id ty hwf) hconv
+             (Forall_nil _) (fun _ _ _ _ h => False_ind _ h)). }
+  destruct (hok _ _ _ _ hin) as (pack & ity & k & info & h1 & h2 & h3 & h4 & h5 & h6).
+  have hid : N.to_nat (N.of_nat c) = c by lia.
+  rewrite hid in h3, h6.
+  now exists pack, ity, k, info.
+Qed.

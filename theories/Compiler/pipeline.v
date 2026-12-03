@@ -12,7 +12,7 @@ Require Import MetaRocq.Common.BasicAst.
 From MetaRocq.Erasure Require Import EAst Erasure.
 From MetaRocq.ErasurePlugin Require Import Erasure.
 From MetaRocq.ErasurePlugin Require Import CheckWellformed.
-From MetaRocq.Utils Require Import MRString.
+From MetaRocq.Utils Require Import MRString MRSquash.
 From CertiRocq Require Import metarocq_pipeline.
 Import Monads.
 Import MonadNotation.
@@ -44,10 +44,6 @@ Definition register_prims (id : positive) (env : Ast.Env.global_declarations) : 
 
 Section Pipeline.
 
-  Axiom assume_wellformed_inductives_mapping :
-    forall Σ (ip : EProgram.inductives_mapping),
-      is_true (wf_template_inductives_mapping Σ ip).
-
   Context (next_id : positive)
           (prims : list (primitive * positive))
           (debug : bool).
@@ -74,30 +70,34 @@ Section Pipeline.
     if check_wf_eprogram efl p then ret tt
     else failwith "The erased program is not well-formed: it uses features unsupported by CertiRocq (e.g. primitive arrays)".
 
+  (* Erasure needs [hwt] and [hmap]. Extraction drops these proofs. *)
   Program Definition erase_program (econf : Erasure.erasure_configuration) imap
-          (p : Ast.Env.program) : EAst.global_declarations * EAst.term :=
+          (p : Ast.Env.program)
+          (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+          (hmap : is_true (wf_template_inductives_mapping (fst p) imap))
+    : EAst.global_declarations * EAst.term :=
     run_erase_program (map (fun pr => (fst pr).(prim_name)) prims) econf (imap, p) _.
   Next Obligation.
     apply certirocq_erasure_pipeline_pre. unfold run_erase_program_pre.
     destruct Erasure.enable_typed_erasure;
-    (split;
-    [now eapply assume_wellformed_inductives_mapping|];
-    split;
-    [now eapply assume_that_we_only_erase_on_welltyped_programs|];
+    (split; [exact hmap|]; split; [exact hwt|];
     cbv [PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn untyped_normalization_pre];
     pose proof @PCUICSN.normalization;
     split; typeclasses eauto).
   Qed.
 
   Definition compile_LambdaBoxEAst (econf : Erasure.erasure_configuration) imap
-    : CertiRocqTrans (Ast.Env.program) toplevel.LambdaBoxEAstTerm :=
-    fun src =>
-      debug_msg "Erasing to LambdaBox (EAst)" ;;
-      LiftCertiRocqTrans "LambdaBoxEAst" (erase_program econf imap) src.
+    (p : Ast.Env.program)
+    (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+    (hmap : is_true (wf_template_inductives_mapping (fst p) imap))
+    : pipelineM toplevel.LambdaBoxEAstTerm :=
+    debug_msg "Erasing to LambdaBox (EAst)" ;;
+    LiftCertiRocqTrans "LambdaBoxEAst" (fun _ => erase_program econf imap p hwt hmap) p.
 
-  Definition CertiRocq_pipeline (p : Ast.Env.program) :=
-    o <- get_options ;;
-    p <- compile_LambdaBoxEAst o.(erasure_config) o.(inductives_mapping) p ;;
+  Definition CertiRocq_pipeline (o : Options) (p : Ast.Env.program)
+    (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+    (hmap : is_true (wf_template_inductives_mapping (fst p) o.(inductives_mapping))) :=
+    p <- compile_LambdaBoxEAst o.(erasure_config) o.(inductives_mapping) p hwt hmap ;;
     check_axioms p ;;
     (* Axioms are only allowed when they can be realized by registered primitives *)
     check_wellformed (certirocq_check_flags (match prims with [] => false | _ => true end)) p ;;
@@ -114,16 +114,20 @@ Definition next_id := 100%positive.
 
 (** * The main CertiRocq pipeline, with MetaRocq's erasure and C-code generation *)
 
-Definition pipeline (p : Template.Ast.Env.program) :=
+Definition pipeline (o : Options) (p : Template.Ast.Env.program)
+  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+  (hmap : is_true (wf_template_inductives_mapping (fst p) o.(inductives_mapping))) :=
   let genv := fst p in
   '(prs, next_id) <- register_prims next_id genv.(Ast.Env.declarations) ;;
-  p <- CertiRocq_pipeline next_id prs false p ;;
+  p <- CertiRocq_pipeline next_id prs false o p hwt hmap ;;
   compile_Clight prs p.
 
-Definition pipeline_Wasm (p : Template.Ast.Env.program) :=
+Definition pipeline_Wasm (o : Options) (p : Template.Ast.Env.program)
+  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+  (hmap : is_true (wf_template_inductives_mapping (fst p) o.(inductives_mapping))) :=
   let genv := fst p in
   '(prs, next_id) <- register_prims next_id genv.(Ast.Env.declarations) ;;
-  p <- CertiRocq_pipeline next_id prs false p ;;
+  p <- CertiRocq_pipeline next_id prs false o p hwt hmap ;;
   compile_LambdaANF_to_Wasm prs p.
 
 Definition default_opts : Options :=
@@ -167,17 +171,22 @@ Definition make_opts
      prims :=  prims |}.
 
 
-Definition compile (opts : Options) (p : Template.Ast.Env.program) :=
-  run_pipeline _ _ opts p pipeline.
+Definition compile (opts : Options) (p : Template.Ast.Env.program)
+  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+  (hmap : is_true (wf_template_inductives_mapping (fst p) opts.(inductives_mapping))) :=
+  run_pipeline _ _ opts p (fun _ => pipeline opts p hwt hmap).
 
 
 (** * For compiling to λ_ANF and printing out the code *)
 
-Definition show_IR (opts : Options) (p : Template.Ast.Env.program) : (error string * string) :=
+Definition show_IR (opts : Options) (p : Template.Ast.Env.program)
+  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+  (hmap : is_true (wf_template_inductives_mapping (fst p) opts.(inductives_mapping)))
+  : (error string * string) :=
   let genv := fst p in
-  let ir_term p :=
+  let ir_term (_ : Template.Ast.Env.program) :=
       '(prims, next_id) <- register_prims next_id genv.(Ast.Env.declarations) ;;
-      CertiRocq_pipeline next_id prims false p
+      CertiRocq_pipeline next_id prims false opts p hwt hmap
   in
   let (perr, log) := run_pipeline _ _ opts p ir_term in
   match perr with
@@ -189,8 +198,11 @@ Definition show_IR (opts : Options) (p : Template.Ast.Env.program) : (error stri
 
 
 (** * For compiling lambda_ANF to Wasm *)
-Definition compile_Wasm (opts : Options) (p : Template.Ast.Env.program) : (error string * string) :=
-let (perr, log) := run_pipeline _ _ opts p pipeline_Wasm in
+Definition compile_Wasm (opts : Options) (p : Template.Ast.Env.program)
+  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+  (hmap : is_true (wf_template_inductives_mapping (fst p) opts.(inductives_mapping)))
+  : (error string * string) :=
+let (perr, log) := run_pipeline _ _ opts p (fun _ => pipeline_Wasm opts p hwt hmap) in
   match perr with
   | Ret p => (Ret (String.parse (binary_of_module p)), log)
   | Err s => (Err s, log)
