@@ -1,0 +1,30 @@
+; Tests of the primitive integers, floats and strings (see README.md).
+;
+; The checks need no plugin: they are a theory, private (not installed).
+(include_subdirs qualified)
+
+(rocq.theory
+ (name CertiRocq.Tests.Primitives)
+ (modules :standard \ Plugin Vanilla))
+
+; The test programs of Programs.v, compiled to C with both plugins (Plugin.v,
+; Vanilla.v), then run by run.sh. As in ../codegen, the rule uses the plugins
+; from the build directory, without installing them.
+(rule
+ (alias runtest)
+ (deps
+  (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.plugin:../META}
+  (glob_files %{workspace_root}/plugins/cplugin/*.vo)
+  %{lib:rocq-certirocq-vanilla.plugin:certirocq_vanilla_plugin.cmxs}
+  %{lib:rocq-certirocq-vanilla.plugin:../META}
+  (glob_files %{workspace_root}/runtime/*.{c,h})
+  (glob_files_rec *.vo)
+  Plugin.v
+  Vanilla.v
+  main.c
+  run.sh)
+ (action
+  (system
+   "ulimit -Ss \"$(ulimit -Hs)\" && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q . CertiRocq.Tests.Primitives Plugin.v && rocq c -Q %{workspace_root}/plugins/cplugin CertiRocq.VanillaPlugin -Q . CertiRocq.Tests.Primitives Vanilla.v && RUNTIME=%{workspace_root}/runtime sh run.sh")))
