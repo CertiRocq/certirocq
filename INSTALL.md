@@ -9,6 +9,7 @@ These instructions build CertiRocq from source inside a dedicated
   ([installation instructions](https://opam.ocaml.org/doc/Install.html))
 - git, GNU make, Python 3 and a C compiler (clang). On macOS, these come with
   the Xcode Command Line Tools (`xcode-select --install`).
+- GMP, used by the C runtime (`brew install gmp` on macOS).
 
 ## 1. Get the code
 
@@ -54,30 +55,44 @@ run the command again.
 
 ## 5. Build CertiRocq
 
+CertiRocq is built with [dune](https://dune.build):
+
 ```console
-$ ./configure.sh
-$ make -j4        # libraries and theories
-$ make plugin     # the CertiRocq plugin
-$ make cplugin    # the plugin variant built with vanilla extraction
+$ dune build
 ```
 
-Building the theories is by far the slowest step. `-j4` runs four jobs in
-parallel; adjust the number to your machine.
+This builds the theories, the CertiRocq plugin and its C runtime, the plugin
+variant built with vanilla extraction, and the bootstrapped compiler and
+checker under `bootstrap/`. To build only some of them, name their packages,
+for example `dune build -p rocq-certirocq,rocq-certirocq-vanilla`. Building the
+theories is by far the slowest step; dune runs as many jobs in parallel as the
+machine has cores.
+
+`make` and `make install` are shortcuts for `dune build` and `dune install`.
 
 ## Running the tests
 
-The regression suites live under `tests/`. Run them all, or one suite at a
-time:
-
 ```console
-$ make -C tests all
-$ make -C tests programs
+$ make test
 ```
 
-All suites except `tests/ffi` use the plugin from your build directory.
-`tests/ffi` uses the installed plugin, so it needs `make install` first (see
-below). The Wasm tests under `tests/wasm/` additionally require `node` (the CI
-uses Node.js 22) and `wabt`.
+This is `dune test`: it runs the regression suites under `tests/`, and the tests of
+the bootstrapped compiler and checker under `bootstrap/`. They use the plugins from
+the build directory, without installing them, and only need the theories of the
+compiler, not its proofs. To run a single suite, give its directory:
+
+```console
+$ dune test tests/programs
+```
+
+Dune only reruns a suite when something it depends on has changed; add `--force` to
+rerun it anyway.
+
+`make compiler` (`dune build @@compiler`) builds only the theories that the plugins
+need, the plugins and the runtime.
+
+The Wasm tests under `tests/wasm/` additionally require `node` (the CI uses
+Node.js 22).
 
 ## Installing CertiRocq (optional)
 
@@ -85,10 +100,8 @@ You don't need this to work on CertiRocq. To install the theories and plugins
 into the current switch, run:
 
 ```console
-$ make install
+$ dune install
 ```
-
-This also builds the bootstrapped plugins under `bootstrap/`.
 
 ## Troubleshooting
 
@@ -102,5 +115,5 @@ before upgrading MetaRocq. The build does not detect this by itself, so clean
 everything and build again as in step 5:
 
 ```console
-$ make clean
+$ dune clean
 ```
