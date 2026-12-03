@@ -56,7 +56,7 @@ Definition wf_trivial {A} : A -> A -> Prop := fun _ _ => True.
 Definition preserves_fv (e1 e2 : exp) := occurs_free e2 \subset occurs_free e1.
 
 Definition post_prop (cenv : ctor_env) : post_property :=
-  fun P1 PG => Post_properties cenv P1 P1 PG /\ post_upper_bound P1.
+  fun P1 PG => Post_properties cenv P1 P1 PG /\ post_div_bound cenv P1.
 
 
 Section RelComp.
@@ -132,8 +132,8 @@ Section RelComp.
 
   Context (Hwf_c : forall e1 e2, wf_pres e1 e2 -> closed_exp e1 -> closed_exp e2).
 
-  Definition Pr_implies_post_upper_bound (Pr : PostT -> PostGT -> Prop) :=
-    forall P PG, Pr P PG -> @post_upper_bound fuel _ trace P.
+  Definition Pr_implies_post_div_bound (Pr : PostT -> PostGT -> Prop) :=
+    forall P PG, Pr P PG -> @post_div_bound cenv fuel _ trace _ P.
 
   Lemma preord_exp_n_wf_pres n e1 e2 :
     preord_exp_n n e1 e2 ->
@@ -201,7 +201,7 @@ Section RelComp.
   (* Adequacy, divergence *)
 
   Lemma preord_exp_n_preserves_divergence n e1 e2 rho1 rho2 :
-    Pr_implies_post_upper_bound post_prop ->
+    Pr_implies_post_div_bound post_prop ->
     closed_exp e1 ->
 
     preord_exp_n n e1 e2 ->
@@ -209,7 +209,7 @@ Section RelComp.
     diverge cenv rho2 e2.
   Proof.
     intros Hrel Hef Hexp Hdiv. revert rho1 rho2 Hdiv. induction Hexp; intros rho1 rho2 Hdiv.
-    - eapply logical_relations.preord_exp_preserves_divergence. eapply Hrel. eassumption.
+    - eapply logical_relations.preord_exp_preserves_divergence_div. eapply Hrel. eassumption.
       intros k. eapply H.
       unfold closed_exp in Hef. rewrite Hef. now intros z Hin; inv Hin.
       intros x Hc1. eapply Hef in Hc1. now inv Hc1.
@@ -222,7 +222,7 @@ Section RelComp.
 
 
   Lemma preord_exp_n_preserves_not_stuck n e1 e2 rho1 rho2  :
-    Pr_implies_post_upper_bound post_prop ->
+    Pr_implies_post_div_bound post_prop ->
     closed_exp e1 ->
 
     preord_exp_n n e1 e2 ->
@@ -330,7 +330,7 @@ Section RelComp.
 
   (* R_n_exp preserves divergence *)
   Lemma R_n_exp_preserves_divergence P PG n m e1 rho1 e2 rho2 (Htrans : Transitive wf_pres ):
-    Pr_implies_post_upper_bound post_prop ->
+    Pr_implies_post_div_bound post_prop ->
     post_upper_bound P ->
     closed_exp e1 ->
     R_n_exp P PG n m e1 e2 ->
@@ -1229,7 +1229,7 @@ Section Refinement.
 
           (Hwf : forall e1 e2, wf_pres e1 e2 -> preserves_fv e1 e2)
           (Hwf_trans : Transitive wf_pres)
-          (Hub : Pr_implies_post_upper_bound PostProp).
+          (Hub : Pr_implies_post_div_bound cenv PostProp).
 
   Lemma cc_approx_exp_in_refines P PG (HP : post_upper_bound P) e1 e2 :
     (forall k, cc_approx_exp cenv ctag k P PG (e1, M.empty _) (e2, M.empty _)) ->

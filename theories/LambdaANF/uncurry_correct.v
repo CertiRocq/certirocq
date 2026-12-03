@@ -336,7 +336,7 @@ Section Uncurry_correct.
     (Hpost_refl_case_tl : post_case_compat_tl Post' Post')
     (Hpost_refl_app : post_app_compat Post' Post')
     (Hpost_refl_letapp : post_letapp_compat cenv Post' Post' Post')
-    (Hpost_refl_letapp_OOT : post_letapp_compat_OOT Post' Post')
+    (Hpost_refl_letapp_OOT : post_letapp_compat_OOT cenv Post' Post')
     (Hpost_refl_primval : post_primval_compat Post' Post')
     (Hpost_refl_OOT : post_OOT Post')
     (Hpost_refl_base : post_base Post') :
@@ -2907,7 +2907,7 @@ Section Uncurry_correct.
     (Hpost_refl_case_tl : post_case_compat_tl Post Post)
     (Hpost_refl_app : post_app_compat Post Post)
     (Hpost_refl_letapp : post_letapp_compat cenv Post Post Post)
-    (Hpost_refl_letapp_OOT : post_letapp_compat_OOT Post Post)
+    (Hpost_refl_letapp_OOT : post_letapp_compat_OOT cenv Post Post)
     (Hpost_refl_primval : post_primval_compat Post Post)
     (Hpost_refl_OOT : post_OOT Post)
     (Hpost_refl_base : post_base Post).
@@ -2915,7 +2915,7 @@ Section Uncurry_correct.
   Variables
     (Hpost_app : post_app_compat Post PostG)
     (Hpost_letapp : post_letapp_compat cenv Post Post PostG)
-    (Hpost_letapp_OOT : post_letapp_compat_OOT Post PostG)
+    (Hpost_letapp_OOT : post_letapp_compat_OOT cenv Post PostG)
     (Hpost_inclusion : inclusion (exp * env * fuel * trace) Post PostG).
 
   Variable
@@ -2926,7 +2926,7 @@ Section Uncurry_correct.
     (HpostG_refl_case_tl : post_case_compat_tl PostG PostG)
     (HpostG_refl_app : post_app_compat PostG PostG)
     (HpostG_refl_letapp : post_letapp_compat cenv PostG PostG PostG)
-    (HpostG_refl_letapp_OOT : post_letapp_compat_OOT PostG PostG)
+    (HpostG_refl_letapp_OOT : post_letapp_compat_OOT cenv PostG PostG)
     (HpostG_refl_primval : post_primval_compat PostG PostG)
     (HpostG_refl_OOT : post_OOT PostG)
     (HpostG_refl_base : post_base PostG).

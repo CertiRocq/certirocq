@@ -128,7 +128,7 @@ Section Inline.
    eexists. econstructor. now eauto. eassumption.
    split.
    unfold inline_bound_top. eapply inline_bound_compat. lia.
-   eapply inline_bound_post_upper_bound.
+   eapply post_upper_bound_div; eapply inline_bound_post_upper_bound.
  Qed.
 
 
@@ -144,7 +144,7 @@ Section Inline.
    eexists. econstructor. now eauto. eassumption.
    split.
    unfold inline_bound_top. eapply inline_bound_compat. lia.
-   eapply inline_bound_post_upper_bound.
+   eapply post_upper_bound_div; eapply inline_bound_post_upper_bound.
  Qed.
 
 
@@ -199,7 +199,7 @@ Section LambdaLift.
     do 2 eexists. repeat (split; [ eassumption | ]).
     split. now eauto.
     eexists. econstructor. now eauto. eassumption. split.
-    eapply ll_bound_compat. eapply simple_bound_post_upper_bound.
+    eapply ll_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound.
   Qed.
 
 
@@ -263,13 +263,13 @@ Section CCHoist.
         * do 2 eexists. econstructor. split.
           ++ eapply preord_exp_n_refl.
              clear; firstorder.
-             split. eapply simple_bound_compat. eapply simple_bound_post_upper_bound.
+             split. eapply simple_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound.
           ++ eexists. split. split.
              2:{ eassumption. }
              2:{ econstructor. intros. eapply H8. eassumption.
                  eassumption.
                  split. eapply hoisting_bound_compat. lia.
-                 eapply hoisting_bound_post_upper_bound. }
+                 eapply post_upper_bound_div; eapply hoisting_bound_post_upper_bound. }
              intros. eassumption.
   Qed.
 
@@ -356,7 +356,7 @@ Section InlineLoop.
      split. eassumption.
      eexists. eapply preord_exp_n_refl.
      intros. unfold preserves_fv. sets.
-     split. eapply simple_bound_compat. eapply simple_bound_post_upper_bound.
+     split. eapply simple_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound.
    - destructAll. simpl.
      edestruct inline_correct with (e := e). eassumption.
      destructAll.
@@ -374,7 +374,7 @@ Section InlineLoop.
        econstructor 2.
        * econstructor 1. now eauto. eassumption.
          split. eapply inline_bound_compat. lia.
-         eapply inline_bound_post_upper_bound.
+         eapply post_upper_bound_div; eapply inline_bound_post_upper_bound.
        * econstructor 2. eassumption. eassumption.
      + do 2 eexists. rewrite H2.
        split. reflexivity.
@@ -386,7 +386,7 @@ Section InlineLoop.
        econstructor 2.
        * econstructor 1. now eauto. eassumption.
          split. eapply inline_bound_compat. lia.
-         eapply inline_bound_post_upper_bound.
+         eapply post_upper_bound_div; eapply inline_bound_post_upper_bound.
        * eassumption.
   Qed.
 
@@ -431,7 +431,7 @@ Section Uncurry.
     split. exact I.
     eexists.
     econstructor; try eassumption. split.
-    eapply simple_bound_compat. eapply simple_bound_post_upper_bound.
+    eapply simple_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound.
   Qed.
 
 End Uncurry.
@@ -478,7 +478,7 @@ Section DPE.
     do 2 eexists. repeat (split; [ eassumption | ]).
     split. now eauto.
     eexists. econstructor. now eauto. eassumption. split.
-    eapply simple_bound_compat. eapply simple_bound_post_upper_bound.
+    eapply simple_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound.
   Qed.
 
 End DPE.
@@ -487,6 +487,10 @@ End ToplevelTheorems.
 
 Require Import ExtLib.Structures.Monad LambdaANF.toplevel.
 Require Import LambdaANF.merge_dup_funs LambdaANF.merge_dup_funs_correct.
+Require Import LambdaANF.case_inline_correct LambdaANF.lift_literals_correct LambdaANF.eta_rec_correct
+        LambdaANF.specialize_correct LambdaANF.div_bound LambdaANF.unthunk LambdaANF.unthunk_correct
+        LambdaANF.eta_rec LambdaANF.sink_correct LambdaANF.apply_n LambdaANF.apply_rel
+        LambdaANF.apply_n_correct LambdaANF.apply_link.
 Import MonadNotation.
 
 
@@ -583,7 +587,7 @@ Section Compose.
   Proof.
     intros e c Hws Hmax Habove.
     assert (Hpp : post_prop cenv (simple_bound 0) (simple_bound 0)).
-    { split. eapply simple_bound_compat. eapply simple_bound_post_upper_bound. }
+    { split. eapply simple_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound. }
     destruct (merge_dup_funs_iter cenv _ _ Hpp 10 e Hws) as [Hws' [Hbv [Hfv Hrel]]].
     do 2 eexists. split; [ reflexivity |].
     split; [ exact Hws' |].
@@ -601,87 +605,207 @@ Section Compose.
     split. eassumption.
     split. eassumption.
     eexists. econstructor 1.
-    3:{ split. eapply simple_bound_compat. eapply simple_bound_post_upper_bound. }
+    3:{ split. eapply simple_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound. }
     intros. eapply preord_exp_refl.
     eapply simple_bound_compat. eassumption.
     clear. firstorder.
   Qed.
 
-  Theorem anf_pipeline_correct opts v :
-    correct_cc cenv clo_tag any (above v) (anf_pipeline v opts).
+  Lemma unthunk_correct :
+    correct cenv any any unthunk_trans.
   Proof.
-    intros Heq.
-    unfold anf_pipeline.
-    eapply correct_cc_compose_l.
-
-    eapply correct_time.
-    now eapply shrink_err_correct.
-
-    eapply correct_cc_compose_l.
-
-    eapply correct_time. now eapply uncurry_top_correct_corr.
-
-    eapply correct_cc_compose_l.
-
-    eapply correct_time.
-    now eapply inline_uncurry_cor.
-
-    eapply correct_cc_compose_l.
-
-    destruct (inl_before opts).
-    eapply correct_time. now eapply inline_loop_correct.
-    now eapply correct_id_trans.
-
-    eapply correct_cc_compose_l.
-
-    destruct (do_lambda_lift opts).
-    eapply correct_time. now eapply lambda_lift_correct_corr.
-    now eapply correct_id_trans.
-
-    eapply correct_cc_compose_l.
-
-    eapply correct_time. eapply shrink_err_correct. now eapply above_subset.
-
-    eapply correct_cc_compose_r.
-
-    eapply correct_cc_time. now eapply closure_conversion_hoist_correct.
-
-    eapply correct_compose.
-
-    eapply correct_time. eapply shrink_err_correct. now eapply above_subset.
-
-    eapply correct_compose.
-
-    destruct (inl_after opts).
-    eapply correct_time. now eapply inline_loop_correct.
-    now eapply correct_id_trans.
-
-    eapply correct_compose.
-
-    destruct (dpe opts).
-
-    eapply correct_time. now eapply DPE_correct_corr.
-    now eapply correct_id_trans.
-
-    eapply correct_compose.
-
-    eapply correct_time. eapply shrink_err_correct. now eapply above_subset.
-
-    eapply correct_compose.
-
-    destruct (inl_known opts).
-    eapply correct_time.
-    unfold inline_lifted. now eapply inline_correct_cor.
-    now eapply correct_id_trans.
-
-    eapply correct_compose.
-
-    eapply correct_time. now eapply merge_dup_funs_correct.
-
-    now eapply correct_id_trans.
+    intros e c Hws Hmax _.
+    destruct (unthunk_correct_top cenv e Hws) as [Hws' [Hfv [Hbv Hrel]]].
+    exists (unthunk true (M.empty _) (M.empty _) e), c. split; [ reflexivity |].
+    split; [ exact Hws' |]. split; [| split; [ exact I |] ].
+    - eapply Pos.le_lt_trans; [| exact Hmax ]. apply max_var_le. now apply Included_Union_compat.
+    - exists 1%nat. econstructor 1.
+      + intros k rho1 rho2 Henv Hbind. now eapply Hrel.
+      + exact Hfv.
+      + split; [ eapply div_bound_compat | eapply div_bound_post_div ].
   Qed.
 
+  Lemma lift_literals_correct :
+    correct cenv any any lift_literals_trans.
+  Proof.
+    intros e c Hws Hmax _.
+    destruct (lift_literals_correct_top cenv e c Hws Hmax) as [e' [c' [Heq [Hws' [Hfv [Hmax' Hrel]]]]]].
+    exists e', c'. split.
+    { unfold lift_literals_trans. now rewrite Heq. }
+    split; [ exact Hws' |]. split; [ exact Hmax' |]. split; [ exact I |].
+    exists 1%nat. econstructor 1.
+    + intros k rho1 rho2 Henv _. now eapply Hrel.
+    + exact Hfv.
+    + split; [ eapply inline_bound_compat; lia | eapply post_upper_bound_div; eapply inline_bound_post_upper_bound ].
+  Qed.
 
+  Lemma inline_case_correct :
+    correct cenv any any inline_case_trans.
+  Proof.
+    intros e c Hws Hmax _.
+    destruct (inline_case_correct_top cenv e Hws) as [Hws' [Hfv [Hbv Hrel]]].
+    do 2 eexists. split; [ reflexivity |].
+    split; [ exact Hws' |]. split; [| split; [ exact I |] ].
+    - eapply Pos.le_lt_trans; [| exact Hmax ]. apply max_var_le. now apply Included_Union_compat.
+    - exists 1%nat. econstructor 1.
+      + intros k rho1 rho2 Henv _. now eapply Hrel.
+      + exact Hfv.
+      + split; [ eapply inline_bound_compat; lia | eapply post_upper_bound_div; eapply inline_bound_post_upper_bound ].
+  Qed.
+
+  Lemma sink_correct :
+    correct cenv any any sink_trans.
+  Proof.
+    intros e c Hws Hmax _.
+    destruct (sink_correct_top cenv e Hws) as [Hws' [Hfv [Hbv Hrel]]].
+    exists (sink None (M.empty _) e), c. split; [ reflexivity |].
+    split; [ exact Hws' |]. split; [| split; [ exact I |] ].
+    - eapply Pos.le_lt_trans; [| exact Hmax ]. apply max_var_le. now apply Included_Union_compat.
+    - exists 1%nat. econstructor 1.
+      + intros k rho1 rho2 Henv Hbind. now eapply Hrel.
+      + exact Hfv.
+      + split; [ eapply div_bound_compat | eapply div_bound_post_div ].
+  Qed.
+
+  Lemma eta_correct :
+    correct cenv any any eta_trans.
+  Proof.
+    intros e c Hws Hmax _.
+    destruct (eta_correct_top cenv e c Hws Hmax) as [e' [c' [Heq [Hws' [Hfv [Hmax' Hrel]]]]]].
+    exists e', c'. split.
+    { unfold eta_trans. now rewrite Heq. }
+    split; [ exact Hws' |]. split; [ exact Hmax' |]. split; [ exact I |].
+    exists 1%nat. econstructor 1.
+    + intros k rho1 rho2 Henv _. now eapply Hrel.
+    + exact Hfv.
+    + split; [ eapply inline_bound_compat; lia | eapply post_upper_bound_div; eapply inline_bound_post_upper_bound ].
+  Qed.
+
+  Lemma tail_calls_correct :
+    correct cenv any any tail_calls_trans.
+  Proof.
+    intros e c Hws Hmax _.
+    destruct (tail_calls_correct_top cenv e Hws) as [Hws' [Hfv [Hbv Hrel]]].
+    do 2 eexists. split; [ reflexivity |].
+    split; [ exact Hws' |]. split; [| split; [ exact I |] ].
+    - eapply Pos.le_lt_trans; [| exact Hmax ]. apply max_var_le. now apply Included_Union_compat.
+    - exists 1%nat. econstructor 1.
+      + intros k rho1 rho2 Henv _. now eapply Hrel.
+      + exact Hfv.
+      + split; [ eapply inline_bound_compat; lia | eapply post_upper_bound_div; eapply inline_bound_post_upper_bound ].
+  Qed.
+
+  Lemma specialize_correct z :
+    correct cenv (above z) (above z) specialize_trans.
+  Proof.
+    intros e c Hws Hmax Habove.
+    destruct (specialize_correct_top cenv 40 e c Hws Hmax) as [e' [c' [Heq [Hws' [Hfv [Hmax' Hrel]]]]]].
+    destruct (specialize_names 40 e c e' c' Heq) as [Hbv Hnext].
+    exists e', c'. split.
+    { unfold specialize_trans. now rewrite Heq. }
+    split; [ exact Hws' |]. split; [ exact Hmax' |].
+    split; [ exact (above_fresh _ _ _ _ _ Hbv Hnext Habove) |].
+    exists 1%nat. econstructor 1.
+    + intros k rho1 rho2 Henv _. now eapply Hrel.
+    + exact Hfv.
+    + split; [ eapply inline_bound_compat; lia | eapply post_upper_bound_div; eapply inline_bound_post_upper_bound ].
+  Qed.
+
+End Compose.
+
+
+(** * The pipeline *)
+
+(* The apply pass runs *)
+Definition apply_on (o : anf_options) : bool := andb (opt_apply o) (negb (cps o)).
+
+(* A pass that relates its input and its output by [Rel], with a condition on the
+   identifiers of the input and one on those of the output *)
+Definition correct_rel (Pre Post : exp -> state.comp_data -> Prop) (Rel : exp -> exp -> Prop)
+           (trans : anf_trans) : Prop :=
+  forall e c,
+    well_scoped e ->
+    (max_var e 1 < state.next_var c)%positive ->
+    Pre e c ->
+    exists (e' : exp) (c' : state.comp_data),
+      trans e c = (Ret e', c') /\
+      well_scoped e' /\
+      (max_var e' 1 < state.next_var c')%positive /\
+      Post e' c' /\
+      Rel e e'.
+
+Section Rel.
+
+Transparent bind.
+
+Lemma correct_rel_compose P Q R (R1 R2 R3 : exp -> exp -> Prop) (t1 t2 : anf_trans) :
+  (forall a b c, R1 a b -> R2 b c -> R3 a c) ->
+  correct_rel P Q R1 t1 -> correct_rel Q R R2 t2 -> correct_rel P R R3 (fun e => e <- t1 e;; t2 e).
+Proof.
+  intros Hcomp Ht1 Ht2 e c Hws Hmax Hpre.
+  destruct (Ht1 e c Hws Hmax Hpre) as (e1 & c1 & Heq1 & Hws1 & Hmax1 & Hq & Hr1).
+  destruct (Ht2 e1 c1 Hws1 Hmax1 Hq) as (e2 & c2 & Heq2 & Hws2 & Hmax2 & Hpost & Hr2).
+  exists e2, c2.
+  split; [| split; [ exact Hws2 | split; [ exact Hmax2 | split; [ exact Hpost | eapply Hcomp; eassumption ] ] ] ].
+  simpl. unfold bind; cbn. rewrite Heq1. exact Heq2.
+Qed.
+
+Lemma correct_rel_time P Q (Rel : exp -> exp -> Prop) (t : anf_trans) o s :
+  correct_rel P Q Rel t -> correct_rel P Q Rel (time_anf o s t).
+Proof. unfold time_anf. intros. destruct (time o); eauto. Qed.
+
+End Rel.
+
+Ltac destruct_option := match goal with |- context [if ?b then _ else _] => destruct b end.
+
+(* The passes before closure conversion. [cl] composes one of them with the rest.
+   The first inlining pass puts the bound variables above the pool given to the pipeline. *)
+Ltac front_steps cl :=
+  eapply cl; [ eapply correct_time; now eapply shrink_err_correct |];
+  eapply cl; [ destruct_option; [ eapply correct_time; now eapply unthunk_correct | now eapply correct_id_trans ] |];
+  eapply cl; [ destruct_option; [ eapply correct_time; now eapply lift_literals_correct | now eapply correct_id_trans ] |];
+  eapply cl; [ destruct_option; [ eapply correct_time; now eapply inline_case_correct | now eapply correct_id_trans ] |];
+  eapply cl; [ destruct_option; [ eapply correct_time; now eapply sink_correct | now eapply correct_id_trans ] |];
+  eapply cl; [ destruct_option; [ eapply correct_time; now eapply eta_correct | now eapply correct_id_trans ] |];
+  eapply cl; [ destruct_option; [ eapply correct_time; now eapply tail_calls_correct | now eapply correct_id_trans ] |];
+  eapply cl; [ destruct_option; [ eapply correct_time; now eapply shrink_err_correct | now eapply correct_id_trans ] |];
+  eapply cl; [ eapply correct_time; now eapply uncurry_top_correct_corr |];
+  eapply cl; [ eapply correct_time; now eapply inline_uncurry_cor |];
+  eapply cl; [ destruct_option; [ eapply correct_time; now eapply inline_loop_correct | now eapply correct_id_trans ] |];
+  eapply cl; [ destruct_option; [ eapply correct_time; now eapply specialize_correct | now eapply correct_id_trans ] |];
+  eapply cl; [ destruct_option; [ eapply correct_time; now eapply inline_loop_correct | now eapply correct_id_trans ] |];
+  eapply cl; [ destruct_option; [ eapply correct_time; now eapply lambda_lift_correct_corr | now eapply correct_id_trans ] |];
+  eapply cl; [ eapply correct_time; eapply shrink_err_correct; now eapply above_subset |].
+
+(* The passes between closure conversion and the apply pass *)
+Ltac mid_steps cl :=
+  eapply cl; [ eapply correct_time; eapply shrink_err_correct; now eapply above_subset |];
+  eapply cl; [ destruct_option; [ eapply correct_time; now eapply inline_loop_correct | now eapply correct_id_trans ] |];
+  eapply cl; [ destruct_option; [ eapply correct_time; now eapply DPE_correct_corr | now eapply correct_id_trans ] |];
+  eapply cl; [ eapply correct_time; eapply shrink_err_correct; now eapply above_subset |];
+  eapply cl; [ destruct_option;
+               [ eapply correct_time; unfold inline_lifted; now eapply inline_correct_cor
+               | now eapply correct_id_trans ] |];
+  eapply cl; [ eapply correct_time; now eapply merge_dup_funs_correct |].
+
+
+(** ** Without the apply pass *)
+
+Section Pipeline.
+
+  Context (cenv : ctor_env).
+
+  Theorem anf_pipeline_correct opts v :
+    apply_on opts = false ->
+    correct_cc cenv clo_tag any (above v) (anf_pipeline v opts).
+  Proof.
+    intros Hoff. unfold anf_pipeline. unfold apply_on in Hoff. rewrite Hoff.
+    front_steps correct_cc_compose_l.
+    eapply correct_cc_compose_r; [ eapply correct_cc_time; now eapply closure_conversion_hoist_correct |].
+    mid_steps correct_compose.
+    do 6 (eapply correct_compose; [ now eapply correct_id_trans |]).
+    now eapply correct_id_trans.
+  Qed.
 
   (* The relation of the pipeline keeps programs closed *)
   Lemma R_n_exp_closed P PG n m e1 e2 :
@@ -701,6 +825,8 @@ Section Compose.
      once, and its bound variables are above [var]. *)
   Corollary anf_pipeline_whole_program_correct var opts e c :
 
+    apply_on opts = false ->
+
     closed_exp e ->
 
     well_scoped e ->
@@ -715,8 +841,8 @@ Section Compose.
       unique_bindings e' /\
       (forall x, x \in bound_var e' -> (var < x)%positive).
   Proof.
-    intros Hc Hws Hmax.
-    edestruct (anf_pipeline_correct opts var e c Hws Hmax I)
+    intros Hoff Hc Hws Hmax.
+    edestruct (anf_pipeline_correct opts var Hoff e c Hws Hmax I)
       as (e' & c' & Heq & [Hun _] & _ & [Habove _] & n & m & Hrel).
     do 2 eexists.
 
@@ -776,6 +902,9 @@ Section Compose.
      variables are above its [v]. The first target is closed and the second uses only [x]. *)
   Corollary anf_pipeline_linking_correct lf x v1 v2 o1 o2 e1 e2 c1 c2 :
 
+    apply_on o1 = false ->
+    apply_on o2 = false ->
+
     closed_exp e1 ->
     well_scoped e1 ->
     (max_var e1 1 < state.next_var c1)%positive ->
@@ -798,10 +927,10 @@ Section Compose.
       unique_bindings e2' /\
       (forall y, y \in bound_var e2' -> (v2 < y)%positive).
   Proof.
-    intros Hc1 Hws1 Hmax1 Hfv2 Hws2 Hmax2.
-    edestruct (anf_pipeline_correct o1 v1 e1 c1 Hws1 Hmax1 I)
+    intros Hoff1 Hoff2 Hc1 Hws1 Hmax1 Hfv2 Hws2 Hmax2.
+    edestruct (anf_pipeline_correct o1 v1 Hoff1 e1 c1 Hws1 Hmax1 I)
       as (e1' & c1' & Heq1 & [Hun1 _] & _ & [Habove1 _] & n1 & m1 & Hrel1).
-    edestruct (anf_pipeline_correct o2 v2 e2 c2 Hws2 Hmax2 I)
+    edestruct (anf_pipeline_correct o2 v2 Hoff2 e2 c2 Hws2 Hmax2 I)
       as (e2' & c2' & Heq2 & [Hun2 _] & _ & [Habove2 _] & n2 & m2 & Hrel2).
     exists e1', e2', c1', c2'.
 
@@ -836,19 +965,230 @@ Section Compose.
     - eassumption.
   Qed.
 
+End Pipeline.
 
-End Compose.
+
+(** ** With the apply pass *)
+
+Section PipelineApply.
+
+  (* Before the apply pass the programs run with the table [cenv], which has no closure
+     constructor; after it with [cenv'], which has the two closure constructors in one type *)
+  Context (cenv cenv' : ctor_env)
+          (Hext : forall c i, M.get c cenv = Some i -> M.get c cenv' = Some i)
+          (Hclo : M.get clo_tag cenv = None)
+          (Hcc : exists i1 i2, M.get clo_tag cenv' = Some i1 /\ M.get clo2_tag cenv' = Some i2 /\
+                          ctor_ind_tag i1 = ctor_ind_tag i2).
+
+  Notation link_rel := (ap_link cenv cenv' clo_tag clo2_tag apply_fun_tag).
+
+  (* The passes from closure conversion on *)
+  Definition R_pa (e1 e4 : exp) : Prop :=
+    exists n l e2 e3,
+      preord_exp_n cenv preserves_fv (post_prop cenv) n e1 e2 /\
+      link_rel e2 e3 /\
+      preord_exp_n cenv' preserves_fv (post_prop cenv') l e3 e4.
+
+  Definition correct_ap (Pre Post : exp -> state.comp_data -> Prop) : anf_trans -> Prop :=
+    correct_rel Pre Post
+                (fun e e' => exists n m l, R_ap cenv cenv' clo_tag clo2_tag apply_fun_tag n m l e e').
+
+  Lemma correct_ap_compose_l P Q R (t1 t2 : anf_trans) :
+    correct cenv P Q t1 -> correct_ap Q R t2 -> correct_ap P R (fun e => e <- t1 e;; t2 e).
+  Proof.
+    intros H1 H2. eapply correct_rel_compose; [| exact H1 | exact H2 ].
+    intros a b c [n0 Hab] (n & m & l & e2 & e3 & Hb & Hlink & Hpost).
+    destruct Hb as (x & Hx & Hrest).
+    exists (n0 + n)%nat, m, l, e2, e3. split; [| split; [ exact Hlink | exact Hpost ] ].
+    exists x. split; [ eapply preord_exp_n_trans; eassumption | exact Hrest ].
+  Qed.
+
+  Lemma correct_ap_cc P Q R (t1 t2 : anf_trans) :
+    correct_cc cenv clo_tag P Q t1 -> correct_rel Q R R_pa t2 ->
+    correct_ap P R (fun e => e <- t1 e;; t2 e).
+  Proof.
+    intros H1 H2. eapply correct_rel_compose; [| exact H1 | exact H2 ].
+    intros a b c (n & m & Hab) (n' & l & e2 & e3 & Hpre & Hlink & Hpost).
+    destruct Hab as (x & Hx & y & Hxy & Hy).
+    exists n, (m + n')%nat, l, e2, e3. split; [| split; [ exact Hlink | exact Hpost ] ].
+    exists x. split; [ exact Hx |]. exists y. split; [ exact Hxy | eapply preord_exp_n_trans; eassumption ].
+  Qed.
+
+  Lemma correct_pa_compose_l P Q R (t1 t2 : anf_trans) :
+    correct cenv P Q t1 -> correct_rel Q R R_pa t2 -> correct_rel P R R_pa (fun e => e <- t1 e;; t2 e).
+  Proof.
+    intros H1 H2. eapply correct_rel_compose; [| exact H1 | exact H2 ].
+    intros a b c [n0 Hab] (n & l & e2 & e3 & Hpre & Hlink & Hpost).
+    exists (n0 + n)%nat, l, e2, e3. split; [ eapply preord_exp_n_trans; eassumption | split; assumption ].
+  Qed.
+
+  Lemma correct_pa_link P Q R (t1 t2 : anf_trans) :
+    correct_rel P Q link_rel t1 -> correct cenv' Q R t2 -> correct_rel P R R_pa (fun e => e <- t1 e;; t2 e).
+  Proof.
+    intros H1 H2. eapply correct_rel_compose; [| exact H1 | exact H2 ].
+    intros a b c Hlink [l Hpost]. exists 1%nat, l, a, b. split; [| split; assumption ].
+    eapply preord_exp_n_refl with (P := simple_bound 0) (PG := simple_bound 0).
+    - intros e z Hz. exact Hz.
+    - split; [ eapply simple_bound_compat | eapply post_upper_bound_div; eapply simple_bound_post_upper_bound ].
+  Qed.
+
+  (* The inlining pass that follows puts the bound variables above the pool again *)
+  Lemma apply_n_link P : correct_rel P any link_rel apply_n_trans.
+  Proof.
+    intros e c Hws Hmax _.
+    assert (Hneq : clo_tag <> clo2_tag) by (unfold clo_tag, clo2_tag; congruence).
+    assert (Hs := apply_n_correct_top cenv cenv' clo_tag clo2_tag apply_fun_tag sel_fun_tag
+                                      Hext Hclo Hneq Hcc e c Hws Hmax).
+    unfold apply_spec in Hs. unfold apply_n_trans.
+    destruct (apply_n clo_tag clo2_tag apply_fun_tag sel_fun_tag e c) as [e' c'] eqn:Heq.
+    destruct Hs as (Hws' & Hfv & Hmax' & Hsem). cbn [fst snd] in *.
+    exists e', c'. split; [ reflexivity |]. split; [ exact Hws' |]. split; [ exact Hmax' |].
+    split; [ exact I |]. split; [ exact Hfv | exact Hsem ].
+  Qed.
+
+  Theorem anf_pipeline_correct_apply opts v :
+    apply_on opts = true ->
+    correct_ap any (above v) (anf_pipeline v opts).
+  Proof.
+    intros Hon. unfold anf_pipeline. unfold apply_on in Hon. rewrite Hon.
+    front_steps correct_ap_compose_l.
+    eapply correct_ap_cc; [ eapply correct_cc_time; now eapply closure_conversion_hoist_correct |].
+    mid_steps correct_pa_compose_l.
+    eapply correct_pa_link; [ eapply correct_rel_time; eapply apply_n_link |].
+    eapply correct_compose; [ eapply correct_time; unfold inline_apply; now eapply inline_correct_cor |].
+    eapply correct_compose; [ eapply correct_time; eapply shrink_err_correct; now eapply above_subset |].
+    eapply correct_compose; [ eapply correct_time; unfold inline_apply; now eapply inline_correct_cor |].
+    eapply correct_compose; [ eapply correct_time; eapply shrink_err_correct; now eapply above_subset |].
+    eapply correct_compose; [ eapply correct_time; now eapply merge_dup_funs_correct |].
+    now eapply correct_id_trans.
+  Qed.
+
+  (* Top-level correctness for whole programs. A source function is a closure record with two
+     or three fields. The target satisfies the same conditions as without the apply pass. *)
+  Corollary anf_pipeline_whole_program_correct_apply var opts e c :
+
+    apply_on opts = true ->
+
+    closed_exp e ->
+
+    well_scoped e ->
+    (max_var e 1 < state.next_var c)%positive ->
+
+    exists (e' : exp) (c' : state.comp_data),
+      anf_pipeline var opts e c = (Ret e', c') /\
+
+      refines2 cenv cenv' value_ref_ap e e' /\
+
+      closed_exp e' /\
+      unique_bindings e' /\
+      (forall x, x \in bound_var e' -> (var < x)%positive).
+  Proof.
+    intros Hon Hc Hws Hmax.
+    destruct (anf_pipeline_correct_apply opts var Hon e c Hws Hmax I)
+      as (e' & c' & Heq & [Hun _] & _ & [Habove _] & n & m & l & Hrel).
+    exists e', c'. split; [ exact Heq |].
+    split; [ eapply R_ap_in_refines; eassumption |].
+    split; [ eapply closed_fv; [ exact Hc | eapply R_ap_fv; exact Hrel ] |].
+    split; [ exact Hun | exact Habove ].
+  Qed.
+
+  (* Top-level correctness for linking, when both programs are compiled with the apply pass.
+     The targets satisfy the same conditions as without it. *)
+  Corollary anf_pipeline_linking_correct_apply lf x v1 v2 o1 o2 e1 e2 c1 c2 :
+
+    apply_on o1 = true ->
+    apply_on o2 = true ->
+
+    closed_exp e1 ->
+    well_scoped e1 ->
+    (max_var e1 1 < state.next_var c1)%positive ->
+
+    occurs_free e2 \subset [set x] ->
+    well_scoped e2 ->
+    (max_var e2 1 < state.next_var c2)%positive ->
+
+    exists (e1' e2' : exp) (c1' c2' : state.comp_data),
+      anf_pipeline v1 o1 e1 c1 = (Ret e1', c1') /\
+      anf_pipeline v2 o2 e2 c2 = (Ret e2', c2') /\
+
+      refines2 cenv cenv' value_ref_ap (link lf x e1 e2) (link lf x e1' e2') /\
+
+      closed_exp e1' /\
+      unique_bindings e1' /\
+      (forall y, y \in bound_var e1' -> (v1 < y)%positive) /\
+
+      occurs_free e2' \subset [set x] /\
+      unique_bindings e2' /\
+      (forall y, y \in bound_var e2' -> (v2 < y)%positive).
+  Proof.
+    intros Hon1 Hon2 Hc1 Hws1 Hmax1 Hfv2 Hws2 Hmax2.
+    destruct (anf_pipeline_correct_apply o1 v1 Hon1 e1 c1 Hws1 Hmax1 I)
+      as (e1' & c1' & Heq1 & [Hun1 _] & _ & [Habove1 _] & n1 & m1 & l1 & Hrel1).
+    destruct (anf_pipeline_correct_apply o2 v2 Hon2 e2 c2 Hws2 Hmax2 I)
+      as (e2' & c2' & Heq2 & [Hun2 _] & _ & [Habove2 _] & n2 & m2 & l2 & Hrel2).
+    exists e1', e2', c1', c2'. split; [ exact Heq1 |]. split; [ exact Heq2 |].
+    split.
+    { eapply R_ap_in_refines; [ eapply link_closed; eassumption |].
+      eapply R_ap_preserves_linking; eassumption. }
+    split; [ eapply closed_fv; [ exact Hc1 | eapply R_ap_fv; exact Hrel1 ] |].
+    split; [ exact Hun1 |]. split; [ exact Habove1 |].
+    split; [ eapply Included_trans; [ eapply R_ap_fv; exact Hrel2 | exact Hfv2 ] |].
+    split; [ exact Hun2 | exact Habove2 ].
+  Qed.
+
+End PipelineApply.
+
+
+(** ** With or without the apply pass *)
+
+(* The pipeline succeeds, and its target is closed, binds each variable once and has its
+   bound variables above [var]. No constructor table is involved. *)
+Corollary anf_pipeline_scoping var opts e c :
+
+  closed_exp e ->
+
+  well_scoped e ->
+  (max_var e 1 < state.next_var c)%positive ->
+
+  exists (e' : exp) (c' : state.comp_data),
+    anf_pipeline var opts e c = (Ret e', c') /\
+
+    closed_exp e' /\
+    unique_bindings e' /\
+    (forall x, x \in bound_var e' -> (var < x)%positive).
+Proof.
+  intros Hc Hws Hmax. destruct (apply_on opts) eqn:Hap.
+  - (* any two tables that satisfy the hypotheses will do *)
+    set (i := {| ctor_name := BasicAst.nAnon; ctor_ind_name := BasicAst.nAnon;
+                 ctor_ind_tag := clo_ind_tag; ctor_arity := 0%N; ctor_ordinal := 0%N |}).
+    set (tbl := M.set clo_tag i (M.set clo2_tag i (M.empty ctor_ty_info))).
+    assert (Hext : forall t j, M.get t (M.empty ctor_ty_info) = Some j -> M.get t tbl = Some j)
+      by (intros t j Hg; rewrite M.gempty in Hg; discriminate).
+    assert (Hclo : M.get clo_tag (M.empty ctor_ty_info) = None) by apply M.gempty.
+    assert (Hcc : exists i1 i2, M.get clo_tag tbl = Some i1 /\ M.get clo2_tag tbl = Some i2 /\
+                           ctor_ind_tag i1 = ctor_ind_tag i2).
+    { exists i, i. split; [ apply M.gss |]. split; [| reflexivity ].
+      unfold tbl. rewrite M.gso; [ apply M.gss | unfold clo_tag, clo2_tag; discriminate ]. }
+    destruct (anf_pipeline_whole_program_correct_apply _ _ Hext Hclo Hcc var opts e c Hap Hc Hws Hmax)
+      as (e' & c' & Heq & _ & Hc' & Hun & Hab).
+    exists e', c'. repeat (split; [ assumption |]). assumption.
+  - destruct (anf_pipeline_whole_program_correct (M.empty _) var opts e c Hap Hc Hws Hmax)
+      as (e' & c' & Heq & _ & Hc' & Hun & Hab).
+    exists e', c'. repeat (split; [ assumption |]). assumption.
+Qed.
 
 (* Print Assumptions anf_pipeline_whole_program_correct. *)
 (* Print Assumptions anf_pipeline_linking_correct. *)
+(* Print Assumptions anf_pipeline_whole_program_correct_apply. *)
+(* Print Assumptions anf_pipeline_linking_correct_apply. *)
 
 (*
 
-Prints :
+Each prints, besides the primitive types :
 
 Axioms:
-ProofIrrelevance.proof_irrelevance : forall (P : Prop) (p1 p2 : P), p1 = p2
 FunctionalExtensionality.functional_extensionality_dep : forall (A : Type) (B : A -> Type)
                                                            (f g : forall x : A, B x),
                                                          (forall x : A, f x = g x) -> f = g
+Classical_Prop.classic : forall P : Prop, P \/ ~ P
 *)

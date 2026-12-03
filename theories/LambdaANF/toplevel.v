@@ -4,7 +4,8 @@ From CertiRocq Require Import
      LambdaANF.term LambdaANF.term_util LambdaANF.state LambdaANF.eval LambdaANF.shrink_cps
      LambdaANF.inline LambdaANF.uncurry LambdaANF.closure_conversion
      LambdaANF.closure_conversion LambdaANF.hoisting LambdaANF.dead_param_elim LambdaANF.lambda_lifting
-     LambdaANF.merge_dup_funs.
+     LambdaANF.merge_dup_funs LambdaANF.case_inline LambdaANF.eta_rec LambdaANF.apply_n
+     LambdaANF.specialize LambdaANF.unthunk LambdaANF.lift_literals.
 From CertiRocq.LambdaBox_to_LambdaANF Require Import common anf_convert_env.
 From CertiRocq.LambdaBox_to_LambdaANF Require anf cps.
 (* From CertiRocq.Codegen Require Import LambdaANF_to_Clight. *)
@@ -48,9 +49,14 @@ Section IDENT.
   (* assigned for the constructor and the type of closures *)
   Definition clo_tag := 15%positive.
   Definition clo_ind_tag := 16%positive.
+  (* the constructor of closures with a second entry *)
+  Definition clo2_tag := 17%positive.
   (* tags for functions and continuations *)
   Definition fun_fun_tag := 3%positive.
   Definition kon_fun_tag := 2%positive.
+  (* tags for the second entries and for the selectors of the apply pass *)
+  Definition apply_fun_tag := 4%positive.
+  Definition sel_fun_tag := 5%positive.
 
 
   Definition make_prim_env (prims : list (primitive * positive)) : prim_env :=
@@ -143,6 +149,12 @@ Section IDENT.
       inl_before      : bool;    (* Perform shrink/inline loop before closure conversion *)
       inl_after       : bool;    (* Perform shrink/inline loop after closure conversion *)
       dpe             : bool;    (* Turn it off for the top-level theorm because it does not have a proof yet *)
+      opt_unthunk     : bool;    (* Evaluate constants once *)
+      opt_literals    : bool;    (* Build the literal data of functions once *)
+      opt_case        : bool;    (* Replace the function of a [match] in tail position by the case *)
+      opt_eta         : bool;    (* Uncurry functions defined with an induction principle *)
+      opt_spec        : bool;    (* Specialize recursive functions for a known function argument *)
+      opt_apply       : bool;    (* Unknown calls with two arguments without a closure in between *)
     }.
 
 
@@ -169,6 +181,34 @@ Section IDENT.
   Definition merge_dup_funs_trans : anf_trans :=
     fun e c => (Ret (merge_dup_funs 10 e), c).
 
+  Definition unthunk_trans : anf_trans :=
+    fun e c => (Ret (unthunk true (M.empty _) (M.empty _) e), c).
+
+  Definition lift_literals_trans : anf_trans :=
+    fun e c => let (e', c') := lift_literals e c in (Ret e', c').
+
+  Definition inline_case_trans : anf_trans :=
+    fun e c => (Ret (inline_case e), c).
+
+  Definition sink_trans : anf_trans :=
+    fun e c => (Ret (sink None (M.empty _) e), c).
+
+  Definition eta_trans : anf_trans :=
+    fun e c => let (e', c') := eta (M.empty _) e c in (Ret e', c').
+
+  Definition tail_calls_trans : anf_trans :=
+    fun e c => (Ret (tail_calls e), c).
+
+  Definition specialize_trans : anf_trans :=
+    fun e c => let (e', c') := specialize 40 e c in (Ret e', c').
+
+  Definition apply_n_trans : anf_trans :=
+    fun e c => let (e', c') := apply_n clo_tag clo2_tag apply_fun_tag sel_fun_tag e c in (Ret e', c').
+
+  (* Inlines the helpers of the apply pass, and the calls in its second entries *)
+  Definition inline_apply (max_var : var) (d : nat) (e : exp) (c : comp_data) :=
+    inline_top _ (InlineApply clo_tag clo2_tag apply_fun_tag 30) max_var d ap_init e c.
+
   Section Pipeline.
 
     Context (anf_opts : anf_options).
@@ -187,9 +227,20 @@ Section IDENT.
 
     Definition anf_pipeline (e : exp) : anf_state exp :=
       e <- time_anf "Shrink" shrink_err e;;
+      e <- (if opt_unthunk anf_opts then time_anf "Unthunk constants" unthunk_trans e else id_trans e) ;;
+      e <- (if opt_literals anf_opts then time_anf "Lift literals" lift_literals_trans e else id_trans e) ;;
+      e <- (if opt_case anf_opts then time_anf "Inline case functions" inline_case_trans e else id_trans e) ;;
+      e <- (if opt_eta anf_opts then time_anf "Sink recursive calls" sink_trans e else id_trans e) ;;
+      e <- (if opt_eta anf_opts then time_anf "Eta expand" eta_trans e else id_trans e) ;;
+      e <- (if opt_case anf_opts then time_anf "Tail calls" tail_calls_trans e else id_trans e) ;;
+      e <- (if opt_case anf_opts then time_anf "Shrink" shrink_err e else id_trans e) ;;
       e <- time_anf "Uncurry" (uncurry_top (cps anf_opts)) e ;;
       e <- time_anf "Inline uncurry wrappers" (inline_uncurry next_var 10 100) e ;;
       e <- (if inl_before anf_opts then
+              time_anf "Inline/shrink loop" (inline_shrink_loop next_var 10 inline_loop_fuel) e
+            else id_trans e) ;;
+      e <- (if opt_spec anf_opts then time_anf "Specialize" specialize_trans e else id_trans e) ;;
+      e <- (if opt_spec anf_opts then
               time_anf "Inline/shrink loop" (inline_shrink_loop next_var 10 inline_loop_fuel) e
             else id_trans e) ;;
       e <- (if (do_lambda_lift anf_opts) then
@@ -209,6 +260,24 @@ Section IDENT.
               time_anf "Inline known functions inside wrappers" (inline_lifted next_var 10 1000) e
             else id_trans e) ;;
       e <- time_anf "Merge duplicate functions" merge_dup_funs_trans e ;;
+      e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
+              time_anf "Apply" apply_n_trans e
+            else id_trans e) ;;
+      e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
+              time_anf "Inline apply helpers" (inline_apply next_var 10) e
+            else id_trans e) ;;
+      e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
+              time_anf "Shrink" shrink_err e
+            else id_trans e) ;;
+      e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
+              time_anf "Inline apply helpers" (inline_apply next_var 10) e
+            else id_trans e) ;;
+      e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
+              time_anf "Shrink" shrink_err e
+            else id_trans e) ;;
+      e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
+              time_anf "Merge duplicate functions" merge_dup_funs_trans e
+            else id_trans e) ;;
       ret e.
 
       Print LambdaANFenv.
@@ -220,7 +289,7 @@ Section IDENT.
       let c_data :=
           let next_var :=
               ((identifiers.max_var e0 1) + 1)%positive in
-          let next_fun_tag := (M.fold (fun cm => fun ft => fun _ => Pos.max cm ft) fenv 1 + 1)%positive in
+          let next_fun_tag := (M.fold (fun cm => fun ft => fun _ => Pos.max cm ft) fenv sel_fun_tag + 1)%positive in
           pack_data next_var ctag itag next_fun_tag cenv fenv nenv (M.empty nat) nil
       in
       let (res, c_data') := anf_pipeline e0 c_data in
@@ -255,6 +324,7 @@ Section IDENT.
   Open Scope nat.
 
   Definition make_anf_options (opts : Options) : anf_options :=
+    let o2 := (2 <=? o_level opts) in
     let '(inl_wrappers, inl_known, no_push, inl_before, inl_after) :=
         let default := (true, false, 1, true, true) in
         match anf_variant opts with
@@ -281,6 +351,12 @@ Section IDENT.
        inl_before   := inl_before;
        inl_after    := inl_after;
        dpe          := true;
+       opt_unthunk  := o2;
+       opt_literals := o2;
+       opt_case     := o2;
+       opt_eta      := o2;
+       opt_spec     := o2;
+       opt_apply    := o2;
     |}.
 
 

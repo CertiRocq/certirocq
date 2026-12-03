@@ -11,7 +11,8 @@
       MetaRocq's step-indexed evaluation and [eval_SI_to_fuel_sem.v]);
     - the correctness of the ANF conversion ([metarocq_to_anf_correct] in [correctness.v]);
     - the correctness of the LambdaANF optimization pipeline ([anf_pipeline_whole_program_correct]
-      in [LambdaANF/toplevel_theorems.v]).
+      and, when the apply pass runs, [anf_pipeline_whole_program_correct_apply] in
+      [LambdaANF/toplevel_theorems.v]).
 
     The main theorem is [CertiRocq_pipeline_correct]: if a well-typed Template program [p]
     evaluates to a value [v], and [CertiRocq_pipeline] successfully compiles it to a LambdaANF
@@ -47,7 +48,7 @@ From MetaRocq.Utils Require Import utils.
 From CertiRocq.LambdaBox_to_LambdaANF Require Import common fuel_sem anf_convert_env anf_correct
   anf_toplevel anf_scoping anf_cenv.
 Require Import LambdaANF.term LambdaANF.state LambdaANF.eval LambdaANF.identifiers
-  LambdaANF.term_util LambdaANF.rel_comp LambdaANF.bounds.
+  LambdaANF.term_util LambdaANF.rel_comp LambdaANF.bounds LambdaANF.apply_link.
 From CertiRocq Require Import metarocq_pipeline pipeline correctness.
 From MetaRocq.TemplatePCUIC Require TemplateToPCUIC.
 From MetaRocq.PCUIC Require PCUICTyping PCUICClassification PCUICFirstorder.
@@ -139,6 +140,10 @@ Inductive obs_val (tgm : conId_map) : EAst.term -> val -> Prop :=
 | obs_fun t clo_tag rho fds f env :
     is_function_value t ->
     obs_val tgm t (Vconstr clo_tag [Vfun rho fds f; env])
+(* a closure whose function got a second entry from the apply pass *)
+| obs_fun2 t clo_tag rho fds f env g :
+    is_function_value t ->
+    obs_val tgm t (Vconstr clo_tag [Vfun rho fds f; env; g])
 | obs_prim p :
     obs_val tgm (EAst.tPrim (prim_val_of_primitive_value p)) (Vprim p).
 
@@ -184,6 +189,32 @@ Proof.
     constructor. apply substl_fix.
   - destruct v_anf; cbn in h1; try contradiction. subst.
     destruct v_tgt; cbn in h2; try contradiction. subst. constructor.
+Qed.
+
+(** The same with the value relation of the pipeline with the apply pass *)
+Lemma obs_val_compose_ap tgm v_src v_anf v_tgt :
+  anf_toplevel.value_ref tgm v_src v_anf ->
+  value_ref_ap v_anf v_tgt ->
+  obs_val tgm (fs_value_to_term v_src) v_tgt.
+Proof.
+  induction v_src using value_ind' in v_anf, v_tgt |- *; intros h1 h2.
+  - destruct dc as [ind c]. destruct v_anf; cbn in h1; try contradiction.
+    destruct h1 as [htag hvs]. inversion h2 as [? ? vs2 hvs'| | | |]; subst. cbn.
+    constructor.
+    { unfold dcon_of_con. now rewrite Nnat.N2Nat.id. }
+    clear htag h2. revert l vs2 hvs hvs'.
+    induction H as [|v vs hv _ IH]; intros l1 l2 h1 h2.
+    + inversion h1; subst. inversion h2; subst. apply Forall2_nil.
+    + inversion h1 as [|? a ? l1' ha hl1]; subst.
+      inversion h2 as [|? b ? l2' hb hl2]; subst. cbn.
+      apply Forall2_cons; [|now eauto].
+      eapply hv; [now apply anf_toplevel.value_ref_eq | exact hb].
+  - destruct v_anf; cbn in h1; try contradiction.
+    inversion h2; subst; constructor; apply substl_lambda.
+  - destruct v_anf; cbn in h1; try contradiction.
+    inversion h2; subst; constructor; apply substl_fix.
+  - destruct v_anf; cbn in h1; try contradiction. subst.
+    inversion h2; subst. constructor.
 Qed.
 
 (** ** From MetaRocq's evaluation to [fuel_sem] *)
@@ -445,20 +476,38 @@ Proof.
   have hws : identifiers.well_scoped e_anf.
   { split => //. eapply Ensembles_util.Disjoint_Included_r; [apply hclosed|].
     apply Ensembles_util.Disjoint_Empty_set_r. }
-  destruct (anf_pipeline_whole_program_correct (top_cenv default_ctor_tag default_ind_tag
-              (inductive_env_east p_er.1)) next_id (make_anf_options o) e_anf c hclosed hws)
-    as (e'' & c'' & hanf' & [hterm _] & _).
+  have hmax : (max_var e_anf 1 < state.next_var c)%positive.
   { rewrite hnv. apply Pos.lt_add_r. }
-  rewrite hanf in hanf'. injection hanf' as <- <-.
   apply (@bstep_fuel_transfer _ _ _ _ (nat * nat) _ _ trace_res (fun _ _ h => h)) in hev_anf
     as [t_anf hev_anf].
-  destruct (hterm _ _ _ hev_anf) as (v_tgt & c_tgt & t_tgt & hev_tgt & hv_tgt).
   have hext : cenv_extends (top_cenv default_ctor_tag default_ind_tag (inductive_env_east p_er.1))
     (state.cenv c').
   { rewrite -hcenv0. exact (anf_pipeline_cenv_extends _ _ _ _ _ _ hok hanf). }
-  apply (bstep_fuel_transfer (trace' := nat * nat) hext) in hev_tgt as [t' hev_tgt].
-  exists v_tgt, c_tgt, t'. split; [now exists pre|]. split => //. split => //.
-  eapply obs_val_compose; eauto.
+  destruct (apply_on (make_anf_options o)) eqn:hap.
+  - (* With the apply pass: the target runs with the final table, which has the two closure
+       constructors in one type; the table of the source has none of them *)
+    have hclo : M.get clo_tag (top_cenv default_ctor_tag default_ind_tag
+                                 (inductive_env_east p_er.1)) = None.
+    { rewrite -hcenv0. destruct (M.get clo_tag (state.cenv c)) eqn:h => //.
+      apply htags in h. rewrite /clo_tag /default_ctor_tag in h. lia. }
+    have [hc1 hc2] := anf_pipeline_closure_ctors _ _ _ _ _ _ hok hap hanf.
+    destruct (anf_pipeline_whole_program_correct_apply _ _ hext hclo
+                (ex_intro _ _ (ex_intro _ _ (conj hc1 (conj hc2 eq_refl))))
+                next_id (make_anf_options o) e_anf c hap hclosed hws hmax)
+      as (e'' & c'' & hanf' & [hterm _] & _).
+    rewrite hanf in hanf'. injection hanf' as <- <-.
+    destruct (hterm _ _ _ hev_anf) as (v_tgt & c_tgt & t_tgt & hev_tgt & hv_tgt).
+    exists v_tgt, c_tgt, t_tgt. split; [now exists pre|]. split => //. split => //.
+    eapply obs_val_compose_ap; eauto.
+  - destruct (anf_pipeline_whole_program_correct (top_cenv default_ctor_tag default_ind_tag
+                (inductive_env_east p_er.1)) next_id (make_anf_options o) e_anf c hap hclosed hws
+                hmax)
+      as (e'' & c'' & hanf' & [hterm _] & _).
+    rewrite hanf in hanf'. injection hanf' as <- <-.
+    destruct (hterm _ _ _ hev_anf) as (v_tgt & c_tgt & t_tgt & hev_tgt & hv_tgt).
+    apply (bstep_fuel_transfer (trace' := nat * nat) hext) in hev_tgt as [t' hev_tgt].
+    exists v_tgt, c_tgt, t'. split; [now exists pre|]. split => //. split => //.
+    eapply obs_val_compose; eauto.
 Qed.
 
 (** The constructor table of the LambdaANF program extends the one built from the inductive
@@ -522,8 +571,8 @@ Proof.
   have hws : identifiers.well_scoped e_anf.
   { split => //. eapply Ensembles_util.Disjoint_Included_r; [apply hclosed|].
     apply Ensembles_util.Disjoint_Empty_set_r. }
-  destruct (anf_pipeline_whole_program_correct (state.cenv c) next_id (make_anf_options o) e_anf c
-              hclosed hws) as (e'' & c'' & hanf' & _ & hcl & hub & habove).
+  destruct (anf_pipeline_scoping next_id (make_anf_options o) e_anf c hclosed hws)
+    as (e'' & c'' & hanf' & hcl & hub & habove).
   { rewrite hnv. apply Pos.lt_add_r. }
   rewrite hanf in hanf'. injection hanf' as <- <-.
   rewrite henv hexp. split; [reflexivity|]. split; [exact hcl|]. split; [exact hub|exact habove].
@@ -549,7 +598,7 @@ Proof.
     apply Ensembles_util.Disjoint_Empty_set_r. }
   unfold run_anf_pipeline.
   set (c := pack_data _ _ _ _ _ _ _ _ _).
-  destruct (anf_pipeline_whole_program_correct cenv nid opts e c hclosed hws)
+  destruct (anf_pipeline_scoping nid opts e c hclosed hws)
     as (e' & c' & -> & _).
   { apply Pos.lt_add_r. }
   destruct c'. now do 2 eexists.
@@ -684,7 +733,7 @@ Proof.
   - move/andP: hu => [hunb /Nat.eqb_eq hlen]. destruct args as [|a []] => //.
     cbn in hobs; rewrite hunb in hobs. inversion hargs; subst. eapply fo_ref_unboxed; eauto.
   - rewrite unbox_fo_constr ?hu // in hobs.
-    inversion hobs as [? ? ? tag vs htag hvs| |]; subst; cbn in *; try contradiction.
+    inversion hobs as [? ? ? tag vs htag hvs| | |]; subst; cbn in *; try contradiction.
     eapply fo_ref_constr; [now rewrite hu|exact htag|].
     clear -IH hargs hvs. revert vs hvs.
     refine ((fix aux l (hl : Forall (firstorder_evalue_block Σw) l) {struct hl} :

@@ -97,14 +97,14 @@ Section Srink_top_correct.
           2:{ eapply preord_exp_n_trans; [| eassumption ].
               econstructor. intros. eapply gen_rw_correct; eauto.
               eapply grw_preserves_fv. eassumption.
-              split. now eauto. eassumption. }
+              split. now eauto. eapply post_upper_bound_div. eassumption. }
           lia. }
 
         exists 1. split. lia.
         econstructor. intros. eapply preord_exp_refl.
         eassumption. eassumption.
         clear. firstorder.
-        split. eassumption. eassumption.
+        split. eassumption. eapply post_upper_bound_div. eassumption.
       + eassumption.
       + sets.
       + eapply gr_clos_preserves_fv. eassumption.
