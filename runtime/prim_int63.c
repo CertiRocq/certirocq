@@ -47,12 +47,14 @@ primint prim_int63_div(primint x, primint y)
   else return (Val_long (Unsigned_long_val(x) / Unsigned_long_val(y)));
 }
 
+/* Signed remainder, with the sign of [x] (OCaml's [mod]), as the kernel's
+   [Uint63.rems]. */
 primint prim_int63_mods(primint x, primint y)
 {
-  // trace("Calling prim_int63_mod\n");
-  signed long long yr = Long_val(y);
+  // trace("Calling prim_int63_mods\n");
+  intnat yr = Long_val(y);
   if (yr == 0) return x;
-  else return (Val_long (Unsigned_long_val(x) % Unsigned_long_val(y)));
+  else return (Val_long (Long_val(x) % yr));
 }
 
 primint prim_int63_divs(primint x, primint y)
@@ -88,13 +90,18 @@ primint prim_int63_lsr(primint x, primint y)
   else return (Val_long(0));
 }
 
+/* Arithmetic shift of the signed [x], as the kernel's [Uint63.a_sr]: [y] is
+   signed too, and a shift by 63 or more gives the sign of [x], unless [y] is
+   negative. As [SLong_val] below, this relies on [>>] being an arithmetic
+   shift on signed integers. */
 primint prim_int63_asr(primint x, primint y)
-{ 
-  signed long long xr = Unsigned_long_val(x);
-  unsigned long long yr = Unsigned_long_val(y);
-  trace("Calling prim_int63_asr on %llu and %llu: %llu \n", xr, yr, xr >> yr);
-  if (0 <= yr && yr < 63) return (Val_long ((xr >> yr)));
-  else return (Val_long(0));
+{
+  intnat xr = Long_val(x);
+  intnat yr = Long_val(y);
+  trace("Calling prim_int63_asr on %ld and %ld\n", (long) xr, (long) yr);
+  if (0 <= yr && yr < 63) return (Val_long (xr >> yr));
+  else if (0 <= xr || yr < 0) return (Val_long(0));
+  else return (Val_long(-1));
 }
 
 primint prim_int63_lor(primint x, primint y)
@@ -152,7 +159,9 @@ primbool prim_int63_eqb(primint x, primint y)
 primbool prim_int63_leb(primint x, primint y)
 { 
   trace("Calling prim_int63_leb\n");
-  return (mk_bool (x <= y));
+  /* An unsigned comparison: [value] is signed, and the tagged [x] has its top
+     bit set when [x >= 2^62]. */
+  return (mk_bool (Unsigned_long_val(x) <= Unsigned_long_val(y)));
 }
 
 // Beware, the fact is is an arithmetic right shift is implementation dependent
@@ -165,7 +174,7 @@ primbool prim_int63_lesb(primint x, primint y)
 primbool prim_int63_ltb(primint x, primint y)
 {
   trace("Calling prim_int63_ltb\n");
-  return (mk_bool (x < y));
+  return (mk_bool (Unsigned_long_val(x) < Unsigned_long_val(y)));
 }
 primbool prim_int63_ltsb(primint x, primint y)
 {
@@ -173,27 +182,24 @@ primbool prim_int63_ltsb(primint x, primint y)
   return (mk_bool (SLong_val(x) < SLong_val(y)));
 }
 
+/* The result is a [comparison]: Eq, Lt or Gt, i.e. 1, 3 or 5. */
 value prim_int63_compare(primint x, primint y)
 {
-  register signed long long xr = Unsigned_long_val(x);
-  register signed long long yr = Unsigned_long_val(y);
-  register signed long long result = xr - yr;
+  uintnat xr = Unsigned_long_val(x);
+  uintnat yr = Unsigned_long_val(y);
   trace("Calling prim_int63_compare\n");
-  trace("Calling prim_int63_compare on %llu and %llu: %lli \n", xr, yr, result);
-  if (result == 0) return 1;
-  else if (result < 0) return 3;
+  if (xr == yr) return 1;
+  else if (xr < yr) return 3;
   else return 5;
 }
 
-primbool prim_int63_compares(primint x, primint y)
+value prim_int63_compares(primint x, primint y)
 {
-  register signed long long xr = SLong_val(x);
-  register signed long long yr = SLong_val(y);
-  register signed long long result = xr - yr;
+  intnat xr = SLong_val(x);
+  intnat yr = SLong_val(y);
   trace("Calling prim_int63_compares\n");
-  trace("Calling prim_int63_compares on %llu and %llu: %lli \n", xr, yr, result);
-  if (result == 0) return 1;
-  else if (result < 0) return 3;
+  if (xr == yr) return 1;
+  else if (xr < yr) return 3;
   else return 5;
 }
 
@@ -281,10 +287,24 @@ value prim_int63_alloc_make_Coq_Init_Datatypes_prod_pair(struct thread_info *$ti
   return (value) ($argv + 1LLU);
 }
 
-primintpair mk_pair(struct thread_info *ti, primint x, primint y)
+void prim_reserve(struct thread_info *ti, uintnat n, value *roots,
+                  uintnat nroots)
 {
-  // trace("Calling prim_int63_mk_pair on %lu and %lu\n", Unsigned_long_val(x), Unsigned_long_val(y));
-  return prim_int63_alloc_make_Coq_Init_Datatypes_prod_pair(ti, x, y);
+  uintnat i;
+  if ((uintnat) (ti->limit - ti->alloc) >= n) return;
+  for (i = 0; i < nroots; i++) ti->args[i] = roots[i];
+  garbage_collect_with_roots(ti, (value) nroots, (value) n);
+  for (i = 0; i < nroots; i++) roots[i] = ti->args[i];
+}
+
+/* The pair (x, y). [x] and [y] may be heap values (see prim_float_frshiftexp):
+   they are kept alive if the allocation collects. */
+primintpair mk_pair(struct thread_info *ti, value x, value y)
+{
+  value roots[2] = { x, y };
+  prim_reserve(ti, 3, roots, 2);
+  return prim_int63_alloc_make_Coq_Init_Datatypes_prod_pair(ti, roots[0],
+                                                            roots[1]);
 }
 
 primintcarry prim_int63_addc(struct thread_info *ti, primint x, primint y)
@@ -301,8 +321,9 @@ primintcarry prim_int63_addc(struct thread_info *ti, primint x, primint y)
 primintcarry prim_int63_addcarryc(struct thread_info *ti, primint x, primint y)
 {
   trace("Calling prim_int63_addcarryc\n");
-  register primint r = (Unsigned_long_val(x) + Unsigned_long_val(y) + 1);
-  if (r <= x) { return mk_C1(ti, Val_long(r)); }
+  /* At most 2^64 - 1: the carry is the bit 63 of the sum. */
+  uintnat r = Unsigned_long_val(x) + Unsigned_long_val(y) + 1;
+  if (r > maxuint63) { return mk_C1(ti, Val_long(r)); }
   else { return mk_C0(ti, Val_long(r)); }
 }
 
@@ -312,27 +333,30 @@ primintcarry prim_int63_subc(struct thread_info *ti, primint x, primint y)
   unsigned long long yr = Unsigned_long_val(y);
   register unsigned long long r = xr - yr;
   trace("Calling prim_int63_subc on %llu and %llu: %llu\n", xr, yr, r);
-  if (y <= x) { return mk_C0(ti, Val_long(r)); }
+  if (yr <= xr) { return mk_C0(ti, Val_long(r)); }
   else { return mk_C1(ti, Val_long(r)); }
 }
 
 primintcarry prim_int63_subcarryc(struct thread_info *ti, primint x, primint y)
 {
-  trace("Calling prim_int63_subccarryc\n");
-  register primint r = (Unsigned_long_val(x) - Unsigned_long_val(y) - 1);
-  if (y < x) { return mk_C0(ti, Val_long(r)); }
+  trace("Calling prim_int63_subcarryc\n");
+  uintnat xr = Unsigned_long_val(x);
+  uintnat yr = Unsigned_long_val(y);
+  uintnat r = xr - yr - 1;
+  if (yr < xr) { return mk_C0(ti, Val_long(r)); }
   else { return mk_C1(ti, Val_long(r)); }
 }
 
 #define maxuint31 0x7FFFFFFF
 
-// precondiition : (x lsr 62 = 0 || y lsr 62 = 0)
-primintpair mulc_aux(struct thread_info *ti, unsigned long long x, unsigned long long y) {
-  unsigned long lx = x & maxuint31;
-  unsigned long ly = y & maxuint31;
-  unsigned long hx = x >> 31;
-  unsigned long hy = y >> 31;
-  // trace("Multiplication mulc_aux lx = %lu, ly = %lu, hx = %lu, hy = %lu)\n", lx, ly, hx, hy);
+/* The kernel's [Uint63.mulc_aux]: [x * y = h * 2^63 + l].
+   precondition : (x lsr 62 = 0 || y lsr 62 = 0) */
+static void mulc_aux(unsigned long long x, unsigned long long y,
+                     unsigned long long *hp, unsigned long long *lp) {
+  unsigned long long lx = x & maxuint31;
+  unsigned long long ly = y & maxuint31;
+  unsigned long long hx = x >> 31;
+  unsigned long long hy = y >> 31;
   // hx and hy are 32 bits value but at most one is 32
   unsigned long long hxy = hx * hy; // 63 bits
   unsigned long long hxly = hx * ly; // 63 bits
@@ -347,29 +371,31 @@ primintpair mulc_aux(struct thread_info *ti, unsigned long long x, unsigned long
   if (l < hl2) h = h + 1;
   h  = h + (hl >> 32);
   trace("Multiplication mulc_aux gives: (%llu, %llu)\n", h, l);
-  return mk_pair (ti, Val_long(h),Val_long(l));
+  *hp = h;
+  *lp = l;
 }
 
 primintpair prim_int63_mulc (struct thread_info *ti, primint xp, primint yp) {
   unsigned long long x = Unsigned_long_val(xp);
   unsigned long long y = Unsigned_long_val(yp);
-  trace("Calling prim_int63_mulc on %llu (%p) and %llu (%p)\n", x, (void*)xp, y, (void*)yp);  
-  if (x >> 62 == 0 || y >> 62 == 0) 
-    return (mulc_aux(ti, x, y));
+  unsigned long long h, l;
+  trace("Calling prim_int63_mulc on %llu and %llu\n", x, y);
+  if (x >> 62 == 0 || y >> 62 == 0)
+    mulc_aux(x, y, &h, &l);
   else {
     unsigned long long yl = y ^ (1ULL << 62);
-    value p = mulc_aux(ti,x,yl);
-    unsigned long long h = Unsigned_long_val(*((unsigned long long*) p + 0));
-    unsigned long long l = Unsigned_long_val(*((unsigned long long*) p + 1));
+    mulc_aux(x, yl, &h, &l);
     /* h << 63 + l = x * yl
        x * y = x * (1 << 62 + yl)  =
-       x << 62 + x*yl = x << 62 + h << 63 + l */
-    unsigned long long l2 = l + (x << 62);
+       x << 62 + x*yl = x << 62 + h << 63 + l
+       The sum l + x << 62 is taken modulo 2^63, as in the kernel. */
+    unsigned long long l2 = (l + ((x << 62) & maxuint63)) & maxuint63;
     if (l2 < l) h = h + 1;
     h = h + (x >> 1);
-    trace("Multiplication gives: (%llu, %llu)\n", h, l2);
-    return (mk_pair (ti, Val_long(h), Val_long(l2)));
+    l = l2;
   }
+  trace("Multiplication gives: (%llu, %llu)\n", h, l);
+  return (mk_pair (ti, Val_long(h), Val_long(l)));
 }
 
 /* [div21 xh xl y] returns [q % 2^63, r]

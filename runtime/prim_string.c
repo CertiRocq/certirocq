@@ -37,9 +37,12 @@ value prim_string_compare(primstring x, primstring y)
   return lenx < leny ? 3 : 5;
 }
 
+/* Out of bound access gives 0 (PrimStringAxioms.get_spec). */
 primint prim_string_get(primstring x, primint i)
 {
-  return Val_long(Byte(x, Long_val(i)));
+  uintnat n = Unsigned_long_val(i);
+  if (n < (uintnat) prim_strlen(x)) return Val_long(Byte_u(x, n));
+  else return Val_long(0);
 }
 
 primint prim_string_length(primstring x)
@@ -47,133 +50,80 @@ primint prim_string_length(primstring x)
   return Val_long(prim_strlen(x));
 }
 
+/* As Rocq's kernel (Pstring.max_length): the maximum length of an OCaml
+   string on 32-bit systems. */
+#define PSTRING_MAX_LENGTH 16777211
+
 primint prim_string_max_length() {
-  return Val_long(0xfffff);
+  return Val_long(PSTRING_MAX_LENGTH);
+}
+
+/* Allocates a string of [len] bytes, with its header and padding: its bytes
+   are left for the caller to fill. If the allocation collects, the heap
+   values roots[0..nroots) are kept alive and updated (see prim_reserve). */
+static primstring alloc_string(struct thread_info *tinfo, uintnat len,
+                               value *roots, uintnat nroots)
+{
+  uintnat words = len / sizeof(value) + 1;
+  uintnat last = words * sizeof(value) - 1;
+  value *p;
+  char *strp;
+  prim_reserve(tinfo, words + 1, roots, nroots);
+  p = tinfo->alloc;
+  *p = String_tag | (words << 10);
+  tinfo->alloc = p + words + 1;
+  strp = (char *) (p + 1);
+  /* Fill the remaining bytes with 0s. The last byte is the number of 0s
+     to trim to compute the length. */
+  memset(strp + len, 0, last - len);
+  strp[last] = (char) (last - len);
+  return (value) (p + 1);
 }
 
 value mk_ocaml_string (struct thread_info *tinfo, char* str) {
-  register value *$alloc;
-  register value *$limit;
-  unsigned long long len = strlen(str); // bytes
-  unsigned int words = (len / 8) + 1;
-  $limit = (*tinfo).limit;
-  $alloc = (*tinfo).alloc;
-  if (!(words + 1 <= $limit - $alloc)) {
-    /*skip*/;
-    (*tinfo).nalloc = words + 1;
-    garbage_collect(tinfo);
-    /*skip*/;
-    $alloc = (*tinfo).alloc;
-    $limit = (*tinfo).limit;
-  }
-  assert (words + 1 <= $limit - $alloc);
-  *($alloc + 0LLU) = String_tag | (words << 10);
-  int i = 0;
-  char *strp = (char*) ($alloc + 1LLU);
-  for (i = 0; i < len; i++) {
-    strp[i] = str[i];
-  }
-  // Fill remaining bytes with 0s. End with the number of 0s to trim to compute the length
-  int j = i;
-  for (; ((j + 1) / 8) < words; j++)
-  { strp[j] = (char) 0; }
-  strp[j] = (char) (j - i);
-  (*tinfo).alloc = (*tinfo).alloc + words + 1;
-  return (value) ((unsigned long long *) $alloc + 1LLU);
+  uintnat len = strlen(str);
+  primstring s = alloc_string(tinfo, len, NULL, 0);
+  memcpy(Bp_val(s), str, len);
+  return s;
 }
 
-primstring prim_string_make(struct thread_info* tinfo, primint bytes, primint d) {
-  register value *$alloc;
-  register value *$limit;
-  char ch = (char) d; // Truncate to char
-  $limit = (*tinfo).limit;
-  $alloc = (*tinfo).alloc;
-  unsigned long long words = (bytes / 8) + 1;
-  if (!(words + 1 <= $limit - $alloc)) {
-    /*skip*/;
-    (*tinfo).nalloc = words + 1;
-    garbage_collect(tinfo);
-    /*skip*/;
-    $alloc = (*tinfo).alloc;
-    $limit = (*tinfo).limit;
-  }
-  assert (words + 1 <= $limit - $alloc);
-  *($alloc + 0LLU) = String_tag | (words << 10);
-  int i = 0;
-  char *strp = (char*) ($alloc + 1LLU);
-  for (i = 0; i < bytes; i++) {
-    strp[i] = ch;
-  }
-  // Fill remaining bytes with 0s.
-  // End with the number of 0s to trim to compute the length
-  int j = i;
-  for (; ((j + 1) / 8) < words; j++)
-  { strp[j] = (char) 0; }
-  strp[j] = j - i;
-  (*tinfo).alloc = (*tinfo).alloc + words + 1;
-  return (value) ((unsigned long long *) $alloc + 1LLU);
+/* A string of [min(n, PSTRING_MAX_LENGTH)] bytes [c land 255]. */
+primstring prim_string_make(struct thread_info* tinfo, primint n, primint c) {
+  uintnat len = Unsigned_long_val(n);
+  primstring s;
+  if (len > PSTRING_MAX_LENGTH) len = PSTRING_MAX_LENGTH;
+  s = alloc_string(tinfo, len, NULL, 0);
+  memset(Bp_val(s), (int) (Unsigned_long_val(c) & 255), len);
+  return s;
 }
 
+/* The empty string if [from] is out of bounds, else the (at most) [len]
+   bytes of [x] from [from]. */
 primstring prim_string_sub(struct thread_info* tinfo, primstring x,
                            primint from, primint len) {
-  register value *$alloc;
-  register value *$limit;
-  $limit = (*tinfo).limit;
-  $alloc = (*tinfo).alloc;
-  unsigned long long words = (len / 8) + 1;
-  if (!(words + 1 <= $limit - $alloc)) {
-    /*skip*/;
-    (*tinfo).nalloc = words + 1;
-    garbage_collect(tinfo);
-    /*skip*/;
-    $alloc = (*tinfo).alloc;
-    $limit = (*tinfo).limit;
-  }
-  assert (words + 1 <= $limit - $alloc);
-  *($alloc + 0LLU) = String_tag | (words << 10);
-  int i = 0;
-  char *strp = (char*) ($alloc + 1LLU);
-  for (i = 0; i < len; i++) {
-    strp[i] = Bp_val(x)[from + i];
-  }
-  // Fill remaining bytes with 0s.
-  // End with the number of 0s to trim to compute the length
-  int j = i;
-  for (; ((j + 1) / 8) < words; j++)
-  { strp[j] = (char) 0; }
-  strp[j] = j - i;
-  (*tinfo).alloc = (*tinfo).alloc + words + 1;
-  return (value) ((unsigned long long *) $alloc + 1LLU);
+  uintnat lenx = prim_strlen(x);
+  uintnat off = Unsigned_long_val(from);
+  uintnat n = Unsigned_long_val(len);
+  value roots[1] = { x };
+  primstring s;
+  if (off >= lenx) { off = 0; n = 0; }
+  else if (n > lenx - off) n = lenx - off;
+  s = alloc_string(tinfo, n, roots, 1);
+  memcpy(Bp_val(s), Bp_val(roots[0]) + off, n);
+  return s;
 }
 
-primstring prim_string_cat(struct thread_info* tinfo, primstring x, primstring y) {
-  register value *$alloc;
-  register value *$limit;
-  $limit = (*tinfo).limit;
-  $alloc = (*tinfo).alloc;
-  size_t lenx = prim_strlen(x);
-  size_t leny = prim_strlen(y);
-  unsigned long long words = ((lenx + leny) / 8) + 1;
-  if (!(words + 1 <= $limit - $alloc)) {
-    /*skip*/;
-    (*tinfo).nalloc = words + 1;
-    garbage_collect(tinfo);
-    /*skip*/;
-    $alloc = (*tinfo).alloc;
-    $limit = (*tinfo).limit;
-  }
-  assert (words + 1 <= $limit - $alloc);
-  *($alloc + 0LLU) = String_tag | (words << 10);
-  int i = lenx + leny;
-  char *strp = (char*) ($alloc + 1LLU);
-  memcpy(strp, Bp_val(x), lenx);
-  memcpy(strp + lenx, Bp_val(y), leny);
-  // Fill remaining bytes with 0s.
-  // End with the number of 0s to trim to compute the length
-  int j = lenx + leny;
-  for (; ((j + 1) / 8) < words; j++)
-  { strp[j] = (char) 0; }
-  strp[j] = j - i;
-  (*tinfo).alloc = (*tinfo).alloc + words + 1;
-  return (value) ((unsigned long long *) $alloc + 1LLU);
+/* Only the longest prefix of [y] that keeps the result within PSTRING_MAX_LENGTH
+   is used. */
+primstring prim_string_cat(struct thread_info* tinfo, primstring x,
+                           primstring y) {
+  uintnat lenx = prim_strlen(x);
+  uintnat leny = prim_strlen(y);
+  value roots[2] = { x, y };
+  primstring s;
+  if (lenx + leny > PSTRING_MAX_LENGTH) leny = PSTRING_MAX_LENGTH - lenx;
+  s = alloc_string(tinfo, lenx + leny, roots, 2);
+  memcpy(Bp_val(s), Bp_val(roots[0]), lenx);
+  memcpy(Bp_val(s) + lenx, Bp_val(roots[1]), leny);
+  return s;
 }
