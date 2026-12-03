@@ -37,7 +37,7 @@
    %{targets}
    (run sed -f ../certirocqc/unicode.sed glue.c))))
 
-(copy_files# ../../runtime/{gc_stack,prim_floats,prim_string,prim_int63,rocq_ffi}.c)
+(copy_files# ../../runtime/{gc_stack,certirocq_gc,prim_floats,prim_string,prim_int63,rocq_ffi}.c)
 
 (rocq.pp
  (modules g_certirocqchk))
@@ -54,7 +54,7 @@
   stdlib-shims)
  (foreign_stubs
   (language c)
-  (names certirocqchk_wrapper certirocqchk_checker certirocqchk_glue gc_stack prim_floats prim_string prim_int63 rocq_ffi)
+  (names certirocqchk_wrapper certirocqchk_checker certirocqchk_glue gc_stack certirocq_gc prim_floats prim_string prim_int63 rocq_ffi)
   ; The generated code stores function pointers in values, without casts
   (flags
    (:standard

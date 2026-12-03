@@ -558,7 +558,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
   let compile opts term imports =
     let debug = opts.debug in
     let options = make_pipeline_options opts in
-    let runtime_imports = [FromLibrary ("gc_stack.h", None)] in
+    let runtime_imports = [FromLibrary ("certirocq_gc.h", None)] in
     let curlib = Sys.getcwd () in
     let imports = List.map (fun i ->
       match i with
@@ -720,7 +720,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
       let l = make_rt_file "certirocq_run_main.o" :: imports' in
       String.concat " " l
     in
-    let gc_stack_o = make_rt_file "gc_stack.o" in
+    let gc_stack_o = make_rt_file "gc_stack.o" ^ " " ^ make_rt_file "certirocq_gc.o" in
     debug_msg debug (Printf.sprintf "Executing command: %s" cmd);
     match Unix.system cmd with
     | Unix.WEXITED 0 ->
@@ -892,7 +892,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
   let template name =
     Printf.sprintf "\nvalue %s ()\n { struct thread_info* tinfo = make_tinfo(); return %s_body(tinfo); }\n" name name
   let template_header name =
-    Printf.sprintf "#include <gc_stack.h>\nextern value %s ();\n" name
+    Printf.sprintf "#include <certirocq_gc.h>\nextern value %s ();\n" name
 
   let write_c_driver opts name =
     let fname = make_fname opts (opts.filename ^ ".c") in
@@ -954,7 +954,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
       let l = imports' in
       String.concat " " l
     in
-    let gc_stack_o = make_rt_file "gc_stack.o" in
+    let gc_stack_o = make_rt_file "gc_stack.o" ^ " " ^ make_rt_file "certirocq_gc.o" in
     debug_msg debug (Printf.sprintf "Executing command: %s" cmd);
     let packages = ["rocq-runtime"; "rocq-runtime.plugins.ltac"; "rocq-metarocq-template.extractable";
       "rocq-runtime.interp"; "rocq-runtime.kernel"; "rocq-runtime.library"; "rocq-certirocq-vanilla.plugin"] in
