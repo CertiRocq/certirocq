@@ -79,7 +79,7 @@ Section Template.
       Ast.Env.lookup_env Σ (inductive_mind ind) = Some (Ast.Env.InductiveDecl mdecl) /\
       nth_error (Ast.Env.ind_bodies mdecl) (inductive_ind ind) = Some idecl /\
       Ast.Env.ind_finite mdecl <> CoFinite /\
-      Sort.is_propositional (Ast.Env.ind_sort idecl) = false /\
+      Universe.is_propositional (Ast.Env.ind_univ idecl) = false /\
       Ast.Env.ind_npars mdecl = npars.
 
   (* A constructor of such a type, applied to its parameters and to all its arguments *)
@@ -309,7 +309,7 @@ Definition pcuic_mib_ok (m0 : Ast.Env.mutual_inductive_body) (mP : PE.mutual_ind
   PE.ind_npars mP = Ast.Env.ind_npars m0 /\
   PE.ind_finite mP = Ast.Env.ind_finite m0 /\
   Forall2 (fun bP b0 =>
-      PE.ind_sort bP = Ast.Env.ind_sort b0 /\
+      PE.ind_univ bP = Ast.Env.ind_univ b0 /\
       map PE.cstr_arity (PE.ind_ctors bP) = map Ast.Env.cstr_arity (Ast.Env.ind_ctors b0))
     (PE.ind_bodies mP) (Ast.Env.ind_bodies m0).
 
@@ -345,7 +345,7 @@ Proof.
   intros [= <-]. destruct (h kn m hl) as (m0 & hl0 & hnp & hfin & hb).
   exists m0. split; [exact hl0|]. split; [exact hnp|]. split; [exact hfin|]. cbn.
   apply Forall2_mapi_rec with (Q := fun bP b0 =>
-      PE.ind_sort bP = Ast.Env.ind_sort b0 /\
+      PE.ind_univ bP = Ast.Env.ind_univ b0 /\
       map PE.cstr_arity (PE.ind_ctors bP) = map Ast.Env.cstr_arity (Ast.Env.ind_ctors b0));
     [|exact hb].
   intros i a c [hs hc]. split; [exact hs|]. cbn. rewrite map_map. exact hc.
@@ -400,7 +400,7 @@ Lemma erased_constructor Σ0 ΣP Σe ind c mdecl idecl cdecl :
     nth_error (PE.ind_bodies mP) (inductive_ind ind) = Some bP /\
     Ast.Env.lookup_env Σ0 (inductive_mind ind) = Some (Ast.Env.InductiveDecl m0) /\
     nth_error (Ast.Env.ind_bodies m0) (inductive_ind ind) = Some b0 /\
-    PE.ind_sort bP = Ast.Env.ind_sort b0 /\
+    PE.ind_univ bP = Ast.Env.ind_univ b0 /\
     EAst.ind_npars mdecl = Ast.Env.ind_npars m0 /\
     EAst.ind_finite mdecl = Ast.Env.ind_finite m0 /\
     map EAst.cstr_nargs (EAst.ind_ctors idecl) = map Ast.Env.cstr_arity (Ast.Env.ind_ctors b0) /\
@@ -424,7 +424,7 @@ Lemma isPropositional_sort (ΣP : PE.global_env) ind mP bP :
   @PCUICTyping.wf config.extraction_checker_flags ΣP ->
   PE.lookup_env ΣP (inductive_mind ind) = Some (PE.InductiveDecl mP) ->
   nth_error (PE.ind_bodies mP) (inductive_ind ind) = Some bP ->
-  PCUICFirstorder.isPropositional ΣP ind = Sort.is_propositional (PE.ind_sort bP).
+  PCUICFirstorder.isPropositional ΣP ind = Universe.is_propositional (PE.ind_univ bP).
 Proof.
   intros wf hl hb.
   have d : PCUICAst.declared_inductive ΣP ind mP bP.
@@ -592,7 +592,7 @@ Section EraseStep.
     exists m0 b0,
       Ast.Env.lookup_env Σ0 (inductive_mind ind) = Some (Ast.Env.InductiveDecl m0) /\
       nth_error (Ast.Env.ind_bodies m0) (inductive_ind ind) = Some b0 /\
-      PCUICFirstorder.isPropositional ΣP.1 ind = Sort.is_propositional (Ast.Env.ind_sort b0) /\
+      PCUICFirstorder.isPropositional ΣP.1 ind = Universe.is_propositional (Ast.Env.ind_univ b0) /\
       EAst.ind_npars mdecl = Ast.Env.ind_npars m0 /\
       EAst.ind_finite mdecl = Ast.Env.ind_finite m0 /\
       map EAst.cstr_nargs (EAst.ind_ctors idecl) = ind_arities Σ0 ind /\
@@ -772,7 +772,7 @@ Section EraseStep.
     apply (WcbvEval.value_values_ind Σ0 (fun v0 =>
       forall ve, Extract.erases ΣP [] (tr v0) ve -> evalue ve -> vrelE v0 ve)); [| | |exact hv0].
     - intros t hat. destruct t; cbn in hat; try discriminate; intros ve.
-      + apply (erase_other _ (PCUICAst.tSort s) []);
+      + apply (erase_other _ (PCUICAst.tUniv s) []);
           [apply (not_data_value _ _ []); reflexivity|reflexivity|reflexivity|].
         intros f' L'. apply other_type. intros f'' h. inversion h. reflexivity.
       + apply (erase_other _ (tr (Ast.tProd na t1 t2)) []);
