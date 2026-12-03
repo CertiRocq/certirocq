@@ -141,13 +141,12 @@ UnivConstraintType
 All_Forall
 BasicAst
 NonEmptyLevelExprSet
+Show
 Levels
 Sorts0
 Universes0
 PCUICGlobalEnv
-Primitive :: cplugin
-Show
-Primitive :: plugin
+Primitive
 Environment
 Ast0
 Typing0
@@ -187,6 +186,10 @@ Model
 Models
 PartialLoopChecking
 Deciders
+UnivLevelSets
+IntLevels
+Rename
+Interned
 UnivLoopChecking
 UGraph0
 PCUICPrimitive
@@ -291,7 +294,7 @@ Eval
 Pipeline_utils
 Set_util
 Identifiers
-Rename
+Rename0
 Inline_letapp
 Uncurry
 Shrink_cps
