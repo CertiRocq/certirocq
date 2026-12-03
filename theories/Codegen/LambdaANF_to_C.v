@@ -36,7 +36,7 @@ Definition nextId       : ident := 10%positive.
 Definition rootId       : ident := 11%positive.
 Definition prevId       : ident := 12%positive.
 (* The functions of [gc_stack.h] that the code calls *)
-Definition gcArgsId     : ident := 13%positive.
+Definition gcRootsId    : ident := 13%positive.
 Definition isPtrId      : ident := 14%positive.
 (* The variables of a C function. [allocId] is also the variable for [tinfo->alloc]. *)
 Definition tinfoId      : ident := 15%positive.
@@ -44,17 +44,17 @@ Definition frameId      : ident := 16%positive.
 Definition rootsId      : ident := 17%positive.
 Definition resultId     : ident := 18%positive.
 Definition boxedId      : ident := 19%positive.
-(* The function for the main expression, and the entry point of the Clight program *)
+(* The function for the main expression of a program that is compiled alone *)
 Definition bodyId       : ident := 20%positive.
 Definition mainId       : ident := 21%positive.
 
-Definition reserved_names (body_name : string) : list (ident * string) :=
+Definition reserved_names (body_id : ident) (body_name : string) : list (ident * string) :=
   [ (threadInfoId, "thread_info"); (allocId, "alloc"); (limitId, "limit"); (heapId, "heap");
     (argsId, "args"); (fpId, "fp"); (nallocId, "nalloc"); (odataId, "odata");
     (stackFrameId, "stack_frame"); (nextId, "next"); (rootId, "root"); (prevId, "prev");
-    (gcArgsId, "garbage_collect_args"); (isPtrId, "certirocq_is_ptr");
+    (gcRootsId, "garbage_collect_with_roots"); (isPtrId, "certirocq_is_ptr");
     (tinfoId, "tinfo"); (frameId, "frame"); (rootsId, "roots"); (resultId, "result");
-    (boxedId, "boxed"); (bodyId, body_name); (mainId, "main") ].
+    (boxedId, "boxed"); (body_id, body_name); (mainId, "main") ].
 
 (** * C types *)
 
@@ -69,6 +69,9 @@ Definition frameT : type := Tstruct stackFrameId noattr.
 
 (* The size of [tinfo->args] *)
 Definition max_args : Z := 1024.
+
+(* The number of words of the nursery, [NURSERY_SIZE] in [gc_stack.h] *)
+Definition nursery_size : Z := 2 ^ 16.
 
 (* The definitions of [struct stack_frame] and [struct thread_info] in [gc_stack.h] *)
 Definition composites : list composite_definition :=
@@ -85,9 +88,9 @@ Definition composites : list composite_definition :=
         Member_plain nallocId tuintnat;
         Member_plain odataId (tptr tvoid) ] noattr ].
 
-(* [void garbage_collect_args(struct thread_info *, value n, value nalloc)] *)
-Definition gc_args_params : list type := [tptr tinfoT; tvalue; tvalue].
-Definition gc_args_ty : type := Tfunction gc_args_params tvoid cc_default.
+(* [void garbage_collect_with_roots(struct thread_info *, value n, value nalloc)] *)
+Definition gc_roots_params : list type := [tptr tinfoT; tvalue; tvalue].
+Definition gc_roots_ty : type := Tfunction gc_roots_params tvoid cc_default.
 (* [_Bool certirocq_is_ptr(value)] *)
 Definition is_ptr_params : list type := [tvalue].
 Definition is_ptr_ty : type := Tfunction is_ptr_params tbool cc_default.
@@ -145,6 +148,9 @@ Inductive ctor_rep : Type :=
 
 (* The collector does not look inside blocks whose header has a larger ordinal *)
 Definition max_block_ordinal : Z := 250.
+
+(* The integer of a constant with a larger ordinal does not fit in a word *)
+Definition max_constant_ordinal : Z := 2 ^ 63 - 1.
 
 Definition constant_value (ordinal : Z) : Z := 2 * ordinal + 1.
 Definition block_header (ordinal : Z) (words : Z) : Z := Z.shiftl words 10 + ordinal.
@@ -310,12 +316,24 @@ Section Translation.
     | None => Err ("Codegen: unknown constructor " ++ show_pos t)
     | Some info =>
       let ordinal := Z.of_N (ctor_ordinal info) in
-      if (ctor_arity info =? 0)%N then Ret (Constant ordinal)
+      if (ctor_arity info =? 0)%N then
+        if (ordinal <=? max_constant_ordinal)%Z then Ret (Constant ordinal)
+        else Err ("Codegen: constructor " ++ show_pos t ++ " has ordinal " ++
+                  show_binnat (ctor_ordinal info) ++ ", more than fits in a word")
       else if (ordinal <=? max_block_ordinal)%Z then
              Ret (Block ordinal (N.to_nat (ctor_arity info)))
       else Err ("Codegen: constructor " ++ show_pos t ++ " has ordinal " ++
                 show_binnat (ctor_ordinal info) ++ ", more than the collector supports")
     end.
+
+  (* A constructor of [cs] other than [t] has the kind and the ordinal of [r] *)
+  Definition clashes (t : ctor_tag) (r : ctor_rep) (cs : list (ctor_tag * exp)) : bool :=
+    existsb (fun c =>
+               negb (Pos.eqb (fst c) t) &&
+               match ctor_rep_of (fst c), r with
+               | Ret (Constant o), Constant o' | Ret (Block o _), Block o' _ => (o =? o')%Z
+               | _, _ => false
+               end) cs.
 
   (** ** Analyses *)
 
@@ -578,13 +596,15 @@ Section Translation.
       let reread := fun x => in_list x live && negb (in_list x (st_stale st)) in
       if (max_args <? Z.of_nat (length saved))%Z then
         Err "Codegen: more variables to save than tinfo->args holds"
+      else if (nursery_size <? Z.of_nat n)%Z then
+        Err "Codegen: allocation of more words than the nursery holds"
       else
         Ret (Sset allocId tinfo_alloc ;;;
              Sifthenelse
                (Ebinop Olt (Ebinop Osub tinfo_limit alloc tintnat)
                        (const (Z.of_nat n) tintnat) tint)
                (save_args 0 saved ;;;
-                Scall None (Evar gcArgsId gc_args_ty)
+                Scall None (Evar gcRootsId gc_roots_ty)
                       [tinfo; const (Z.of_nat (length saved)) tvalue;
                        const (Z.of_nat n) tvalue] ;;;
                 load_args 0 saved ;;;
@@ -746,14 +766,17 @@ Section Translation.
              | [] => Ret ([], [])
              | (t, e') :: cs' =>
                r <- ctor_rep_of t ;;
-               '(s_check, st') <- enter st e' ;;
-               s <- trans st' e' ;;
-               '(blocks, constants) <- go cs' ;;
-               match r with
-               | Block ordinal _ => ret ((ordinal, s_check ;;; s) :: blocks, constants)
-               | Constant ordinal =>
-                 ret (blocks, (constant_value ordinal, s_check ;;; s) :: constants)
-               end
+               if clashes t r cs' then
+                 Err "Codegen: two constructors of a case have the same ordinal"
+               else
+                 '(s_check, st') <- enter st e' ;;
+                 s <- trans st' e' ;;
+                 '(blocks, constants) <- go cs' ;;
+                 match r with
+                 | Block ordinal _ => ret ((ordinal, s_check ;;; s) :: blocks, constants)
+                 | Constant ordinal =>
+                   ret (blocks, (constant_value ordinal, s_check ;;; s) :: constants)
+                 end
              end) cs ;;
         ret (case_stmt (var_expr y) (fst cases) (snd cases))
       | Eletapp x f _ ys e' =>
@@ -783,28 +806,31 @@ Section Translation.
     if (max_args <? Z.of_nat (length ps))%Z then
       Err "Codegen: function with more parameters than tinfo->args holds"
     else
-      let self := option_map (fun f => (f, ps)) f in
-      let loops := match f with
-                   | Some f => calls_itself f (length ps) e
-                   | None => false
-                   end in
       let nroots := max_roots e in
-      let tmps := idents_from tmp (length ps) in
-      '(s_check, st) <- enter (Z.of_nat nroots) init_state e ;;
-      s <- trans self (Z.of_nat nroots) tmps st e ;;
-      let code := s_check ;;; s in
-      let body := load_args nparam (skipn nparam ps) ;;;
-                  (if loops then Sloop code Sskip else code) in
-      let added := (allocId, tptr tvalue) :: (resultId, tvalue) :: (boxedId, tbool) ::
-                   map (fun x => (x, tvalue)) tmps in
-      ret (mkfunction
-             tvalue cc_default
-             ((tinfoId, tptr tinfoT) :: map (fun x => (x, tvalue)) (firstn nparam ps))
-             (if Nat.eqb nroots 0 then []
-              else [(frameId, frameT); (rootsId, tarray tvalue (Z.of_nat nroots))])
-             (map (fun x => (x, tvalue)) (skipn nparam ps ++ bound_vars e) ++
-              List.filter (fun d => assigns (fst d) body) added)%list
-             body).
+      if (Ptrofs.max_signed <? 8 * Z.of_nat nroots)%Z then
+        Err "Codegen: function with more roots than fit in memory"
+      else
+        let self := option_map (fun f => (f, ps)) f in
+        let loops := match f with
+                     | Some f => calls_itself f (length ps) e
+                     | None => false
+                     end in
+        let tmps := idents_from tmp (length ps) in
+        '(s_check, st) <- enter (Z.of_nat nroots) init_state e ;;
+        s <- trans self (Z.of_nat nroots) tmps st e ;;
+        let code := s_check ;;; s in
+        let body := load_args nparam (skipn nparam ps) ;;;
+                    (if loops then Sloop code Sskip else code) in
+        let added := (allocId, tptr tvalue) :: (resultId, tvalue) :: (boxedId, tbool) ::
+                     map (fun x => (x, tvalue)) tmps in
+        ret (mkfunction
+               tvalue cc_default
+               ((tinfoId, tptr tinfoT) :: map (fun x => (x, tvalue)) (firstn nparam ps))
+               (if Nat.eqb nroots 0 then []
+                else [(frameId, frameT); (rootsId, tarray tvalue (Z.of_nat nroots))])
+               (map (fun x => (x, tvalue)) (skipn nparam ps ++ bound_vars e) ++
+                List.filter (fun d => assigns (fst d) body) added)%list
+               body).
 
   Fixpoint translate_fundefs (tmp : positive) (fds : fundefs)
     : error (list (ident * globdef fundef type)) :=
@@ -839,54 +865,60 @@ Definition external (name : string) (params : list type) (res : type) : globdef 
 
 (* The functions of [gc_stack.h] that the code calls *)
 Definition runtime_defs : list (ident * globdef fundef type) :=
-  [ (gcArgsId, external "garbage_collect_args" gc_args_params tvoid);
+  [ (gcRootsId, external "garbage_collect_with_roots" gc_roots_params tvoid);
     (isPtrId, external "certirocq_is_ptr" is_ptr_params tbool) ].
 
 (* The printed programs have no [types]: the printed file includes [gc_stack.h] *)
-Definition make_program (types : list composite_definition)
+Definition make_program (body_id : ident) (types : list composite_definition)
            (defs : list (ident * globdef fundef type)) : error Clight.program :=
-  match Ctypes.make_program types defs [bodyId] mainId with
+  match Ctypes.make_program types defs [body_id] mainId with
   | Errors.OK p => Ret p
   | Errors.Error _ => Err "Codegen: could not build the Clight program"
   end.
 
 (* The names for printing. Pipeline names get their identifier as a suffix. *)
-Definition make_names (body_name : string) (tmps : list ident) (nenv : name_env) : name_env :=
+Definition make_names (body_id : ident) (body_name : string) (tmps : list ident)
+           (nenv : name_env) : name_env :=
   let nenv := fold_left (fun m x => M.set x (nNamed "tmp") m) tmps nenv in
   let nenv := M.map (fun x n => match n with
                                 | nAnon => nAnon
                                 | nNamed s => nNamed (s ++ "_" ++ show_pos x)
                                 end) nenv in
-  fold_left (fun m d => M.set (fst d) (nNamed (snd d)) m) (reserved_names body_name) nenv.
+  fold_left (fun m d => M.set (fst d) (nNamed (snd d)) m)
+            (reserved_names body_id body_name) nenv.
 
-(* The functions of the runtime, the functions of [e] and the function for its main
-   expression *)
+(* The functions of the runtime, the functions of [e] and the function [body_id] for its
+   main expression. The free variables [imports] of [e] are the parameters of [body_id]. *)
 Definition translate_program (nparam : nat) (prims : M.t primitive) (cenv : ctor_env)
-           (tmp : positive) (e : exp) : error (list (ident * globdef fundef type)) :=
+           (tmp : positive) (body_id : ident) (imports : list var) (e : exp)
+  : error (list (ident * globdef fundef type)) :=
   let '(fds, main) := match e with
                       | Efun fds main => (fds, main)
                       | _ => (Fnil, e)
                       end in
   let fenv := fun_arities fds in
   funs <- translate_fundefs nparam prims cenv fenv tmp fds ;;
-  body <- translate_function nparam prims cenv fenv tmp None [] main ;;
-  ret (runtime_defs ++ funs ++ [(bodyId, Gfun (Internal body))])%list.
+  body <- translate_function nparam prims cenv fenv tmp None imports main ;;
+  ret (runtime_defs ++ funs ++ [(body_id, Gfun (Internal body))])%list.
 
-(* Returns the names for printing, the header program and the program *)
-Definition compile (body_name : string) (nparam : nat) (prims : M.t primitive) (e : exp)
-           (cenv : ctor_env) (nenv : name_env)
+(* Returns the names for printing, the header program and the program. A program that is
+   compiled alone has the function [bodyId] and no [imports]. *)
+Definition compile (body_name : string) (body_id : ident) (imports : list var) (nparam : nat)
+           (prims : M.t primitive) (e : exp) (cenv : ctor_env) (nenv : name_env)
   : error (name_env * Clight.program * Clight.program) :=
   if Archi.ptr64 then
-    (* An identifier above those of the program, the primitives and the names *)
+    (* An identifier above those of the program, the imports, the primitives and the names *)
     let top := M.fold (fun m x _ => Pos.max m x) nenv
-                      (M.fold (fun m x _ => Pos.max m x) prims (max_var e 100%positive)) in
+                      (M.fold (fun m x _ => Pos.max m x) prims
+                              (fold_left Pos.max imports (max_var e 100%positive))) in
     let tmp := Pos.succ top in
     let ntmps := match e with
                  | Efun fds _ => max_arity fds
                  | _ => 0%nat
                  end in
-    defs <- translate_program nparam prims cenv tmp e ;;
-    prog <- make_program [] defs ;;
-    header <- make_program [] [(bodyId, external body_name [tptr tinfoT] tvalue)] ;;
-    ret (make_names body_name (idents_from tmp ntmps) nenv, header, prog)
+    defs <- translate_program nparam prims cenv tmp body_id imports e ;;
+    prog <- make_program body_id [] defs ;;
+    let params := tptr tinfoT :: repeat tvalue (Nat.min (length imports) nparam) in
+    header <- make_program body_id [] [(body_id, external body_name params tvalue)] ;;
+    ret (make_names body_id body_name (idents_from tmp ntmps) nenv, header, prog)
   else Err "Codegen: only 64-bit targets are supported".

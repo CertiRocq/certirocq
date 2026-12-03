@@ -2925,3 +2925,14 @@ Proof.
       * eapply preord_env_P_antimon; [ eassumption |]. intros z Hz. destruct Hz as [z Hz | z Hz]; [ assumption |].
         destruct Hz as [g [t [xs [b [Hg _]]]]]. rewrite M.gempty in Hg. discriminate.
 Qed.
+
+(* The new bound variables come from the pool of identifiers *)
+Lemma specialize_names bound e c e' c' :
+  specialize bound e c = (e', c') ->
+  bound_var e' \subset bound_var e :|: (fun x => (next_var c <= x)%positive) /\
+  (next_var c <= next_var c')%positive.
+Proof.
+  unfold specialize. intros Heq. split.
+  - intros z Hz. destruct (proj1 (spec_bv bound) _ _ _ _ _ _ Heq z Hz) as [Hb | [Hle _]]; [ now left | now right ].
+  - eapply spec_next_exp. exact Heq.
+Qed.

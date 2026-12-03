@@ -36,21 +36,22 @@ Section ApplyN.
       | (Err _, (c', _)) => (e, c')
       end.
 
-  (* Registers the constructor and the two function tags *)
+  (* Registers the two function tags, and the constructor in the type of [clo_tag].
+     Without closure constructor there are no closures, and the table stays as it is. *)
   Definition register_tags : St unit :=
     fun c =>
       match c with
       | mkCompData x ct it f e fenv names imap log =>
-        let ind := match M.get clo_tag e with
-                   | Some info => ctor_ind_tag info
-                   | None => it
-                   end in
-        let info := {| ctor_name := BasicAst.nNamed "clo2"%bs
-                     ; ctor_ind_name := BasicAst.nAnon
-                     ; ctor_ind_tag := ind
-                     ; ctor_arity := 3%N
-                     ; ctor_ordinal := 1%N |} in
-        (tt, mkCompData x ct it f (M.set c2 info e)
+        let e' := match M.get clo_tag e with
+                  | Some info =>
+                    M.set c2 {| ctor_name := BasicAst.nNamed "clo2"%bs
+                              ; ctor_ind_name := BasicAst.nAnon
+                              ; ctor_ind_tag := ctor_ind_tag info
+                              ; ctor_arity := 3%N
+                              ; ctor_ordinal := 1%N |} e
+                  | None => e
+                  end in
+        (tt, mkCompData x ct it f e'
                         (M.set t3 (3%N, fromN 0%N 3) (M.set ts (1%N, fromN 0%N 1) fenv))
                         names imap log)
       end.

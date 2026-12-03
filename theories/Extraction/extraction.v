@@ -11,6 +11,10 @@ Require compcert.common.AST
         compcert.common.Globalenvs
        (* Int63*).
 
+(* Loaded before the module [common] of WasmCert, so that the extraction numbers the two
+   modules as the plugin manifest lists them *)
+Require LambdaBox_to_LambdaANF.common.
+
 Require Glue.glue
         Compiler.pipeline.
 
@@ -72,7 +76,7 @@ Extraction Inline Equations.Prop.DepElim.solution_left.
 Extraction Blacklist config List String Nat Int Ast Universes UnivSubst Typing Retyping
            OrderedType Logic Common Equality Char char uGraph
            Instances Classes Term Monad Coqlib Errors Compile Checker Eq Classes0 Numeral
-           Uint63 Number Values.
+           Uint63 Number Values Sorts.
 
 (* Cutting the dependency to R.
 Extract Inlined Constant Fcore_defs.F2R => "fun _ -> assert false".

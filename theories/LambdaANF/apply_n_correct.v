@@ -3060,21 +3060,22 @@ Section Gen.
 
   (** ** The constructor table of the compiler state *)
 
-  (* The computation leaves the table as it is *)
-  Definition keeps {A} (m : St A) : Prop := forall c : comp_data, cenv (snd (m c)) = cenv c.
+  (* The computation leaves the table and the next constructor tag as they are *)
+  Definition keeps {A} (m : St A) : Prop :=
+    forall c : comp_data, cenv (snd (m c)) = cenv c /\ nect_ctor_tag (snd (m c)) = nect_ctor_tag c.
 
   Lemma keeps_ret {A} (a : A) : keeps (ret a).
-  Proof. intros c. reflexivity. Qed.
+  Proof. intros c. split; reflexivity. Qed.
 
   Lemma keeps_bind {A B} (m : St A) (f : A -> St B) :
     keeps m -> (forall a, keeps (f a)) -> keeps (bind m f).
   Proof.
     intros Hm Hf c. unfold bind. specialize (Hm c). destruct (m c) as [a c1]. simpl in Hm.
-    rewrite <- Hm. apply Hf.
+    destruct Hm as [Hm1 Hm2]. rewrite <- Hm1, <- Hm2. apply Hf.
   Qed.
 
   Lemma keeps_fresh name : keeps (fresh name).
-  Proof. intros c. destruct c. reflexivity. Qed.
+  Proof. intros c. destruct c. split; reflexivity. Qed.
 
   Ltac keeps_tac :=
     repeat first [ apply keeps_ret | apply keeps_fresh | apply keeps_bind; [| intros ? ] ].
@@ -3117,13 +3118,19 @@ Section Gen.
   Qed.
 
   Lemma keeps_after {A B} (m : St A) (f : A -> St B) (c : comp_data) :
-    (forall a, keeps (f a)) -> cenv (snd (bind m f c)) = cenv (snd (m c)).
+    (forall a, keeps (f a)) ->
+    cenv (snd (bind m f c)) = cenv (snd (m c)) /\
+    nect_ctor_tag (snd (bind m f c)) = nect_ctor_tag (snd (m c)).
   Proof. intros Hf. unfold bind. destruct (m c) as [a c1]. simpl. apply Hf. Qed.
 
-  Lemma apply_prog_table tags fds main (c : comp_data) :
-    cenv (snd (apply_prog clo_tag c2 t3 ts tags fds main c)) = cenv (snd (register_tags clo_tag c2 t3 ts c)).
+  (* Only the registration changes the table, and nothing changes the next constructor tag *)
+  Lemma apply_prog_state tags fds main (c : comp_data) :
+    cenv (snd (apply_prog clo_tag c2 t3 ts tags fds main c)) = cenv (snd (register_tags clo_tag c2 t3 ts c)) /\
+    nect_ctor_tag (snd (apply_prog clo_tag c2 t3 ts tags fds main c)) = nect_ctor_tag c.
   Proof.
-    unfold apply_prog. apply keeps_after. intros u.
+    assert (Hr : nect_ctor_tag (snd (register_tags clo_tag c2 t3 ts c)) = nect_ctor_tag c)
+      by (destruct c; reflexivity).
+    rewrite <- Hr. unfold apply_prog. apply keeps_after. intros u.
     apply keeps_bind; [ destruct tags; [ apply keeps_ret | apply keeps_second_entries ] | intros [w new] ].
     apply keeps_bind; [ apply keeps_make_apply1 | intros [ap1 d1] ].
     apply keeps_bind; [ apply keeps_make_apply2 | intros [ap2 d2] ].
@@ -3132,6 +3139,15 @@ Section Gen.
     apply keeps_bind; [ apply keeps_fresh | intros s1 ].
     apply keeps_bind; [ apply keeps_sel_def | intros d4 ]. apply keeps_ret.
   Qed.
+
+  Lemma apply_prog_table tags fds main (c : comp_data) :
+    cenv (snd (apply_prog clo_tag c2 t3 ts tags fds main c)) = cenv (snd (register_tags clo_tag c2 t3 ts c)).
+  Proof. apply apply_prog_state. Qed.
+
+  Lemma apply_n_state e (c : comp_data) :
+    cenv (snd (apply_n clo_tag c2 t3 ts e c)) = cenv (snd (register_tags clo_tag c2 t3 ts c)) /\
+    nect_ctor_tag (snd (apply_n clo_tag c2 t3 ts e c)) = nect_ctor_tag c.
+  Proof. unfold apply_n. destruct e; apply apply_prog_state. Qed.
 
   (* After the pass, the table has the new constructor in the type of the closure
      constructor, and its other entries are unchanged *)

@@ -19,20 +19,22 @@ intnat prim_strlen(primstring s) {
   return temp - Byte (s, temp);
 }
 
+/* PrimString.compare: the lexicographic order on the (unsigned) bytes, as
+   Rocq's specification (PrimStringAxioms.compare_spec) and OCaml's
+   String.compare. The result is a [comparison], represented as the
+   constructors Eq, Lt and Gt, i.e. 1, 3 and 5, as by prim_int63_compare. */
 value prim_string_compare(primstring x, primstring y)
 {
   trace("Calling prim_string_compare\n");
   intnat lenx = prim_strlen(x);
   intnat leny = prim_strlen(y);
-  intnat cmp = 0;
-  if (lenx == leny) {
-    for (intnat i = 0; i < lenx; i++) {
-      cmp = Byte(x, i) - Byte (y, i);
-      if (cmp != 0) { return cmp; };
-    }
-    return 0;
+  intnat len = lenx < leny ? lenx : leny;
+  for (intnat i = 0; i < len; i++) {
+    unsigned char cx = Byte_u(x, i), cy = Byte_u(y, i);
+    if (cx != cy) return cx < cy ? 3 : 5;
   }
-  { return Val_long (lenx - leny); }
+  if (lenx == leny) return 1;
+  return lenx < leny ? 3 : 5;
 }
 
 primint prim_string_get(primstring x, primint i)

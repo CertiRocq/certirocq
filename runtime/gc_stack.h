@@ -151,7 +151,7 @@ void garbage_collect(struct thread_info *ti);
   (where N>=num_allocs), such that limit-alloc=N.
 */
 
-void garbage_collect_args(struct thread_info *ti, value n, value nalloc);
+void garbage_collect_with_roots(struct thread_info *ti, value n, value nalloc);
 /* Like garbage_collect, with ti->args[0..n) as additional roots
    and ti->nalloc set to nalloc. */
 

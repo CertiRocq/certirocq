@@ -215,13 +215,21 @@ Section ApLink.
       ap_link e2 e3 /\
       preord_exp_n cenv' preserves_fv (post_prop cenv') l e3 e4.
 
-  Lemma R_n_exp_fv ce P PG n m e1 e2 :
+  Lemma R_n_exp_pres_fv ce P PG n m e1 e2 :
     R_n_exp ce clo_tag preserves_fv (post_prop ce) P PG n m e1 e2 -> preserves_fv e1 e2.
   Proof.
     intros (a & Ha & b & [Hab _] & Hb).
     apply preord_exp_n_wf_pres in Ha; [| exact preserves_fv_trans ].
     apply preord_exp_n_wf_pres in Hb; [| exact preserves_fv_trans ].
     eapply preserves_fv_trans; [ exact Ha |]. eapply preserves_fv_trans; [ exact Hab | exact Hb ].
+  Qed.
+
+  (* The whole relation adds no free variables *)
+  Lemma R_ap_fv n m l e1 e4 : R_ap n m l e1 e4 -> preserves_fv e1 e4.
+  Proof.
+    intros (e2 & e3 & H12 & [H23 _] & H34).
+    apply R_n_exp_pres_fv in H12. apply preord_exp_n_wf_pres in H34; [| exact preserves_fv_trans ].
+    eapply preserves_fv_trans; [ exact H12 |]. eapply preserves_fv_trans; [ exact H23 | exact H34 ].
   Qed.
 
   Lemma preord_exp_n_in_refines ce n e1 e2 :
@@ -246,7 +254,7 @@ Section ApLink.
     closed_exp e1 -> R_ap n m l e1 e4 -> refines2 value_ref_ap e1 e4.
   Proof.
     intros Hc (e2 & e3 & H12 & H23 & H34).
-    assert (Hc2 : closed_exp e2) by (eapply closed_fv; [ exact Hc | eapply R_n_exp_fv; exact H12 ]).
+    assert (Hc2 : closed_exp e2) by (eapply closed_fv; [ exact Hc | eapply R_n_exp_pres_fv; exact H12 ]).
     assert (Hc3 : closed_exp e3) by (eapply closed_fv; [ exact Hc2 | exact (proj1 H23) ]).
     assert (Hr12 : refines cenv value_ref_cc e1 e2).
     { eapply R_n_exp_in_refines with (wf_pres := preserves_fv) (PostProp := post_prop cenv);
@@ -270,10 +278,10 @@ Section ApLink.
     R_ap (n1 + n2) (m1 + m2) (l1 + l2) (link lf x e1 e1') (link lf x e2 e2').
   Proof.
     intros (a & b & Ha & Hab & Hb) (a' & b' & Ha' & Hab' & Hb') Hc Hfv.
-    assert (Hca : closed_exp a) by (eapply closed_fv; [ exact Hc | eapply R_n_exp_fv; exact Ha ]).
+    assert (Hca : closed_exp a) by (eapply closed_fv; [ exact Hc | eapply R_n_exp_pres_fv; exact Ha ]).
     assert (Hcb : closed_exp b) by (eapply closed_fv; [ exact Hca | exact (proj1 Hab) ]).
     assert (Hfa : occurs_free a' \subset [set x]).
-    { eapply Included_trans; [ eapply R_n_exp_fv; exact Ha' | exact Hfv ]. }
+    { eapply Included_trans; [ eapply R_n_exp_pres_fv; exact Ha' | exact Hfv ]. }
     assert (Hfb : occurs_free b' \subset [set x]).
     { eapply Included_trans; [ exact (proj1 Hab') | exact Hfa ]. }
     exists (link lf x a a'), (link lf x b b'). split; [| split ].

@@ -84,11 +84,9 @@ Section IDENT.
                              (fun (p : LambdaBoxEAstTerm) =>
                                 let prim_env := make_prim_env prims in
                                 let ie := inductive_env_east (fst p) in
-                                let '(_, _, _, _, dcm) :=
-                                  CertiRocq.LambdaBox_to_LambdaANF.common.convert_env default_ctor_tag default_ind_tag ie in
                                 match CertiRocq.LambdaBox_to_LambdaANF.anf.convert_top_anf
                                         fun_fun_tag default_ctor_tag prim_env
-                                        default_ind_tag next_var dcm
+                                        default_ind_tag next_var
                                         prims (fun _ => None) ie (List.rev (fst p)) (snd p) with
                                 | (compM.Ret e, data) =>
                                   let (_, ctag, itag, ftag, cenv, fenv, nenv, _, _) := data in
@@ -220,6 +218,13 @@ Section IDENT.
 
     (* Optimizing λANF pipeline *)
 
+    (* Inlining fuel per round of [inline_shrink_loop]: the number of calls
+       that can be inlined along one chain of [Eletapp]s in one round (see
+       [split_fuel]). Every round is a full inline+shrink pass over the
+       program, so a small fuel makes long chains cost a quadratic number of
+       passes. *)
+    Definition inline_loop_fuel : nat := 50 * 100.
+
     Definition anf_pipeline (e : exp) : anf_state exp :=
       e <- time_anf "Shrink" shrink_err e;;
       e <- (if opt_unthunk anf_opts then time_anf "Unthunk constants" unthunk_trans e else id_trans e) ;;
@@ -232,11 +237,11 @@ Section IDENT.
       e <- time_anf "Uncurry" (uncurry_top (cps anf_opts)) e ;;
       e <- time_anf "Inline uncurry wrappers" (inline_uncurry next_var 10 100) e ;;
       e <- (if inl_before anf_opts then
-              time_anf "Inline/shrink loop" (inline_shrink_loop next_var 10 100) e
+              time_anf "Inline/shrink loop" (inline_shrink_loop next_var 10 inline_loop_fuel) e
             else id_trans e) ;;
       e <- (if opt_spec anf_opts then time_anf "Specialize" specialize_trans e else id_trans e) ;;
       e <- (if opt_spec anf_opts then
-              time_anf "Inline/shrink loop" (inline_shrink_loop next_var 10 100) e
+              time_anf "Inline/shrink loop" (inline_shrink_loop next_var 10 inline_loop_fuel) e
             else id_trans e) ;;
       e <- (if (do_lambda_lift anf_opts) then
               time_anf "Lambda lift" (lambda_lift (args anf_opts) (no_push anf_opts) (inl_wrappers anf_opts)) e
@@ -245,7 +250,7 @@ Section IDENT.
       e <- time_anf "Closure conversion and hoisting" (closure_conversion_hoist clo_tag clo_ind_tag) e ;;
       e <- time_anf "Shrink" shrink_err e;;
       e <- (if inl_after anf_opts then
-              time_anf "Inline/shrink loop" (inline_shrink_loop next_var 10 100) e
+              time_anf "Inline/shrink loop" (inline_shrink_loop next_var 10 inline_loop_fuel) e
             else id_trans e) ;;
       e <- (if dpe anf_opts then
               time_anf "Dead param elim" dead_param_elim.DPE e

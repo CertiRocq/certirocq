@@ -114,6 +114,7 @@ MRPrelude
 MROption
 MRList
 MRProd
+MRClasses
 SemiLattice
 ReflectEq
 MRCompare
@@ -136,15 +137,16 @@ Config0
 Kernames
 Reflect
 Transform
-NonEmptyLevelExprSet
 UnivConstraintType
-Universes0
-PCUICGlobalEnv
 All_Forall
 BasicAst
-Primitive :: cplugin
+NonEmptyLevelExprSet
 Show
-Primitive :: plugin
+Levels
+Sorts0
+Universes0
+PCUICGlobalEnv
+Primitive
 Environment
 Ast0
 Typing0
@@ -184,6 +186,10 @@ Model
 Models
 PartialLoopChecking
 Deciders
+UnivLevelSets
+IntLevels
+Rename
+Interned
 UnivLoopChecking
 UGraph0
 PCUICPrimitive
@@ -219,6 +225,7 @@ ESpineView
 EPretty
 Extract
 EEtaExpanded
+EEtaExpand
 ErasureFunction
 ErasureFunctionProperties
 EProgram
@@ -239,11 +246,28 @@ EInlining
 EReorderCstrs
 ERemapInductives
 EBeta
+EBetaCorrect
 ECoInductiveToInductive
 EImplementBox
 EImplementLazyForce
+EPushForce
 EConstantsToValues
 ETransform
+GuardedToUnguardedFix
+RebuildWfEnv
+RemoveParams
+RemoveMatchOnBox
+InlineProjections
+ConstructorsAsBlocks
+CoInductiveToInductive
+PushForce
+ReorderCstrs
+Unboxing
+Inlining
+ConstsToValues
+ImplementBox
+ImplementLazyForce
+CheckWellformed
 Erasure0
 
 ZArith_dec
@@ -270,7 +294,7 @@ Eval
 Pipeline_utils
 Set_util
 Identifiers
-Rename
+Rename0
 Inline_letapp
 Uncurry
 Shrink_cps
@@ -306,7 +330,6 @@ Clight
 PrintAST
 PrintCsyntax
 PrintClight
-LambdaANF_to_Clight
 LambdaANF_to_C
 Anf
 Anf_convert_env

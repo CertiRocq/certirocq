@@ -24,7 +24,6 @@ Require Import compcert.common.AST
 Require Import LambdaANF.term
                LambdaANF.identifiers
                LambdaANF.cps_show
-               LambdaANF_to_Clight
                compM
                glue_utils.
 
@@ -45,7 +44,6 @@ Definition argvTy : type := tptr val.
 Notation "'Field(' t ',' n ')'" :=
   ( *(add t (c_int n%Z val))) (at level 36). (* what is the type of int being added? *)
 
-(* from LambdaANF_to_Clight *)
 Fixpoint make_constrAsgn' (argv:ident) (argList:list (ident * type)) (n:nat) :=
   match argList with
   | nil => Sskip
@@ -531,8 +529,8 @@ Section L1Types.
     let fix check_last (e : Ast.term) : bool :=
         match e with
           | Ast.tProd _ _ e' => check_last e'
-          | Ast.tSort u =>
-              MetaRocq.Common.Universes.Sort.is_prop u
+          | Ast.tUniv u =>
+              MetaRocq.Common.Universes.Universe.is_prop u
           | _ => false
         end
     in check_last (Ast.Env.ind_type (ty_body info)).
