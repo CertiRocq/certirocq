@@ -1,6 +1,6 @@
 # CertiRocq is built with dune (see dune-project); these targets are shortcuts.
 
-.PHONY: all compiler install test clean
+.PHONY: all compiler plugin-compcert install test clean
 
 all:
 	dune build --display=short
@@ -8,6 +8,10 @@ all:
 # The compiler part of theories/, the plugins and the runtime, without the proofs
 compiler:
 	dune build @@compiler --display=short
+
+# The plugin with CompCert's Clight-to-Asm backend (needs submodules/CompCert)
+plugin-compcert:
+	COMPCERT_BACKEND=1 dune build --display=short plugins
 
 install:
 	dune install

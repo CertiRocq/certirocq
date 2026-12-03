@@ -378,6 +378,35 @@ Definition erased_program (o : Options) (p : Ast.Env.program)
   (hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o)) : eprogram :=
   erase_program [] (erasure_config o) (Pipeline_utils.inductives_mapping o) p hwt hmap.
 
+(** [erased_program] without inductives mapping, for any guard *)
+Section ErasedWt.
+Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
+(** Erasure without inductives mapping on the untyped route, from a typing proof [hwt]. *)
+Definition erase_program_wt (econf : Erasure.erasure_configuration) (p : Ast.Env.program)
+  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥) : eprogram :=
+  Transform.run (@certirocq_untyped_pipeline guard econf) ([], p)
+    (certirocq_untyped_pipeline_pre econf [] p (wf_template_inductives_mapping_nil _) hwt).
+
+Definition erased_wt (o : Options) (p : Ast.Env.program)
+  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥) : eprogram :=
+  erase_program_wt (erasure_config o) p hwt.
+
+Lemma erased_wt_run o p hwt
+  (pr : Transform.pre (@certirocq_untyped_pipeline guard (erasure_config o)) ([], p)) :
+  erased_wt o p hwt = Transform.transform (@certirocq_untyped_pipeline guard (erasure_config o)) ([], p) pr.
+Proof.
+  unfold erased_wt, erase_program_wt, Transform.run, Transform.time.
+  f_equal. apply proof_irrelevance.
+Qed.
+
+Lemma erased_wt_post o p hwt :
+  Transform.post (certirocq_post_metarocq_pipeline (erasure_config o)) (erased_wt o p hwt).
+Proof.
+  unfold erased_wt, erase_program_wt, Transform.run, Transform.time.
+  exact (Transform.correctness (@certirocq_untyped_pipeline guard (erasure_config o)) _ _).
+Qed.
+End ErasedWt.
+
 (** The map from (erased) constructors to LambdaANF constructor tags *)
 Definition erased_tag_map (o : Options) (p : Ast.Env.program) hwt hmap : conId_map :=
   top_tgm default_ctor_tag default_ind_tag (inductive_env_east (erased_program o p hwt hmap).1).

@@ -99,6 +99,7 @@
   (prim_string.c as coq/user-contrib/CertiRocq/Plugin/runtime/prim_string.c)
   (get_ordinal.c as coq/user-contrib/CertiRocq/Plugin/runtime/get_ordinal.c)
   (certirocq_gmp.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gmp.c)
+  (certirocq_io.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_io.c)
   (gc_stack.o as coq/user-contrib/CertiRocq/Plugin/runtime/gc_stack.o)
   (certirocq_run_main.o as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_run_main.o)
   (rocq_c_ffi.o as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_c_ffi.o)

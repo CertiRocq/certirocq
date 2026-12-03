@@ -1,0 +1,1 @@
+(Rose true (cons (Rose false nil) (cons (Rose true (cons (Rose true nil) nil)) nil)))
