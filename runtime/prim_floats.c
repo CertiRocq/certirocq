@@ -45,9 +45,9 @@ primfloat_comparison prim_float_compare(primfloat x, primfloat y) {
   double xv = Double_val(x);
   double yv = Double_val(y);
   trace ("Comparing floats: %f and %f\n", xv, yv);
-  if (x < y) return FLt;
-  else if (x > y) return FGt;
-  else if (x == y) return FEq;
+  if (xv < yv) return FLt;
+  else if (xv > yv) return FGt;
+  else if (xv == yv) return FEq;
   else return FNotComparable;
 }
 
@@ -114,6 +114,7 @@ primfloatintpair prim_float_frshiftexp(struct thread_info *tinfo, primfloat x) {
       frac = mk_float(tinfo, frexp(xv, &e));
       trace ("prim_float_frshiftexp result %f, %llu\n", Double_val(frac), (e + eshift));
 
+      /* mk_pair keeps frac alive if it collects */
       return (mk_pair(tinfo, frac, Val_long(e + eshift)));
 
     default:
@@ -121,27 +122,13 @@ primfloatintpair prim_float_frshiftexp(struct thread_info *tinfo, primfloat x) {
   }
 }
 
+/* x * 2^(y - eshift), with y clamped to 2 * eshift as in Rocq's kernel:
+   [ldexp f (Uint63.to_int_min e (2 * eshift) - eshift)]. */
 primfloat prim_float_ldshiftexp(struct thread_info *tinfo, primfloat x, primint y) {
-  //todo fix
-  double xv = Double_val(x);
-  int e = 0;
-  value frac;
-  trace ("prim_float_ldshiftexp %f\n", xv);
-  switch (fpclassify(xv))
-  { 
-    case FP_NAN: 
-    case FP_INFINITE: 
-    case FP_ZERO:
-      return (mk_pair(tinfo, x, Val_long(0)));
-    
-    case FP_NORMAL:
-    case FP_SUBNORMAL:
-      frac = mk_float(tinfo, frexp(xv, &e));
-      return (mk_pair(tinfo, frac, Val_long(e + eshift)));
-
-    default:
-      exit(1); // Should not happen
-  }
+  unsigned long long e = Unsigned_long_val(y);
+  if (e > 2 * eshift) e = 2 * eshift;
+  trace ("prim_float_ldshiftexp %f %llu\n", Double_val(x), e);
+  return (mk_float(tinfo, ldexp(Double_val(x), (int) e - (int) eshift)));
 }
 
 int prec = 53;
@@ -217,7 +204,7 @@ primfloat prim_float_sub(struct thread_info *tinfo, primfloat x, primfloat y) {
 }
 
 primfloat prim_float_of_uint63(struct thread_info * tinfo, primint x) {
-  double xv = (double) (Long_val(x));
+  double xv = (double) (Unsigned_long_val(x));
   trace ("prim_float_of_uint63 %f\n", xv);
   return (mk_float (tinfo, xv));
 }
