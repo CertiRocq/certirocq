@@ -121,6 +121,7 @@ Compiler/pipeline.v
 Compiler/correctness.v
 Compiler/pipeline_correctness.v
 Compiler/erasure_inductives.v
+Compiler/erasure_values.v
 
 # Extraction
 Extraction/extraction.v
