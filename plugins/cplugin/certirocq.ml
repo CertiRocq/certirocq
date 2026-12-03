@@ -366,8 +366,8 @@ let fix_set u =
   Obj.set_field block 0 (Obj.magic u);
   block
 
-let fix_universe u =
-  let open Universes0.Sort in
+let fix_univ u =
+  let open Universes0.Universe in
   let fix_ues ues : Obj.t =
     let block = Obj.new_block 0 1 in
     Obj.set_field block 0 (Obj.magic ues);
@@ -379,10 +379,9 @@ let fix_universe u =
     Obj.set_field block 0 ues;
     block
   in
-  match u with
-  | Coq_sProp -> Coq_sProp
-  | Coq_sSProp -> Coq_sSProp
-  | Coq_sType neues -> Coq_sType (Obj.magic (fix_neues neues))
+  (* Universe.t is the record {s : Sort.t; l : UnivLvl.t}: only the
+     level set [l] needs its representation fixed. *)
+  { u with l = Obj.magic (fix_neues u.l) }
 
 let fix_term (p : Ast0.term) : Ast0.term =
   let open Ast0 in
@@ -392,7 +391,7 @@ let fix_term (p : Ast0.term) : Ast0.term =
   match p with
   | Coq_tRel _ | Coq_tVar _ | Coq_tConst _ | Coq_tInd _ | Coq_tConstruct _ -> p
   | Coq_tEvar (k, l) -> Coq_tEvar (k, map aux l)
-  | Coq_tSort u -> Coq_tSort (fix_universe u)
+  | Coq_tUniv u -> Coq_tUniv (fix_univ u)
   | Coq_tCast (t, k, t') -> Coq_tCast (aux t, k, aux t')
   | Coq_tProd (na, t, t') -> Coq_tProd (na, aux t, aux t')
   | Coq_tLambda (na, t, t') -> Coq_tLambda (na, aux t, aux t')
@@ -429,11 +428,11 @@ let fix_rel_context ctx =
 open Ast0
 open Universes0
 
-let fix_universes_decl = function
-  | Monomorphic_ctx -> Monomorphic_ctx
-  | Polymorphic_ctx (names, set) -> Polymorphic_ctx (names, Obj.magic (fix_set set))
+let fix_ulvls_decl = function
+  | Levels.Monomorphic_ctx -> Levels.Monomorphic_ctx
+  | Levels.Polymorphic_ctx (names, set) -> Levels.Polymorphic_ctx (names, Obj.magic (fix_set set))
 
-let fix_universes (levels, cstrs) =
+let fix_ulvls (levels, cstrs) =
   (Obj.magic (fix_set levels), Obj.magic (fix_set cstrs))
 
 let fix_declarations decls =
@@ -447,8 +446,8 @@ let fix_declarations decls =
   let fix_projection {proj_name; proj_relevance; proj_type} =
     { proj_name; proj_relevance; proj_type = fix_term proj_type }
   in
-  let fix_ind_body {ind_name; ind_indices; ind_sort; ind_type; ind_kelim; ind_ctors; ind_projs; ind_relevance} =
-    {ind_name; ind_indices = fix_rel_context ind_indices; ind_sort = fix_universe ind_sort;
+  let fix_ind_body {ind_name; ind_indices; ind_univ; ind_type; ind_kelim; ind_ctors; ind_projs; ind_relevance} =
+    {ind_name; ind_indices = fix_rel_context ind_indices; ind_univ = fix_univ ind_univ;
      ind_type = fix_term ind_type; ind_kelim;
      ind_ctors = List.map fix_constructor ind_ctors;
      ind_projs = List.map fix_projection ind_projs;
@@ -456,24 +455,24 @@ let fix_declarations decls =
   in
   let fix_decl (kn, decl) =
     let decl' = match decl with
-    | Ast0.Env.ConstantDecl {cst_type; cst_body; cst_universes; cst_relevance} ->
+    | Ast0.Env.ConstantDecl {cst_type; cst_body; cst_ulvls; cst_relevance} ->
       Ast0.Env.ConstantDecl { cst_type = fix_term cst_type; cst_body = option_map fix_term (Obj.magic cst_body);
-      cst_universes = fix_universes_decl cst_universes; cst_relevance }
-    | Ast0.Env.InductiveDecl { ind_finite; ind_npars; ind_params; ind_bodies; ind_universes; ind_variance} ->
+      cst_ulvls = fix_ulvls_decl cst_ulvls; cst_relevance }
+    | Ast0.Env.InductiveDecl { ind_finite; ind_npars; ind_params; ind_bodies; ind_ulvls; ind_variance} ->
       Ast0.Env.InductiveDecl { ind_finite; ind_npars; ind_params = fix_rel_context ind_params;
       ind_bodies = List.map fix_ind_body ind_bodies;
-      ind_universes = fix_universes_decl ind_universes;
+      ind_ulvls = fix_ulvls_decl ind_ulvls;
       ind_variance}
     in (kn, decl')
   in
   List.map fix_decl decls
 
 let fix_quoted_program (p : Ast0.Env.program) =
-  let ({ Ast0.Env.universes = universes; declarations = declarations; retroknowledge = retro }, term) = p in
+  let ({ Ast0.Env.ulvls = ulvls; declarations = declarations; retroknowledge = retro }, term) = p in
   let term = fix_term term in
-  let universes = fix_universes universes in
+  let ulvls = fix_ulvls ulvls in
   let declarations = fix_declarations declarations in
-  { Ast0.Env.universes = universes; declarations; retroknowledge = retro }, term
+  { Ast0.Env.ulvls = ulvls; declarations; retroknowledge = retro }, term
 
 end
 
@@ -648,7 +647,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
 
   let compiler_executable debug =
     match get_c_compiler () with
-    | None -> find_executable debug "which gcc || which clang-11"
+    | None -> find_executable debug "command -v clang || command -v clang-11 || command -v gcc"
     | Some s -> s
 
   let ocamlfind_executable debug =
@@ -673,13 +672,23 @@ module CompileFunctor (CI : CompilerInterface) = struct
     done;
     ignore (Unix.close_process_full (stdout, stdin, stderr))
 
+  (* The runtime is installed next to the CertiRocq.Plugin library, which need not be in
+     Rocq's own user-contrib (e.g. with Nix, where each package has its own prefix). *)
   let runtime_dir () =
-    let open Boot in
-    let env = Env.init_with ~coqlib:None in
-    Path.relative (Path.relative (Path.relative (Env.user_contrib env) "CertiRocq") "Plugin") "runtime"
+    let plugin_dir = Libnames.dirpath_of_string "CertiRocq.Plugin" in
+    let in_load_path =
+      List.map (fun lp -> Filename.concat (Loadpath.physical lp) "runtime")
+        (Loadpath.find_with_logical_path plugin_dir)
+    in
+    match List.find_opt Sys.file_exists in_load_path with
+    | Some dir -> dir
+    | None ->
+      let open Boot in
+      let env = Env.init_with ~coqlib:None in
+      Path.(to_string (relative (relative (relative (Env.user_contrib env) "CertiRocq") "Plugin") "runtime"))
 
   let make_rt_file na =
-    Boot.Env.Path.(to_string (relative (runtime_dir ()) na))
+    Filename.concat (runtime_dir ()) na
 
   let c_flags = "-O2 -fomit-frame-pointer"
 
@@ -694,7 +703,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let rt_dir = runtime_dir () in
     let cmd =
         Printf.sprintf "%s -fPIC -Wno-everything %s -g -I %s -I %s -c -o %s %s"
-          compiler c_flags opts.build_dir (Boot.Env.Path.to_string rt_dir) (name ^ ".o") (name ^ ".c")
+          compiler c_flags opts.build_dir rt_dir (name ^ ".o") (name ^ ".c")
     in
     let importso =
       let oname s =
@@ -717,7 +726,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     | Unix.WEXITED 0 ->
       let linkcmd =
         Printf.sprintf "%s -fPIC -Wno-everything -g -L %s -L %s -o %s %s %s %s"
-          compiler opts.build_dir (Boot.Env.Path.to_string rt_dir) name gc_stack_o (name ^ ".o") importso
+          compiler opts.build_dir rt_dir name gc_stack_o (name ^ ".o") importso
       in
       debug_msg debug (Printf.sprintf "Executing command: %s" linkcmd);
       (match Unix.system linkcmd with
@@ -927,7 +936,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let rt_dir = runtime_dir () in
     let cmd =
         Printf.sprintf "%s -fPIC -Wno-everything -O2 -fomit-frame-pointer -g -I %s -I %s -c -o %s %s"
-          compiler opts.build_dir (Boot.Env.Path.to_string rt_dir) (Filename.remove_extension c_driver ^ ".o") c_driver
+          compiler opts.build_dir rt_dir (Filename.remove_extension c_driver ^ ".o") c_driver
     in
     let importso =
       let oname s =
@@ -947,7 +956,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     in
     let gc_stack_o = make_rt_file "gc_stack.o" in
     debug_msg debug (Printf.sprintf "Executing command: %s" cmd);
-    let packages = ["rocq-runtime"; "rocq-runtime.plugins.ltac"; "rocq-metarocq-template-ocaml";
+    let packages = ["rocq-runtime"; "rocq-runtime.plugins.ltac"; "rocq-metarocq-template.extractable";
       "rocq-runtime.interp"; "rocq-runtime.kernel"; "rocq-runtime.library"; "rocq-certirocq-vanilla.plugin"] in
     let pkgs = String.concat "," packages in
     let dontlink = "str,unix,dynlink,threads,zarith,rocq-runtime,rocq-runtime.plugins.ltac,rocq-runtime.interp,rocq-certirocq-vanilla.plugin" in

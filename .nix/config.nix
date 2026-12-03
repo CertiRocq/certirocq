@@ -27,9 +27,20 @@
       wasmcert.override.version = "v2.2.1";
       ExtLib.job = false;
       ExtLib.override.version = "0.13.0";
-      metarocq.job = true;
+      # Equations by its nixpkgs release name: it is then built with the coq
+      # shims (coqc), which dune's coq.theory needs (a git tag builds as dev,
+      # without them).
+      equations.job = false;
+      equations.override.version = "1.3.1+9.1";
+      # MetaRocq's 9.1 branch, built with dune by its overlay in
+      # .nix/coq-overlays/metarocq (a copy of that branch's).
+      metarocq.job = false;
       metarocq.override.version = "9.1";
-      # Built against the cached CertiRocq package, see its overlay.
+      # One job per MetaRocq package that CertiRocq uses, which builds (and
+      # caches) the packages they depend on.
+      metarocq-erasure.job = true;
+      metarocq-safechecker.job = true;
+      # CertiRocq with bootstrap = true, see its overlay.
       CertiRocq-bootstrap.job = true;
     }; rocqPackages = {
       rocq-core.override.version = "9.1";
@@ -37,12 +48,13 @@
   };
 
   bundles."default".push-branches = ["main"];
-  ## genNixActions makes the workflow run on pull_request_target for PRs to
-  ## any branch.  As GitHub always takes that workflow from the default branch,
-  ## PRs to other branches (e.g. rocq-master, which has its own Nix CI) would
-  ## also run this one.  After regenerating
-  ## .github/workflows/nix-action-default.yml, restrict its
-  ## pull_request_target trigger to the main branch.
+  ## genNixActions makes the workflow run on pull_request_target, and on
+  ## pull_request only for changes to the workflow file.  GitHub no longer
+  ## starts the pull_request_target runs (startup_failure).  After regenerating
+  ## .github/workflows/nix-action-default.yml, replace its pull_request and
+  ## pull_request_target triggers by a plain, unfiltered pull_request one, as
+  ## in MetaRocq, so that each PR runs the workflow of its own branch (fork
+  ## PRs then cannot push to the cachix caches, but are still built).
 
   ## Cachix caches to use in CI
   ## Below we list some standard ones

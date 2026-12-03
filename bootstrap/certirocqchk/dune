@@ -1,0 +1,161 @@
+; The checker, compiled to C by the CertiRocq plugin. The rule uses the plugin of the
+; build directory, without installing it: it depends on the theory that loads it, which
+; needs none of the theories of the compiler, and on the files of the plugin that
+; findlib loads, from the install directory that dune adds to OCAMLPATH.
+(rule
+ (targets
+  CertiRocq.CertiRocqCheck.compile.certirocqchk.c
+  CertiRocq.CertiRocqCheck.compile.certirocqchk.h
+  glue.c
+  glue.h
+  compile.vo
+  compile.glob)
+ (deps
+  compile.v
+  (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.plugin:../META})
+ (action
+  (system
+   "rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q . CertiRocq.CertiRocqCheck compile.v")))
+
+; C identifiers cannot contain Greek letters, nor can foreign stubs have dots in their
+; names
+(rule
+ (targets certirocqchk_checker.c)
+ (deps ../certirocqc/unicode.sed CertiRocq.CertiRocqCheck.compile.certirocqchk.c)
+ (action
+  (with-stdout-to
+   %{targets}
+   (run sed -f ../certirocqc/unicode.sed CertiRocq.CertiRocqCheck.compile.certirocqchk.c))))
+
+(rule
+ (targets certirocqchk_glue.c)
+ (deps ../certirocqc/unicode.sed glue.c)
+ (action
+  (with-stdout-to
+   %{targets}
+   (run sed -f ../certirocqc/unicode.sed glue.c))))
+
+(copy_files# ../../runtime/{gc_stack,prim_floats,prim_string,prim_int63,rocq_ffi}.c)
+
+(rocq.pp
+ (modules g_certirocqchk))
+
+(library
+ (name certirocqchk_plugin)
+ (public_name rocq-certirocqchk.plugin)
+ (modules certirocqchk_plugin_wrapper certirocqchk g_certirocqchk)
+ (flags (:standard -rectypes -open Metarocq_template_plugin -open Certirocq_vanilla_plugin -w +a-4-8-9-20-26-27-32..34-37-39-41-42-44-45-48-56-58-60-67-68-70 -warn-error -a))
+ (libraries
+  rocq-runtime.plugins.ltac
+  rocq-metarocq-template.extractable
+  rocq-certirocq-vanilla.plugin
+  stdlib-shims)
+ (foreign_stubs
+  (language c)
+  (names certirocqchk_wrapper certirocqchk_checker certirocqchk_glue gc_stack prim_floats prim_string prim_int63 rocq_ffi)
+  ; The generated code stores function pointers in values, without casts
+  (flags
+   (:standard
+    -fomit-frame-pointer
+    -w
+    -Wno-int-conversion
+    -Wno-incompatible-pointer-types))
+  (include_dirs ../../runtime)))
+
+(rocq.theory
+ (name CertiRocq.CertiRocqCheck)
+ (package rocq-certirocqchk)
+ (modules Loader)
+ (plugins rocq-certirocqchk.plugin)
+ (theories
+  CertiRocq
+  CertiRocq.Plugin
+  CertiRocq.VanillaPlugin
+  Stdlib
+  Ltac2
+  Flocq
+  MenhirLib
+  compcert
+  Equations
+  ExtLib
+  HB
+  elpi
+  elpi_elpi
+  mathcomp.boot
+  parseque
+  Wasm
+  MetaRocq.Utils
+  MetaRocq.Common
+  MetaRocq.Template
+  MetaRocq.PCUIC
+  MetaRocq.TemplatePCUIC
+  MetaRocq.SafeChecker
+  MetaRocq.SafeCheckerPlugin
+  MetaRocq.Erasure
+  MetaRocq.ErasurePlugin))
+
+; The test, with the plugins of the build directory, as above
+(rule
+ (alias runtest)
+ (package rocq-certirocqchk)
+ (deps
+  test.v
+  (glob_files *.vo)
+  (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  (glob_files %{workspace_root}/plugins/cplugin/*.vo)
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.plugin:../META}
+  %{lib:rocq-certirocq-vanilla.plugin:certirocq_vanilla_plugin.cmxs}
+  %{lib:rocq-certirocq-vanilla.plugin:../META}
+  %{lib:rocq-certirocqchk.plugin:certirocqchk_plugin.cmxs}
+  %{lib:rocq-certirocqchk.plugin:../META})
+ (action
+  (system
+   "rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q %{workspace_root}/plugins/cplugin CertiRocq.VanillaPlugin -Q . CertiRocq.CertiRocqCheck test.v")))
+
+; The checker on MetaRocq's hott_example.v (tests/bench_hott.sh compares its running time
+; with rocqchk and MetaRocq SafeCheck)
+(rule
+ (alias runtest)
+ (package rocq-certirocqchk)
+ (deps
+  tests/hott_example.v
+  tests/hott_certirocqchk.v
+  (glob_files *.vo)
+  (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  (glob_files %{workspace_root}/plugins/cplugin/*.vo)
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.plugin:../META}
+  %{lib:rocq-certirocq-vanilla.plugin:certirocq_vanilla_plugin.cmxs}
+  %{lib:rocq-certirocq-vanilla.plugin:../META}
+  %{lib:rocq-certirocqchk.plugin:certirocqchk_plugin.cmxs}
+  %{lib:rocq-certirocqchk.plugin:../META})
+ (action
+  (system
+   "rocq c -Q tests CertiRocq.CertiRocqCheck.tests tests/hott_example.v && ulimit -Ss \"$(ulimit -Hs)\" && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q %{workspace_root}/plugins/cplugin CertiRocq.VanillaPlugin -Q . CertiRocq.CertiRocqCheck -Q tests CertiRocq.CertiRocqCheck.tests tests/hott_certirocqchk.v")))
+
+; The benchmark of the checker on hott_example.v (dune build
+; @bootstrap/certirocqchk/bench-hott), with the plugins of the build directory, as above
+(rule
+ (alias bench-hott)
+ (package rocq-certirocqchk)
+ (deps
+  tests/bench_hott.sh
+  tests/hott_example.v
+  (glob_files *.vo)
+  (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  (glob_files %{workspace_root}/plugins/cplugin/*.vo)
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.plugin:../META}
+  %{lib:rocq-certirocq-vanilla.plugin:certirocq_vanilla_plugin.cmxs}
+  %{lib:rocq-certirocq-vanilla.plugin:../META}
+  %{lib:rocq-certirocqchk.plugin:certirocqchk_plugin.cmxs}
+  %{lib:rocq-certirocqchk.plugin:../META}
+  (env_var RUNS)
+  (env_var BENCH_ANNOTATIONS)
+  (universe))
+ (action
+  (system
+   "bash tests/bench_hott.sh -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q %{workspace_root}/plugins/cplugin CertiRocq.VanillaPlugin -Q . CertiRocq.CertiRocqCheck")))

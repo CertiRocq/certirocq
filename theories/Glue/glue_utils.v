@@ -298,7 +298,7 @@ Section L1Constructors.
     | Ast.tRel n => get_from_ctx ctx n
     | Ast.tInd ind _ => dInd ind
     | Ast.tProd _ e1 e2 => dFun
-    | Ast.tSort _ => dSort
+    | Ast.tUniv _ => dSort
     | Ast.tApp hd args =>
         dApp (dissect_type ctx hd) (map (dissect_type ctx) args)
     | _ => dInvalid
