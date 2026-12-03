@@ -53,10 +53,12 @@ mkCoqDerivation ({
     ./configure.sh local
   '';
 
+  # The theories in parallel: a build phase of our own does not get the
+  # -j flag that the default one passes to make.
   buildPhase = ''
     runHook preBuild
 
-    make
+    make ''${enableParallelBuilding:+-j $NIX_BUILD_CORES}
     make plugin
     make cplugin
 
