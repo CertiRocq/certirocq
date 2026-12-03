@@ -1,5 +1,5 @@
-(* For functions defined with an induction principle, such as [Pos.eq_dec]: moves the
-   recursive call next to its use and gives the function the parameter of its result. *)
+(* For functions defined with an induction principle, such as [Pos.eq_dec]: delays the recursive
+   call until its result is called, and gives the function the parameter of its result *)
 
 From Stdlib Require Import Lists.List PArith.BinPos Arith.PeanoNat Bool.Bool.
 Require Import LambdaANF.term LambdaANF.term_util LambdaANF.state LambdaANF.case_inline.
@@ -54,67 +54,77 @@ Section Sink.
     | Fnil => true
     end.
 
-  (* Puts the binding [b] of [y] right before the expression that uses [y] *)
-  Fixpoint place (y : var) (b : exp -> exp) (e : exp) {struct e} : exp :=
-    match e with
-    | Econstr x c ys k =>
-      if Nat.eqb (occ_list y ys) 0 then Econstr x c ys (place y b k) else b e
-    | Ecase x bs =>
-      if Pos.eqb x y then b e
-      else Ecase x ((fix go (bs : list (ctor_tag * exp)) : list (ctor_tag * exp) :=
-                       match bs with
-                       | [] => []
-                       | (c, e') :: bs' => (c, place y b e') :: go bs'
-                       end) bs)
-    | Eproj x c n z k => if Pos.eqb z y then b e else Eproj x c n z (place y b k)
-    | Eletapp x f ft ys k =>
-      if Nat.eqb (occ_list y (f :: ys)) 0 then Eletapp x f ft ys (place y b k) else b e
-    | Efun fds k => Efun (place_fds y b fds) (place y b k)
-    | Eapp f _ ys => if Nat.eqb (occ_list y (f :: ys)) 0 then e else b e
-    | Eprim_val x p k => Eprim_val x p (place y b k)
-    | Eprim x p ys k =>
-      if Nat.eqb (occ_list y ys) 0 then Eprim x p ys (place y b k) else b e
-    | Ehalt x => if Pos.eqb x y then b e else e
-    end
-  with place_fds (y : var) (b : exp -> exp) (fds : fundefs) {struct fds} : fundefs :=
-    match fds with
-    | Fcons f t xs e fds' => Fcons f t xs (place y b e) (place_fds y b fds')
-    | Fnil => Fnil
-    end.
-
   Definition mem (x : var) (l : list var) : bool := existsb (Pos.eqb x) l.
 
-  Fixpoint names (fds : fundefs) : list var :=
-    match fds with
-    | Fcons f _ _ _ fds' => f :: names fds'
-    | Fnil => []
+  (* [subs]: the variables that hold a strict part of [x], the parameter [i] of [f].
+     Outside nested functions, the body only calls [f], with argument [i] in [subs]. *)
+  Fixpoint dec_spine (f : var) (i : nat) (x : var) (subs : list var) (e : exp) {struct e} : bool :=
+    match e with
+    | Econstr _ _ _ k => dec_spine f i x subs k
+    | Ecase _ bs =>
+      (fix go (bs : list (ctor_tag * exp)) : bool :=
+         match bs with
+         | [] => true
+         | (_, e') :: bs' => dec_spine f i x subs e' && go bs'
+         end) bs
+    | Eproj z _ _ w k => dec_spine f i x (if Pos.eqb w x || mem w subs then z :: subs else subs) k
+    | Eletapp _ g _ ys k =>
+      Pos.eqb g f && mem (nth i ys g) subs && dec_spine f i x subs k
+    | Efun _ k => dec_spine f i x subs k
+    | Eapp g _ ys => Pos.eqb g f && mem (nth i ys g) subs
+    | Eprim_val _ _ k => dec_spine f i x subs k
+    | Eprim _ _ _ _ => false
+    | Ehalt _ => true
     end.
 
-  (* [anc]: the functions whose body contains the expression *)
-  Fixpoint sink (anc : list var) (e : exp) {struct e} : exp :=
+  Fixpoint find_dec (f : var) (i : nat) (e : exp) (rest : list var) : bool :=
+    match rest with
+    | [] => false
+    | x :: rest' => dec_spine f i x [] e || find_dec f (S i) e rest'
+    end.
+
+  (* Every recursive call of [f] is on a strict part of one of its parameters, and its
+     body calls nothing else: [f] cannot run forever *)
+  Definition bounded_fun (f : var) (xs : list var) (e : exp) : bool := find_dec f 0 e xs.
+
+  Definition is_self (self : option var) (g : var) : bool :=
+    match self with
+    | Some s => Pos.eqb g s
+    | None => false
+    end.
+
+  (* A call that is delayed: its function, tag and arguments *)
+  Definition delayed : Type := var * fun_tag * list var.
+
+  (* [self]: the enclosing function, if it cannot run forever.
+     [d]: the calls that are delayed until their result is called. *)
+  Fixpoint sink (self : option var) (d : M.t delayed) (e : exp) {struct e} : exp :=
     match e with
-    | Econstr x c ys k => Econstr x c ys (sink anc k)
-    | Ecase x bs =>
-      Ecase x ((fix go (bs : list (ctor_tag * exp)) : list (ctor_tag * exp) :=
-                  match bs with
-                  | [] => []
-                  | (c, e') :: bs' => (c, sink anc e') :: go bs'
-                  end) bs)
-    | Eproj x c n y k => Eproj x c n y (sink anc k)
-    | Eletapp y f ft ys k =>
-      let k' := sink anc k in
-      if mem f anc && Nat.eqb (occ y k') 1 && Nat.eqb (top_occ y k') 0 && only_called y k'
-      then place y (Eletapp y f ft ys) k'
-      else Eletapp y f ft ys k'
-    | Efun fds k => Efun (sink_fds (names fds ++ anc) fds) (sink anc k)
-    | Eapp f ft ys => Eapp f ft ys
-    | Eprim_val x p k => Eprim_val x p (sink anc k)
-    | Eprim x p ys k => Eprim x p ys (sink anc k)
+    | Econstr x c ys k => Econstr x c ys (sink self d k)
+    | Ecase x bs => Ecase x (List.map (fun b => (fst b, sink self d (snd b))) bs)
+    | Eproj x c n y k => Eproj x c n y (sink self d k)
+    | Eletapp x g ft ys k =>
+      match M.get g d with
+      | Some (f, ft', zs) => Eletapp g f ft' zs (Eletapp x g ft ys (sink self d k))
+      | None =>
+        if is_self self g && Nat.eqb (occ x k) 1 && Nat.eqb (top_occ x k) 0 && only_called x k
+        then sink self (M.set x (g, ft, ys) d) k
+        else Eletapp x g ft ys (sink self d k)
+      end
+    | Efun fds k => Efun (sink_fds d fds) (sink self d k)
+    | Eapp g ft ys =>
+      match M.get g d with
+      | Some (f, ft', zs) => Eletapp g f ft' zs (Eapp g ft ys)
+      | None => Eapp g ft ys
+      end
+    | Eprim_val x p k => Eprim_val x p (sink self d k)
+    | Eprim x p ys k => Eprim x p ys (sink self d k)
     | Ehalt x => Ehalt x
     end
-  with sink_fds (anc : list var) (fds : fundefs) {struct fds} : fundefs :=
+  with sink_fds (d : M.t delayed) (fds : fundefs) {struct fds} : fundefs :=
     match fds with
-    | Fcons f t xs e fds' => Fcons f t xs (sink anc e) (sink_fds anc fds')
+    | Fcons f t xs e fds' =>
+      Fcons f t xs (sink (if bounded_fun f xs e then Some f else None) d e) (sink_fds d fds')
     | Fnil => Fnil
     end.
 

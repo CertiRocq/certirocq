@@ -188,7 +188,7 @@ Section IDENT.
     fun e c => let (e', c') := inline_case e c in (Ret e', c').
 
   Definition sink_trans : anf_trans :=
-    fun e c => (Ret (sink nil e), c).
+    fun e c => (Ret (sink None (M.empty _) e), c).
 
   Definition eta_trans : anf_trans :=
     fun e c => let (e', c') := eta (M.empty _) e c in (Ret e', c').

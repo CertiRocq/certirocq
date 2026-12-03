@@ -439,7 +439,8 @@ End ToplevelTheorems.
 Require Import ExtLib.Structures.Monad LambdaANF.toplevel.
 Require Import LambdaANF.merge_dup_funs LambdaANF.merge_dup_funs_correct.
 Require Import LambdaANF.case_inline_correct LambdaANF.lift_literals_correct LambdaANF.eta_rec_correct
-        LambdaANF.specialize_correct LambdaANF.div_bound LambdaANF.unthunk LambdaANF.unthunk_correct.
+        LambdaANF.specialize_correct LambdaANF.div_bound LambdaANF.unthunk LambdaANF.unthunk_correct
+        LambdaANF.eta_rec LambdaANF.sink_correct.
 Import MonadNotation.
 
 
@@ -599,10 +600,19 @@ Section Compose.
       + split; [ eapply inline_bound_compat; lia | eapply post_upper_bound_div; eapply inline_bound_post_upper_bound ].
   Qed.
 
-  (* TODO: prove the passes below correct *)
   Lemma sink_correct :
     correct cenv sink_trans.
-  Admitted.
+  Proof.
+    intros e c Hws Hmax.
+    destruct (sink_correct_top cenv e Hws) as [Hws' [Hfv [Hbv Hrel]]].
+    exists (sink None (M.empty _) e), c. split; [ reflexivity |].
+    split; [ exact Hws' |]. split.
+    - eapply Pos.le_lt_trans; [| exact Hmax ]. apply max_var_le. now apply Included_Union_compat.
+    - exists 1%nat. econstructor 1.
+      + intros k rho1 rho2 Henv Hbind. now eapply Hrel.
+      + exact Hfv.
+      + split; [ eapply div_bound_compat | eapply div_bound_post_div ].
+  Qed.
 
   Lemma eta_correct :
     correct cenv eta_trans.
@@ -646,6 +656,7 @@ Section Compose.
     + split; [ eapply inline_bound_compat; lia | eapply post_upper_bound_div; eapply inline_bound_post_upper_bound ].
   Qed.
 
+  (* TODO: prove the passes below correct *)
   Lemma apply_n_correct :
     correct cenv apply_n_trans.
   Admitted.
