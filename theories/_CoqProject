@@ -93,6 +93,7 @@ LambdaANF/case_inline_correct.v
 LambdaANF/lift_literals_correct.v
 LambdaANF/eta_rec_correct.v
 LambdaANF/specialize_correct.v
+LambdaANF/unthunk_correct.v
 LambdaANF/toplevel.v
 LambdaANF/toplevel_theorems.v
 
