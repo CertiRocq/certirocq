@@ -351,14 +351,8 @@ jobs:
         "default" --argstr job "rocq-core"
 name: Nix CI for bundle default
 on:
+  # Edited by hand after genNixActions: see the note in .nix/config.nix.
   pull_request:
-    paths:
-    - .github/workflows/nix-action-default.yml
-  pull_request_target:
-    branches:
-    - main
-    paths-ignore:
-    - .github/workflows/nix-action-default.yml
     types:
     - opened
     - synchronize

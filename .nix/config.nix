@@ -37,12 +37,13 @@
   };
 
   bundles."default".push-branches = ["main"];
-  ## genNixActions makes the workflow run on pull_request_target for PRs to
-  ## any branch.  As GitHub always takes that workflow from the default branch,
-  ## PRs to other branches (e.g. rocq-master, which has its own Nix CI) would
-  ## also run this one.  After regenerating
-  ## .github/workflows/nix-action-default.yml, restrict its
-  ## pull_request_target trigger to the main branch.
+  ## genNixActions makes the workflow run on pull_request_target, and on
+  ## pull_request only for changes to the workflow file.  GitHub no longer
+  ## starts the pull_request_target runs (startup_failure).  After regenerating
+  ## .github/workflows/nix-action-default.yml, replace its pull_request and
+  ## pull_request_target triggers by a plain, unfiltered pull_request one, as
+  ## in MetaRocq, so that each PR runs the workflow of its own branch (fork
+  ## PRs then cannot push to the cachix caches, but are still built).
 
   ## Cachix caches to use in CI
   ## Below we list some standard ones
