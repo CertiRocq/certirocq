@@ -19,6 +19,13 @@
    "%{cc} $(cat gmp_cflags) -I . -I %{ocaml_where} -fPIC -O2 -g -c -o %{targets} gc_stack.c")))
 
 (rule
+ (targets certirocq_gc.o)
+ (deps certirocq_gc.c (glob_files *.h) gmp_cflags)
+ (action
+  (system
+   "%{cc} $(cat gmp_cflags) -I . -I %{ocaml_where} -fPIC -O2 -g -c -o %{targets} certirocq_gc.c")))
+
+(rule
  (targets certirocq_run_main.o)
  (deps certirocq_run_main.c (glob_files *.h) gmp_cflags)
  (action
@@ -82,6 +89,7 @@
   (config.h as coq/user-contrib/CertiRocq/Plugin/runtime/config.h)
   (values.h as coq/user-contrib/CertiRocq/Plugin/runtime/values.h)
   (gc_stack.h as coq/user-contrib/CertiRocq/Plugin/runtime/gc_stack.h)
+  (certirocq_gc.h as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gc.h)
   (certirocq_run_main.h as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_run_main.h)
   (rocq_c_ffi.h as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_c_ffi.h)
   (rocq_ffi.h as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_ffi.h)
@@ -91,6 +99,7 @@
   (get_ordinal.h as coq/user-contrib/CertiRocq/Plugin/runtime/get_ordinal.h)
   (certirocq_gmp.h as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gmp.h)
   (gc_stack.c as coq/user-contrib/CertiRocq/Plugin/runtime/gc_stack.c)
+  (certirocq_gc.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gc.c)
   (certirocq_run_main.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_run_main.c)
   (rocq_c_ffi.c as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_c_ffi.c)
   (rocq_ffi.c as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_ffi.c)
@@ -100,6 +109,7 @@
   (get_ordinal.c as coq/user-contrib/CertiRocq/Plugin/runtime/get_ordinal.c)
   (certirocq_gmp.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gmp.c)
   (gc_stack.o as coq/user-contrib/CertiRocq/Plugin/runtime/gc_stack.o)
+  (certirocq_gc.o as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gc.o)
   (certirocq_run_main.o as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_run_main.o)
   (rocq_c_ffi.o as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_c_ffi.o)
   (rocq_ffi.o as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_ffi.o)

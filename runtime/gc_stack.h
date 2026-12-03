@@ -1,12 +1,12 @@
-#ifndef CERTIROCQ_GC_STACK_H
-#define CERTIROCQ_GC_STACK_H
+#ifndef CERTICOQ_GC_STACK_H
+#define CERTICOQ_GC_STACK_H
 
 #include "values.h"
 
-/* EXPLANATION OF THE CERTIROCQ GENERATIONAL GARBAGE COLLECTOR.
+/* EXPLANATION OF THE CERTICOQ GENERATIONAL GARBAGE COLLECTOR.
  Andrew W. Appel, September 2016
 
-The current Certirocq code generator uses Ocaml object formats,
+The current Certicoq code generator uses Ocaml object formats,
 as described in Chapter 20 of Real World Ocaml by Minsky et al.
 https://realworldocaml.org/v1/en/html/memory-representation-of-values.html
 
@@ -112,7 +112,8 @@ typedef const uintnat *fun_info;
 #endif
 #define LOG_NURSERY_SIZE 16
 #define NURSERY_SIZE (1<<LOG_NURSERY_SIZE)
-#define MAX_SPACES (8*sizeof(value)-(2+LOG_WORDSIZE+LOG_NURSERY_SIZE)) /* how many generations */
+/* Keep byte differences within the signed pointer-offset range; see gc_stack.c. */
+#define MAX_SPACES (8*sizeof(value)-(1+LOG_WORDSIZE+LOG_NURSERY_SIZE)) /* how many generations */
 
 struct space { value *start, *next, *limit, *rem_limit; };
 struct heap {  struct space spaces[MAX_SPACES]; };
@@ -151,16 +152,6 @@ void garbage_collect(struct thread_info *ti);
   (where N>=num_allocs), such that limit-alloc=N.
 */
 
-void garbage_collect_with_roots(struct thread_info *ti, value n, value nalloc);
-/* Like garbage_collect, with ti->args[0..n) as additional roots
-   and ti->nalloc set to nalloc. */
-
-static inline _Bool certirocq_is_ptr(value x)
-/* Tells whether x is a pointer.  If it is not, it is an integer. */
-{
-  return (((intnat) x) & 1) == 0;
-}
-
 void free_heap(struct heap *h);
 /* Deallocates all heap data associated with h, and returns the
  * memory to the operating system (via the malloc/free system).
@@ -177,7 +168,7 @@ void reset_heap(struct heap *h);
  * done in the first garbage_collect() call of the next execution.
  */
 
-/* which slot of the args array has the answer of a certirocq program */
+/* which slot of the args array has the answer of a certicoq program */
 #define answer_index 1
 
 value* extract_answer(struct thread_info *ti);
@@ -198,10 +189,8 @@ value* extract_answer(struct thread_info *ti);
 void* export_heap(struct thread_info *ti, value root);
 
 /* mutable write barrier */
-void certirocq_modify(struct thread_info *ti, value *p_cell, value p_val);
+void mutable_update(struct thread_info *ti, value *p_cell, value p_val);
 
 void print_heapsize(struct thread_info *ti);
 
-value closure_call(struct thread_info *, value, value);
-
-#endif /* CERTIROCQ_GC_STACK_H */
+#endif /* CERTICOQ_GC_STACK_H */

@@ -66,6 +66,19 @@ let precedence = function
 
 (* Expressions *)
 
+(* A C floating-point literal for [f]: C reads "8" and "-0" as integers
+   (the latter as +0.), and has no literals for the infinities and NaNs:
+   those are math.h's INFINITY and NAN. *)
+let float_literal f suffix =
+  match Float.classify_float f with
+  | FP_nan -> "NAN"
+  | FP_infinite -> if f > 0. then "INFINITY" else "(-INFINITY)"
+  | _ ->
+    let s = Printf.sprintf "%.17g" f in
+    let s =
+      if String.contains s '.' || String.contains s 'e' then s else s ^ ".0" in
+    if Float.sign_bit f then "(" ^ s ^ suffix ^ ")" else s ^ suffix
+
 let rec expr p (prec, e) =
   let (prec', assoc) = precedence e in
   let (prec1, prec2) =
@@ -89,9 +102,9 @@ let rec expr p (prec, e) =
   | Econst_int(n, _) ->
       fprintf p "%ld" (camlint_of_coqint n)
   | Econst_float(f, _) ->
-      fprintf p "%.18g" (camlfloat_of_coqfloat f)
+      fprintf p "%s" (float_literal (camlfloat_of_coqfloat f) "")
   | Econst_single(f, _) ->
-      fprintf p "%.18gf" (camlfloat_of_coqfloat32 f)
+      fprintf p "%s" (float_literal (camlfloat_of_coqfloat32 f) "f")
   | Econst_long(n, Tlong(Unsigned, _)) ->
       fprintf p "%LuLLU" (camlint64_of_coqint n)
   | Econst_long(n, _) ->
