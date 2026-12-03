@@ -33,7 +33,7 @@ $(CALLS): %: CertiRocq.Tests.tests.%.c glue.c main.c
 	$(TEST_RECIPE) $<
 
 $(PRIMS): %: CertiRocq.Tests.tests.%.c glue.c main.c
-	$(TEST_RECIPE) $(PRIM_SRC) $<
+	$(TEST_RECIPE) $(PRIM_SRC) $< -lm
 
 exec: $(TESTS)
 

@@ -529,8 +529,8 @@ Section L1Types.
     let fix check_last (e : Ast.term) : bool :=
         match e with
           | Ast.tProd _ _ e' => check_last e'
-          | Ast.tSort u =>
-              MetaRocq.Common.Universes.Sort.is_prop u
+          | Ast.tUniv u =>
+              MetaRocq.Common.Universes.Universe.is_prop u
           | _ => false
         end
     in check_last (Ast.Env.ind_type (ty_body info)).

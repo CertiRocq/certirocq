@@ -137,15 +137,16 @@ Config0
 Kernames
 Reflect
 Transform
-NonEmptyLevelExprSet
 UnivConstraintType
-Universes0
-PCUICGlobalEnv
 All_Forall
 BasicAst
-Primitive :: cplugin
+NonEmptyLevelExprSet
 Show
-Primitive :: plugin
+Levels
+Sorts0
+Universes0
+PCUICGlobalEnv
+Primitive
 Environment
 Ast0
 Typing0
@@ -185,6 +186,10 @@ Model
 Models
 PartialLoopChecking
 Deciders
+UnivLevelSets
+IntLevels
+Rename
+Interned
 UnivLoopChecking
 UGraph0
 PCUICPrimitive
@@ -289,7 +294,7 @@ Eval
 Pipeline_utils
 Set_util
 Identifiers
-Rename
+Rename0
 Inline_letapp
 Uncurry
 Shrink_cps
