@@ -155,11 +155,12 @@ Section Layout.
   Definition blocks_before (ind : inductive) (c : nat) : Z :=
     Z.of_nat #|List.filter (fun k => negb (Nat.eqb k 0)) (firstn c (ctor_arities ind))|.
 
-  (* A pointer to a block with two fields, whose first field points to a C function *)
+  (* A pointer to a block with two fields, or three after the apply pass, whose first field
+     points to a C function *)
   Definition closure_layout (w : Values.val) : Prop :=
-    exists b ofs ord fb fd,
-      w = Vptr b ofs /\ (0 <= ord < 1024)%Z /\
-      Mem.load Mptr m b (Ptrofs.unsigned ofs - 8) = Some (Vlong (Int64.repr (1024 * 2 + ord))) /\
+    exists b ofs n ord fb fd,
+      w = Vptr b ofs /\ (n = 2 \/ n = 3)%Z /\ (0 <= ord < 1024)%Z /\
+      Mem.load Mptr m b (Ptrofs.unsigned ofs - 8) = Some (Vlong (Int64.repr (1024 * n + ord))) /\
       Mem.load Mptr m b (Ptrofs.unsigned ofs) = Some (Vptr fb Ptrofs.zero) /\
       Genv.find_funct_ptr ge fb = Some fd.
 
@@ -370,22 +371,25 @@ Proof. destruct p as [[] x]; cbn; auto. Qed.
 Lemma obs_val_prim_inv tgm t p v :
   obs_val tgm t v -> t = EAst.tPrim (prim_val_of_primitive_value p) -> v = Vprim p.
 Proof.
-  intros [ind c args tag vs _ _ | t' clo rho fds f env hfun | p'] e; try discriminate.
-  - subst t'. destruct hfun.
-  - injection e as e. apply prim_val_of_primitive_value_inj in e. now subst.
+  intros [ind c args tag vs _ _ | t' clo rho fds f env hfun | t' clo rho fds f env g hfun | p'] e;
+    try discriminate.
+  1-2: subst t'; destruct hfun.
+  injection e as e. apply prim_val_of_primitive_value_inj in e. now subst.
 Qed.
 
-(* An erased value headed by a function is a closure *)
+(* An erased value headed by a function is a closure with one or two fields after its code *)
 Lemma obs_val_headed_fun tgm t v :
   obs_val tgm t v -> headed head_fun t ->
-  exists clo rho fds f env, v = Vconstr clo [Vfun rho fds f; env].
+  exists clo rho fds f vs, v = Vconstr clo (Vfun rho fds f :: vs) /\ (#|vs| = 1 \/ #|vs| = 2).
 Proof.
-  intros [ind c args' tag vs _ _ | t' clo rho fds f env _ | p] (hd & args & e & hh).
+  intros [ind c args' tag vs _ _ | t' clo rho fds f env _ | t' clo rho fds f env g _ | p]
+         (hd & args & e & hh).
   - destruct args as [|a args].
     + cbn in e. subst hd. destruct hh.
     + exfalso. apply (f_equal EAst.isApp) in e.
       rewrite (mkApps_nonnil_isApp hd (a :: args) ltac:(discriminate)) in e. discriminate.
-  - now do 5 eexists.
+  - exists clo, rho, fds, f, [env]. now split; [|left].
+  - exists clo, rho, fds, f, [env; g]. now split; [|right].
   - destruct args as [|a args].
     + cbn in e. subst hd. exact (False_ind _ (prim_val_not_array p hh)).
     + exfalso. apply (f_equal EAst.isApp) in e.
@@ -402,14 +406,16 @@ Proof.
     intros [= <- _]. split; [lia|]. now apply Z.leb_le.
 Qed.
 
-Lemma repr_val_closure cenv ge F h m clo rho fds f env w :
-  repr_val cenv ge F h m (Vconstr clo [Vfun rho fds f; env]) w -> closure_layout ge m w.
+Lemma repr_val_closure cenv ge F h m clo rho fds f vs w :
+  #|vs| = 1 \/ #|vs| = 2 ->
+  repr_val cenv ge F h m (Vconstr clo (Vfun rho fds f :: vs)) w -> closure_layout ge m w.
 Proof.
-  intros hr. inversion hr as [|? ? ord b ofs hrep _ _ _ _ hheader hfields| | |]; subst.
+  intros hlen hr. inversion hr as [|? ? ord b ofs hrep _ _ _ _ hheader hfields| | |]; subst.
   inversion hfields as [|? ? ? ? w1 hl1 hr1 _]; subst.
   inversion hr1 as [| |? ? ? fb fd hfd _| |]; subst.
   have hord := ctor_rep_of_block_ordinal _ _ _ _ hrep. rewrite /max_block_ordinal in hord.
-  exists b, ofs, ord, fb, fd. split; [reflexivity|]. split; [lia|].
+  exists b, ofs, (Z.of_nat #|Vfun rho fds f :: vs|), ord, fb, fd.
+  split; [reflexivity|]. split; [cbn [length]; lia|]. split; [lia|].
   split; [|split; [exact hl1|exact hfd]].
   rewrite hheader. reflexivity.
 Qed.
@@ -452,7 +458,8 @@ Proof.
       inversion IH as [|? ? ? ? hP _]; subst.
       apply layout_unboxed; [exact hd|exact h1|exact (hP v_tgt w hobs hrepr)].
     + (* A constant or a block *)
-      inversion hobs as [? ? ? tag vs htag hvs| ? ? ? ? ? ? hfun|]; subst; [|destruct hfun].
+      inversion hobs as [? ? ? tag vs htag hvs| ? ? ? ? ? ? hfun| ? ? ? ? ? ? ? hfun|]; subst;
+        [|destruct hfun..].
       have hlenv := Forall2_length hvs.
       (* Its arity and its ordinal in the constructor table *)
       destruct (convert_env_ctor _ _ _ _ _ _ (wf_env_inductive _ hwfg) htag)
@@ -507,8 +514,9 @@ Proof.
     exact (layout_prim _ _ _ _ _ _ hp (repr_val_prim _ _ _ _ _ _ _ hrepr)).
   - (* Any other value *)
     intros v t hnd hnp ho v_tgt w hobs hrepr.
-    destruct (obs_val_headed_fun _ _ _ hobs ho) as (clo & rho & fds & f & env & ->).
-    exact (layout_closure _ _ _ _ _ hnd hnp (repr_val_closure _ _ _ _ _ _ _ _ _ _ _ hrepr)).
+    destruct (obs_val_headed_fun _ _ _ hobs ho) as (clo & rho & fds & f & vs & -> & hlen).
+    exact (layout_closure _ _ _ _ _ hnd hnp
+             (repr_val_closure _ _ _ _ _ _ _ _ _ _ _ hlen hrepr)).
 Qed.
 
 (** ** The theorem *)
