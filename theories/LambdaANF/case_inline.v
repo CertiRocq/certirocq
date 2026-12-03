@@ -39,15 +39,13 @@ Section Occurrences.
 
 End Occurrences.
 
-Section CaseInline.
+(* The state of the passes that draw names *)
+Section State.
 
   Definition St (A : Type) : Type := comp_data -> A * comp_data.
   Definition ret {A} (a : A) : St A := fun c => (a, c).
   Definition bind {A B} (m : St A) (f : A -> St B) : St B :=
     fun c => let (a, c') := m c in f a c'.
-
-  Local Notation "x <- m ;; k" := (bind m (fun x => k))
-                                    (at level 100, m at next level, right associativity).
 
   Definition fresh (name : string) : St var :=
     fun c =>
@@ -56,75 +54,64 @@ Section CaseInline.
         (n, mkCompData (Pos.succ n) ct it ft cenv fenv (add_entry_str names n name) imap log)
       end.
 
+End State.
+
+Section CaseInline.
+
   (* Finds [Eletapp r f [x] (Ehalt r)] on the spine of [e] and replaces it by the case.
      [None] if it is not there. *)
-  Fixpoint replace_call (f : var) (s : var) (t : fun_tag) (brs : list (ctor_tag * exp))
-           (e : exp) {struct e} : St (option exp) :=
-    let under (mk : exp -> exp) (k : exp) : St (option exp) :=
-        r <- replace_call f s t brs k ;;
-        ret (option_map mk r) in
+  Fixpoint replace_call (f s : var) (brs : list (ctor_tag * exp)) (e : exp) {struct e} : option exp :=
     match e with
-    | Econstr x c ys k => under (Econstr x c ys) k
-    | Eproj x c n y k => under (Eproj x c n y) k
-    | Eprim_val x p k => under (Eprim_val x p) k
-    | Eprim x p ys k => under (Eprim x p ys) k
-    | Efun fds k => under (Efun fds) k
+    | Econstr x c ys k => option_map (Econstr x c ys) (replace_call f s brs k)
+    | Eproj x c n y k => option_map (Eproj x c n y) (replace_call f s brs k)
+    | Eprim_val x p k => option_map (Eprim_val x p) (replace_call f s brs k)
+    | Eprim x p ys k => option_map (Eprim x p ys) (replace_call f s brs k)
+    | Efun fds k => option_map (Efun fds) (replace_call f s brs k)
     | Eletapp r g gt ys k =>
       if Pos.eqb g f then
         match ys with
         | [x] =>
-          let case := Ecase x (List.map (fun b => (fst b, rename_exp (M.set s x (M.empty var)) (snd b))) brs) in
           match k with
-          | Ehalt r' => if Pos.eqb r r' then ret (Some case) else ret None
-          | _ => ret None
+          | Ehalt r' =>
+            if Pos.eqb r r' then
+              Some (Ecase x (List.map (fun b => (fst b, rename_exp (M.set s x (M.empty var)) (snd b))) brs))
+            else None
+          | _ => None
           end
-        | _ => ret None
+        | _ => None
         end
-      else under (Eletapp r g gt ys) k
-    | Ecase _ _ | Eapp _ _ _ | Ehalt _ => ret None
+      else option_map (Eletapp r g gt ys) (replace_call f s brs k)
+    | Ecase _ _ | Eapp _ _ _ | Ehalt _ => None
     end.
 
-  Fixpoint inline_case (e : exp) {struct e} : St exp :=
+  Fixpoint inline_case (e : exp) {struct e} : exp :=
     match e with
-    | Econstr x c ys k => k' <- inline_case k ;; ret (Econstr x c ys k')
-    | Ecase x bs =>
-      bs' <- (fix go (bs : list (ctor_tag * exp)) : St (list (ctor_tag * exp)) :=
-                match bs with
-                | [] => ret []
-                | (c, e') :: bs' =>
-                  e'' <- inline_case e' ;;
-                  bs'' <- go bs' ;;
-                  ret ((c, e'') :: bs'')
-                end) bs ;;
-      ret (Ecase x bs')
-    | Eproj x c n y k => k' <- inline_case k ;; ret (Eproj x c n y k')
-    | Eletapp x f ft ys k => k' <- inline_case k ;; ret (Eletapp x f ft ys k')
+    | Econstr x c ys k => Econstr x c ys (inline_case k)
+    | Ecase x bs => Ecase x (List.map (fun b => (fst b, inline_case (snd b))) bs)
+    | Eproj x c n y k => Eproj x c n y (inline_case k)
+    | Eletapp x f ft ys k => Eletapp x f ft ys (inline_case k)
     | Efun fds k =>
-      fds' <- inline_case_fds fds ;;
-      k' <- inline_case k ;;
+      let fds' := inline_case_fds fds in
+      let k' := inline_case k in
       match fds' with
       | Fcons f t [s] (Ecase s' brs) Fnil =>
         if Pos.eqb s s' && Nat.eqb (occ f (Ecase s' brs)) 0 && Nat.eqb (occ f k') 1 then
-          r <- replace_call f s t brs k' ;;
-          match r with
-          | Some e' => ret e'
-          | None => ret (Efun fds' k')
+          match replace_call f s brs k' with
+          | Some e' => e'
+          | None => Efun fds' k'
           end
-        else ret (Efun fds' k')
-      | _ => ret (Efun fds' k')
+        else Efun fds' k'
+      | _ => Efun fds' k'
       end
-    | Eapp f ft ys => ret (Eapp f ft ys)
-    | Eprim_val x p k => k' <- inline_case k ;; ret (Eprim_val x p k')
-    | Eprim x p ys k => k' <- inline_case k ;; ret (Eprim x p ys k')
-    | Ehalt x => ret (Ehalt x)
+    | Eapp f ft ys => Eapp f ft ys
+    | Eprim_val x p k => Eprim_val x p (inline_case k)
+    | Eprim x p ys k => Eprim x p ys (inline_case k)
+    | Ehalt x => Ehalt x
     end
-  with inline_case_fds (fds : fundefs) {struct fds} : St fundefs :=
+  with inline_case_fds (fds : fundefs) {struct fds} : fundefs :=
     match fds with
-    | Fcons f t xs e fds' =>
-      e' <- inline_case e ;;
-      fds'' <- inline_case_fds fds' ;;
-      ret (Fcons f t xs e' fds'')
-    | Fnil => ret Fnil
+    | Fcons f t xs e fds' => Fcons f t xs (inline_case e) (inline_case_fds fds')
+    | Fnil => Fnil
     end.
 
 End CaseInline.

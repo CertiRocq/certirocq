@@ -188,7 +188,7 @@ Section IDENT.
     fun e c => let (e', c') := lift_literals e c in (Ret e', c').
 
   Definition inline_case_trans : anf_trans :=
-    fun e c => let (e', c') := inline_case e c in (Ret e', c').
+    fun e c => (Ret (inline_case e), c).
 
   Definition sink_trans : anf_trans :=
     fun e c => (Ret (sink None (M.empty _) e), c).

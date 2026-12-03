@@ -12,14 +12,14 @@ Require Import Common.Common Common.compM Common.Pipeline_utils.
 Require Import ExtLib.Structures.Monad.
 From MetaRocq.Utils Require Import All_Forall.
 From CertiRocq.LambdaANF Require Import term state toplevel.
-From CertiRocq.LambdaANF Require case_inline_correct apply_n_correct.
+From CertiRocq.LambdaANF Require apply_n_correct.
 From CertiRocq.LambdaBox_to_LambdaANF Require Import common anf.
 
 Import Monads.
 Import MonadNotation.
 Import ListNotations.
 
-(* The two proof files above load files that make these opaque *)
+(* The proof file above loads files that make these opaque *)
 #[local] Transparent Monad.bind Monad.ret.
 
 (** ** Constructor environments *)
@@ -745,9 +745,7 @@ Lemma apres_tail_calls_trans e : apres (tail_calls_trans e).
 Proof. intros c. reflexivity. Qed.
 
 Lemma apres_inline_case_trans e : apres (inline_case_trans e).
-Proof.
-  intros c. unfold inline_case_trans. rewrite (proj1 case_inline_correct.inline_case_ic). reflexivity.
-Qed.
+Proof. intros c. reflexivity. Qed.
 
 Lemma apres_lift_literals_trans e : apres (lift_literals_trans e).
 Proof.

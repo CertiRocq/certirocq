@@ -644,8 +644,7 @@ Section Compose.
   Proof.
     intros e c Hws Hmax _.
     destruct (inline_case_correct_top cenv e Hws) as [Hws' [Hfv [Hbv Hrel]]].
-    exists (ic e), c. split.
-    { unfold inline_case_trans. now rewrite (proj1 inline_case_ic). }
+    do 2 eexists. split; [ reflexivity |].
     split; [ exact Hws' |]. split; [| split; [ exact I |] ].
     - eapply Pos.le_lt_trans; [| exact Hmax ]. apply max_var_le. now apply Included_Union_compat.
     - exists 1%nat. econstructor 1.

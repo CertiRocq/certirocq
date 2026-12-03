@@ -500,94 +500,6 @@ Proof.
 Qed.
 
 
-(** * [inline_case]: the pass without the state *)
-
-(* [replace_call] *)
-Fixpoint rc (f s : var) (brs : list (ctor_tag * exp)) (e : exp) {struct e} : option exp :=
-  match e with
-  | Econstr x c ys k => option_map (Econstr x c ys) (rc f s brs k)
-  | Eproj x c n y k => option_map (Eproj x c n y) (rc f s brs k)
-  | Eprim_val x p k => option_map (Eprim_val x p) (rc f s brs k)
-  | Eprim x p ys k => option_map (Eprim x p ys) (rc f s brs k)
-  | Efun fds k => option_map (Efun fds) (rc f s brs k)
-  | Eletapp r g gt ys k =>
-    if Pos.eqb g f then
-      match ys with
-      | [x] =>
-        match k with
-        | Ehalt r' =>
-          if Pos.eqb r r' then
-            Some (Ecase x (List.map (fun b => (fst b, rename_exp (M.set s x (M.empty var)) (snd b))) brs))
-          else None
-        | _ => None
-        end
-      | _ => None
-      end
-    else option_map (Eletapp r g gt ys) (rc f s brs k)
-  | Ecase _ _ | Eapp _ _ _ | Ehalt _ => None
-  end.
-
-(* [inline_case] *)
-Fixpoint ic (e : exp) : exp :=
-  match e with
-  | Econstr x c ys k => Econstr x c ys (ic k)
-  | Ecase x bs => Ecase x (List.map (fun b => (fst b, ic (snd b))) bs)
-  | Eproj x c n y k => Eproj x c n y (ic k)
-  | Eletapp x f ft ys k => Eletapp x f ft ys (ic k)
-  | Efun fds k =>
-    let fds' := ic_fds fds in
-    let k' := ic k in
-    match fds' with
-    | Fcons f t [s] (Ecase s' brs) Fnil =>
-      if Pos.eqb s s' && Nat.eqb (occ f (Ecase s' brs)) 0 && Nat.eqb (occ f k') 1 then
-        match rc f s brs k' with
-        | Some e' => e'
-        | None => Efun fds' k'
-        end
-      else Efun fds' k'
-    | _ => Efun fds' k'
-    end
-  | Eapp f ft ys => Eapp f ft ys
-  | Eprim_val x p k => Eprim_val x p (ic k)
-  | Eprim x p ys k => Eprim x p ys (ic k)
-  | Ehalt x => Ehalt x
-  end
-with ic_fds (fds : fundefs) : fundefs :=
-  match fds with
-  | Fcons f t xs e fds' => Fcons f t xs (ic e) (ic_fds fds')
-  | Fnil => Fnil
-  end.
-
-Lemma replace_call_rc f s t brs e cd :
-  replace_call f s t brs e cd = (rc f s brs e, cd).
-Proof.
-  revert cd. induction e using exp_ind'; intros cd; simpl; unfold bind, ret;
-    try (rewrite IHe; reflexivity); try reflexivity.
-  destruct (Pos.eqb f0 f); [| rewrite IHe; reflexivity ].
-  destruct ys as [| y [| ? ?]]; try reflexivity.
-  destruct e; try reflexivity. destruct (Pos.eqb x v); reflexivity.
-Qed.
-
-Lemma inline_case_ic :
-  (forall e cd, inline_case e cd = (ic e, cd)) /\
-  (forall B cd, inline_case_fds B cd = (ic_fds B, cd)).
-Proof.
-  exp_defs_induction IHe IHl IHB; intros cd; simpl; unfold bind, ret in *;
-    try (rewrite IHe; reflexivity); try reflexivity.
-  - specialize (IHl cd). simpl in IHl. unfold bind, ret in IHl. rewrite IHe.
-    match type of IHl with (let (_, _) := ?X in _) = _ => destruct X eqn:Hgo end.
-    inv IHl. reflexivity.
-  - rewrite IHB, IHe.
-    destruct (ic_fds f2) as [f t xs body fds'' |]; [| reflexivity ].
-    destruct xs as [| s [| ? ?]]; try reflexivity.
-    destruct body; try reflexivity.
-    destruct fds''; try reflexivity.
-    match goal with |- (if ?b then _ else _) _ = _ => destruct b end; [| reflexivity ].
-    rewrite replace_call_rc. destruct (rc f s l (ic e)); reflexivity.
-  - rewrite IHe, IHB. reflexivity.
-Qed.
-
-
 (** * [inline_case]: syntactic facts *)
 
 Lemma occ_list_zero y ys : occ_list y ys = 0 -> ~ List.In y ys.
@@ -743,36 +655,36 @@ Section ReplaceCall.
   Proof. simpl. unfold rn. now rewrite M.gss. Qed.
 
   Lemma rc_bv k e' :
-    rc f s brs k = Some e' ->
+    replace_call f s brs k = Some e' ->
     bound_var e' \subset bound_var k :|: bound_var (Ecase s brs).
   Proof.
     revert e'. induction k using exp_ind'; intros e' Hrc; simpl in Hrc; try discriminate;
-      try (destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]; inv Hrc;
+      try (destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]; inv Hrc;
            specialize (IHk _ eq_refl); repeat normalize_bound_var;
            eapply Union_Included; [ eapply Included_trans; [ eassumption | ] |]; now sets).
     - destruct (Pos.eqb_spec f0 f).
       + destruct ys as [| y [|]]; try discriminate. destruct k; try discriminate.
         destruct (Pos.eqb_spec x v); try discriminate. inv Hrc.
         rewrite rc_call_rename, bound_var_rename_exp. now sets.
-      + destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
+      + destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
         specialize (IHk _ eq_refl). repeat normalize_bound_var.
         eapply Union_Included; [ eapply Included_trans; [ eassumption | ] |]; now sets.
-    - destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
+    - destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
       specialize (IHk _ eq_refl). repeat normalize_bound_var.
       eapply Union_Included; [| eapply Included_trans; [ eassumption | ] ]; now sets.
   Qed.
 
   Lemma rc_fv k e' :
-    rc f s brs k = Some e' ->
+    replace_call f s brs k = Some e' ->
     ~ bound_var (Ecase s brs) s ->
     forall z, occurs_free e' z -> occurs_free k z \/ (occurs_free (Ecase s brs) z /\ z <> s).
   Proof.
     intros Hrc Hs. revert e' Hrc. induction k using exp_ind'; intros e' Hrc z Hz; simpl in Hrc;
       try discriminate.
-    - destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
+    - destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
       inv Hz; [ left; now constructor |].
       edestruct IHk as [Hz' | Hz']; [ reflexivity | eassumption | left; now constructor | now right ].
-    - destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
+    - destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
       inv Hz; [ left; now constructor |].
       edestruct IHk as [Hz' | Hz']; [ reflexivity | eassumption | left; now constructor | now right ].
     - destruct (Pos.eqb_spec f0 f).
@@ -783,40 +695,40 @@ Section ReplaceCall.
           -- inv H. left. constructor. now right; left.
           -- inv H. right. split; [ assumption |]. intros Hc; apply H1; now subst.
         * rewrite Dom_map_single. eapply Disjoint_Singleton_l. eassumption.
-      + destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
+      + destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
         inv Hz; [ left; now constructor |].
         edestruct IHk as [Hz' | Hz']; [ reflexivity | eassumption | left; now constructor | now right ].
-    - destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
+    - destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
       inv Hz.
       + edestruct IHk as [Hz' | Hz']; [ reflexivity | eassumption | left; now constructor | now right ].
       + left. now eapply Free_Efun2.
-    - destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
+    - destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
       inv Hz. edestruct IHk as [Hz' | Hz']; [ reflexivity | eassumption | left; now constructor | now right ].
-    - destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
+    - destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
       inv Hz; [ left; now constructor |].
       edestruct IHk as [Hz' | Hz']; [ reflexivity | eassumption | left; now constructor | now right ].
   Qed.
 
   (* The call to [f] is the only use of [f] that is removed *)
   Lemma rc_occ_pos k e' :
-    rc f s brs k = Some e' -> 1 <= occ f k.
+    replace_call f s brs k = Some e' -> 1 <= occ f k.
   Proof.
     revert e'. induction k using exp_ind'; intros e' Hrc; simpl in Hrc; try discriminate;
-      try (destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ];
+      try (destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ];
            specialize (IHk _ eq_refl); simpl; lia);
       try (destruct (Pos.eqb_spec f0 f); [ subst; simpl; rewrite occ_list_cons, occ_list_self; lia |];
-           destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ];
+           destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ];
            specialize (IHk _ eq_refl); simpl; lia).
   Qed.
 
   Lemma rc_occ k e' :
-    rc f s brs k = Some e' ->
+    replace_call f s brs k = Some e' ->
     occ f k = 1 -> occ f (Ecase s brs) = 0 -> s <> f ->
     occ f e' = 0.
   Proof.
     intros Hrc Hk1 Hb Hsf. revert e' Hrc Hk1.
     induction k using exp_ind'; intros e' Hrc Hk1; simpl in Hrc; try discriminate;
-      try (destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]; inv Hrc;
+      try (destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]; inv Hrc;
            assert (Hpos := rc_occ_pos _ _ Hk); simpl in *;
            rewrite IHk; [ lia | reflexivity | lia ]).
     - destruct (Pos.eqb_spec f0 f).
@@ -827,24 +739,24 @@ Section ReplaceCall.
         * rewrite M.gss in Hz. subst. simpl in Hk1.
           rewrite occ_list_cons, occ_list_self in Hk1. lia.
         * rewrite M.gso, M.gempty in Hz by assumption. subst. assumption.
-      + destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
+      + destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
         assert (Hpos := rc_occ_pos _ _ Hk). simpl in *. rewrite occ_list_cons in *.
         rewrite IHk; [ lia | reflexivity | lia ].
   Qed.
 
   Lemma rc_ub k e' :
-    rc f s brs k = Some e' ->
+    replace_call f s brs k = Some e' ->
     unique_bindings k -> unique_bindings (Ecase s brs) ->
     Disjoint _ (bound_var k) (bound_var (Ecase s brs)) ->
     unique_bindings e'.
   Proof.
     revert e'. induction k using exp_ind'; intros e' Hrc Hun Hunb Hdis; simpl in Hrc; try discriminate.
-    - destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc. inv Hun.
+    - destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc. inv Hun.
       constructor; [| eapply IHk; eauto ].
       + intros Hc. eapply rc_bv in Hc; [| eassumption ]. inv Hc; [ contradiction |].
         eapply Hdis. constructor; [| eassumption ]. now constructor.
       + eapply Disjoint_Included_l; [| eassumption ]. normalize_bound_var. now sets.
-    - destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc. inv Hun.
+    - destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc. inv Hun.
       constructor; [| eapply IHk; eauto ].
       + intros Hc. eapply rc_bv in Hc; [| eassumption ]. inv Hc; [ contradiction |].
         eapply Hdis. constructor; [| eassumption ]. now constructor.
@@ -854,23 +766,23 @@ Section ReplaceCall.
         destruct (Pos.eqb_spec x v); try discriminate. inv Hrc.
         rewrite rc_call_rename, merge_dup_funs_correct.rename_exp_ns.
         now eapply unique_bindings_rename_all_ns.
-      + destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc. inv Hun.
+      + destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc. inv Hun.
         constructor; [| eapply IHk; eauto ].
         * intros Hc. eapply rc_bv in Hc; [| eassumption ]. inv Hc; [ contradiction |].
           eapply Hdis. constructor; [| eassumption ]. now constructor.
         * eapply Disjoint_Included_l; [| eassumption ]. normalize_bound_var. now sets.
-    - destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc. inv Hun.
+    - destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc. inv Hun.
       constructor; [ eapply IHk; eauto | eassumption |].
       + eapply Disjoint_Included_l; [| eassumption ]. normalize_bound_var. now sets.
       + eapply Disjoint_Included_l; [ eapply rc_bv; eassumption |].
         eapply Union_Disjoint_l; [ now sets |].
         eapply Disjoint_Included_r; [| eapply Disjoint_sym; eassumption ]. normalize_bound_var. now sets.
-    - destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc. inv Hun.
+    - destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc. inv Hun.
       constructor; [| eapply IHk; eauto ].
       + intros Hc. eapply rc_bv in Hc; [| eassumption ]. inv Hc; [ contradiction |].
         eapply Hdis. constructor; [| eassumption ]. now constructor.
       + eapply Disjoint_Included_l; [| eassumption ]. normalize_bound_var. now sets.
-    - destruct (rc f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc. inv Hun.
+    - destruct (replace_call f s brs k) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc. inv Hun.
       constructor; [| eapply IHk; eauto ].
       + intros Hc. eapply rc_bv in Hc; [| eassumption ]. inv Hc; [ contradiction |].
         eapply Hdis. constructor; [| eassumption ]. now constructor.
@@ -882,90 +794,90 @@ End ReplaceCall.
 
 (** * The stateless pass: bound and free variables *)
 
-Lemma ic_names B : name_in_fundefs (ic_fds B) <--> name_in_fundefs B.
+Lemma ic_names B : name_in_fundefs (inline_case_fds B) <--> name_in_fundefs B.
 Proof. induction B; simpl; [ rewrite IHB |]; reflexivity. Qed.
 
 Lemma ic_find_def f B t xs e :
   find_def f B = Some (t, xs, e) ->
-  find_def f (ic_fds B) = Some (t, xs, ic e).
+  find_def f (inline_case_fds B) = Some (t, xs, inline_case e).
 Proof.
   induction B; simpl; intros H; [| discriminate ].
   destruct (M.elt_eq f v); [ inv H; reflexivity | eauto ].
 Qed.
 
-(* The shape of [ic (Efun B k)] *)
+(* The shape of [inline_case (Efun B k)] *)
 Lemma ic_Efun B k :
   (exists f t s body brs e',
-      B = Fcons f t [s] body Fnil /\ ic body = Ecase s brs /\
-      occ f (Ecase s brs) = 0 /\ occ f (ic k) = 1 /\
-      rc f s brs (ic k) = Some e' /\ ic (Efun B k) = e') \/
-  ic (Efun B k) = Efun (ic_fds B) (ic k).
+      B = Fcons f t [s] body Fnil /\ inline_case body = Ecase s brs /\
+      occ f (Ecase s brs) = 0 /\ occ f (inline_case k) = 1 /\
+      replace_call f s brs (inline_case k) = Some e' /\ inline_case (Efun B k) = e') \/
+  inline_case (Efun B k) = Efun (inline_case_fds B) (inline_case k).
 Proof.
   destruct B as [f t xs body B' |]; [| right; reflexivity ].
-  destruct xs as [| s [|]]; try (right; cbn [ic ic_fds]; destruct (ic body); reflexivity).
-  destruct B'; try (right; cbn [ic ic_fds]; destruct (ic body); reflexivity).
-  cbn [ic ic_fds]. destruct (ic body) eqn:Hbody; try (right; reflexivity).
+  destruct xs as [| s [|]]; try (right; cbn [inline_case inline_case_fds]; destruct (inline_case body); reflexivity).
+  destruct B'; try (right; cbn [inline_case inline_case_fds]; destruct (inline_case body); reflexivity).
+  cbn [inline_case inline_case_fds]. destruct (inline_case body) eqn:Hbody; try (right; reflexivity).
   destruct (Pos.eqb_spec s v); [ subst | right; reflexivity ].
   destruct (Nat.eqb_spec (occ f (Ecase v l)) 0) as [Hocc1 |]; [| right; reflexivity ].
-  destruct (Nat.eqb_spec (occ f (ic k)) 1) as [Hocc2 |]; [| right; reflexivity ].
-  destruct (rc f v l (ic k)) eqn:Hrc; [| right; reflexivity ].
+  destruct (Nat.eqb_spec (occ f (inline_case k)) 1) as [Hocc2 |]; [| right; reflexivity ].
+  destruct (replace_call f v l (inline_case k)) eqn:Hrc; [| right; reflexivity ].
   left. do 6 eexists. split; [ reflexivity | split; [ eassumption |] ]. eauto.
 Qed.
 
 Lemma ic_bv :
-  (forall e, bound_var (ic e) \subset bound_var e) /\
-  (forall B, bound_var_fundefs (ic_fds B) \subset bound_var_fundefs B).
+  (forall e, bound_var (inline_case e) \subset bound_var e) /\
+  (forall B, bound_var_fundefs (inline_case_fds B) \subset bound_var_fundefs B).
 Proof.
   exp_defs_induction IHe IHl IHB.
-  - cbn [ic]. rewrite !bound_var_Econstr. now eapply Included_Union_compat.
+  - cbn [inline_case]. rewrite !bound_var_Econstr. now eapply Included_Union_compat.
   - reflexivity.
-  - change (ic (Ecase v ((c, e) :: l))) with
-        (Ecase v ((c, ic e) :: List.map (fun b => (fst b, ic (snd b))) l)).
+  - change (inline_case (Ecase v ((c, e) :: l))) with
+        (Ecase v ((c, inline_case e) :: List.map (fun b => (fst b, inline_case (snd b))) l)).
     rewrite !bound_var_Ecase_cons. eapply Included_Union_compat; [ exact IHe | exact IHl ].
-  - cbn [ic]. rewrite !bound_var_Eproj. now eapply Included_Union_compat.
-  - cbn [ic]. rewrite !bound_var_Eletapp. now eapply Included_Union_compat.
+  - cbn [inline_case]. rewrite !bound_var_Eproj. now eapply Included_Union_compat.
+  - cbn [inline_case]. rewrite !bound_var_Eletapp. now eapply Included_Union_compat.
   - destruct (ic_Efun f2 e) as [[f [t [s [body [brs [e' [-> [Hbody [_ [_ [Hrc ->]]]]]]]]]]] | ->].
     + eapply Included_trans; [ eapply rc_bv; eassumption |].
       rewrite <- Hbody. rewrite bound_var_Efun.
       intros z [z' Hz | z' Hz]; [ right; now apply IHe |].
-      left. eapply IHB. cbn [ic_fds].
+      left. eapply IHB. cbn [inline_case_fds].
       eapply (proj2 (bound_var_fundefs_Fcons _ _ _ _ _)). right. right. left. exact Hz.
     + rewrite !bound_var_Efun. now eapply Included_Union_compat.
   - reflexivity.
-  - cbn [ic]. rewrite !bound_var_Eprim_val. now eapply Included_Union_compat.
-  - cbn [ic]. rewrite !bound_var_Eprim. now eapply Included_Union_compat.
+  - cbn [inline_case]. rewrite !bound_var_Eprim_val. now eapply Included_Union_compat.
+  - cbn [inline_case]. rewrite !bound_var_Eprim. now eapply Included_Union_compat.
   - reflexivity.
-  - cbn [ic_fds]. rewrite !bound_var_fundefs_Fcons.
+  - cbn [inline_case_fds]. rewrite !bound_var_fundefs_Fcons.
     eapply Included_Union_compat; [ reflexivity |].
     eapply Included_Union_compat; [ reflexivity |]. now eapply Included_Union_compat.
   - reflexivity.
 Qed.
 
-Lemma ic_bv_exp e : bound_var (ic e) \subset bound_var e.
+Lemma ic_bv_exp e : bound_var (inline_case e) \subset bound_var e.
 Proof. apply ic_bv. Qed.
 
-Lemma ic_bv_fds B : bound_var_fundefs (ic_fds B) \subset bound_var_fundefs B.
+Lemma ic_bv_fds B : bound_var_fundefs (inline_case_fds B) \subset bound_var_fundefs B.
 Proof. apply ic_bv. Qed.
 
-Lemma ic_names_iff B x : name_in_fundefs (ic_fds B) x <-> name_in_fundefs B x.
+Lemma ic_names_iff B x : name_in_fundefs (inline_case_fds B) x <-> name_in_fundefs B x.
 Proof. split; intros H; eapply ic_names; eassumption. Qed.
 
 Lemma ic_fv :
-  (forall e, unique_bindings e -> forall z, occurs_free (ic e) z -> occurs_free e z) /\
-  (forall B, unique_bindings_fundefs B -> forall z, occurs_free_fundefs (ic_fds B) z -> occurs_free_fundefs B z).
+  (forall e, unique_bindings e -> forall z, occurs_free (inline_case e) z -> occurs_free e z) /\
+  (forall B, unique_bindings_fundefs B -> forall z, occurs_free_fundefs (inline_case_fds B) z -> occurs_free_fundefs B z).
 Proof.
   exp_defs_induction IHe IHl IHB; intros Hun z Hz.
-  - inv Hun. cbn [ic] in Hz. inv Hz; [ now constructor |]. eapply Free_Econstr2; eauto.
+  - inv Hun. cbn [inline_case] in Hz. inv Hz; [ now constructor |]. eapply Free_Econstr2; eauto.
   - exact Hz.
   - inv Hun.
-    change (ic (Ecase v ((c, e) :: l))) with
-        (Ecase v ((c, ic e) :: List.map (fun b => (fst b, ic (snd b))) l)) in Hz.
+    change (inline_case (Ecase v ((c, e) :: l))) with
+        (Ecase v ((c, inline_case e) :: List.map (fun b => (fst b, inline_case (snd b))) l)) in Hz.
     inv Hz.
     + constructor.
     + eapply Free_Ecase2. eauto.
     + eapply Free_Ecase3. eapply IHl; eauto.
-  - inv Hun. cbn [ic] in Hz. inv Hz; [ now constructor |]. eapply Free_Eproj2; eauto.
-  - inv Hun. cbn [ic] in Hz. inv Hz; [ now constructor |]. eapply Free_Eletapp2; eauto.
+  - inv Hun. cbn [inline_case] in Hz. inv Hz; [ now constructor |]. eapply Free_Eproj2; eauto.
+  - inv Hun. cbn [inline_case] in Hz. inv Hz; [ now constructor |]. eapply Free_Eletapp2; eauto.
   - inv Hun. destruct (ic_Efun f2 e) as [[f [t [s [body [brs [e' [-> [Hbody [Hocc1 [Hocc2 [Hrc Heq]]]]]]]]]]] | Heq];
       rewrite Heq in Hz.
     + match goal with H : unique_bindings_fundefs (Fcons _ _ _ _ _) |- _ => inv H end.
@@ -977,56 +889,56 @@ Proof.
       * destruct Hz as [Hz | [Hz Hzs]].
         -- eapply Free_Efun1; [| now eauto ]. intros Hc. inv Hc; [ inv H; congruence | inv H ].
         -- eapply Free_Efun2. rewrite <- Hbody in Hz.
-           eapply IHB; [ now constructor |]. cbn [ic_fds].
+           eapply IHB; [ now constructor |]. cbn [inline_case_fds].
            constructor; [ assumption | | now intros Hc; inv Hc | assumption ].
            intros [Hc | []]. congruence.
       * rewrite <- Hbody. intros Hc. eapply ic_bv_exp in Hc.
         eapply H9. constructor; [ eassumption | now left ].
     + inv Hz.
       * eapply Free_Efun1; [| now eauto ]. intros Hc.
-        match goal with H : ~ name_in_fundefs (ic_fds _) _ |- _ => apply H end.
+        match goal with H : ~ name_in_fundefs (inline_case_fds _) _ |- _ => apply H end.
         now eapply ic_names_iff.
       * eapply Free_Efun2. eauto.
   - exact Hz.
-  - inv Hun. cbn [ic] in Hz. inv Hz. eapply Free_Eprim_val; eauto.
-  - inv Hun. cbn [ic] in Hz. inv Hz; [ now constructor |]. eapply Free_Eprim2; eauto.
+  - inv Hun. cbn [inline_case] in Hz. inv Hz. eapply Free_Eprim_val; eauto.
+  - inv Hun. cbn [inline_case] in Hz. inv Hz; [ now constructor |]. eapply Free_Eprim2; eauto.
   - exact Hz.
-  - inv Hun. cbn [ic_fds] in Hz. inv Hz.
+  - inv Hun. cbn [inline_case_fds] in Hz. inv Hz.
     + constructor; eauto. intros Hc.
-      match goal with H : ~ name_in_fundefs (ic_fds _) _ |- _ => apply H end.
+      match goal with H : ~ name_in_fundefs (inline_case_fds _) _ |- _ => apply H end.
       now eapply ic_names_iff.
     + eapply Free_Fcons2; eauto.
   - inv Hz.
 Qed.
 
 Lemma ic_ub :
-  (forall e, unique_bindings e -> unique_bindings (ic e)) /\
-  (forall B, unique_bindings_fundefs B -> unique_bindings_fundefs (ic_fds B)).
+  (forall e, unique_bindings e -> unique_bindings (inline_case e)) /\
+  (forall B, unique_bindings_fundefs B -> unique_bindings_fundefs (inline_case_fds B)).
 Proof.
   exp_defs_induction IHe IHl IHB; intros Hun.
-  - inv Hun. cbn [ic]. constructor; eauto. intros Hc. eapply ic_bv_exp in Hc. eauto.
+  - inv Hun. cbn [inline_case]. constructor; eauto. intros Hc. eapply ic_bv_exp in Hc. eauto.
   - exact Hun.
   - inv Hun.
-    change (ic (Ecase v ((c, e) :: l))) with
-        (Ecase v ((c, ic e) :: List.map (fun b => (fst b, ic (snd b))) l)).
+    change (inline_case (Ecase v ((c, e) :: l))) with
+        (Ecase v ((c, inline_case e) :: List.map (fun b => (fst b, inline_case (snd b))) l)).
     constructor; [ exact (IHl ltac:(eassumption)) | eauto |].
     eapply Disjoint_Included; [| | eassumption ].
     + exact (ic_bv_exp (Ecase v l)).
     + eapply ic_bv_exp.
-  - inv Hun. cbn [ic]. constructor; eauto. intros Hc. eapply ic_bv_exp in Hc. eauto.
-  - inv Hun. cbn [ic]. constructor; eauto. intros Hc. eapply ic_bv_exp in Hc. eauto.
+  - inv Hun. cbn [inline_case]. constructor; eauto. intros Hc. eapply ic_bv_exp in Hc. eauto.
+  - inv Hun. cbn [inline_case]. constructor; eauto. intros Hc. eapply ic_bv_exp in Hc. eauto.
   - inv Hun. destruct (ic_Efun f2 e) as [[f [t [s [body [brs [e' [-> [Hbody [Hocc1 [Hocc2 [Hrc ->]]]]]]]]]]] | ->].
-    + specialize (IHB ltac:(eassumption)). cbn [ic_fds] in IHB. inv IHB.
+    + specialize (IHB ltac:(eassumption)). cbn [inline_case_fds] in IHB. inv IHB.
       eapply rc_ub; [ eassumption | now eauto | rewrite <- Hbody; eassumption |].
       rewrite <- Hbody. eapply Disjoint_Included; [ eapply ic_bv_exp | eapply ic_bv_exp |].
       eapply Disjoint_Included_r; [| eassumption ]. normalize_bound_var. now sets.
     + constructor; eauto.
       eapply Disjoint_Included; [ eapply ic_bv_fds | eapply ic_bv_exp | eassumption ].
   - exact Hun.
-  - inv Hun. cbn [ic]. constructor; eauto. intros Hc. eapply ic_bv_exp in Hc. eauto.
-  - inv Hun. cbn [ic]. constructor; eauto. intros Hc. eapply ic_bv_exp in Hc. eauto.
+  - inv Hun. cbn [inline_case]. constructor; eauto. intros Hc. eapply ic_bv_exp in Hc. eauto.
+  - inv Hun. cbn [inline_case]. constructor; eauto. intros Hc. eapply ic_bv_exp in Hc. eauto.
   - exact Hun.
-  - inv Hun. cbn [ic_fds]. constructor.
+  - inv Hun. cbn [inline_case_fds]. constructor.
     + intros Hc. eapply ic_bv_exp in Hc. eauto.
     + intros Hc. eapply ic_bv_fds in Hc. eauto.
     + eapply Disjoint_Included_l; [ eapply ic_bv_exp | eassumption ].
@@ -1190,35 +1102,35 @@ Qed.
 
 (** An inlined function that is not the one of [replace_call] *)
 
-Lemma rc_not_halt f s brs E x : rc f s brs E <> Some (Ehalt x).
+Lemma rc_not_halt f s brs E x : replace_call f s brs E <> Some (Ehalt x).
 Proof.
   destruct E; simpl; try discriminate;
-    try (destruct (rc f s brs E); simpl; discriminate).
+    try (destruct (replace_call f s brs E); simpl; discriminate).
   destruct (Pos.eqb v0 f).
   - destruct l as [| y [|]]; try discriminate. destruct E; try discriminate.
     destruct (Pos.eqb v v1); discriminate.
-  - destruct (rc f s brs E); simpl; discriminate.
+  - destruct (replace_call f s brs E); simpl; discriminate.
 Qed.
 
 Lemma rc_rc_none f s brs f2 s2 brs2 E E' :
-  rc f2 s2 brs2 E = Some E' -> f <> f2 -> rc f s brs E' = None.
+  replace_call f2 s2 brs2 E = Some E' -> f <> f2 -> replace_call f s brs E' = None.
 Proof.
   revert E'. induction E using exp_ind'; intros E' Hrc Hneq; simpl in Hrc; try discriminate;
-    try (destruct (rc f2 s2 brs2 E) eqn:Hk; simpl in Hrc; [| discriminate ]; inv Hrc;
+    try (destruct (replace_call f2 s2 brs2 E) eqn:Hk; simpl in Hrc; [| discriminate ]; inv Hrc;
          simpl; now rewrite IHE).
   destruct (Pos.eqb_spec f0 f2).
   - destruct ys as [| y [|]]; try discriminate. destruct E; try discriminate.
     destruct (Pos.eqb_spec x v); try discriminate. inv Hrc. reflexivity.
-  - destruct (rc f2 s2 brs2 E) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
+  - destruct (replace_call f2 s2 brs2 E) eqn:Hk; simpl in Hrc; [| discriminate ]. inv Hrc.
     simpl. destruct (Pos.eqb_spec f0 f); [| now rewrite IHE ].
     subst. destruct ys as [| y [|]]; try reflexivity. destruct e; try reflexivity.
     exfalso. eapply rc_not_halt. eassumption.
 Qed.
 
 Lemma ic_Efun_kept f s brs B K e' :
-  rc f s brs (ic (Efun B K)) = Some e' ->
+  replace_call f s brs (inline_case (Efun B K)) = Some e' ->
   ~ name_in_fundefs B f ->
-  ic (Efun B K) = Efun (ic_fds B) (ic K).
+  inline_case (Efun B K) = Efun (inline_case_fds B) (inline_case K).
 Proof.
   intros Hrc Hf. destruct (ic_Efun B K) as [[f2 [t2 [s2 [body2 [brs2 [e2 [-> [_ [_ [_ [Hrc2 Heq]]]]]]]]]]] | Heq];
     [| exact Heq ].
@@ -1264,14 +1176,14 @@ Section ICSem.
   Definition ic_rel (k : nat) :=
     forall e σ rho1 rho2,
       ic_pre e σ ->
-      preord_env_P_inj cenv PG (occurs_free (ic e)) k (rn σ) rho1 rho2 ->
-      preord_exp cenv (inline_bound (nfun e) G) PG k (e, rho1) (rename_exp σ (ic e), rho2).
+      preord_env_P_inj cenv PG (occurs_free (inline_case e)) k (rn σ) rho1 rho2 ->
+      preord_exp cenv (inline_bound (nfun e) G) PG k (e, rho1) (rename_exp σ (inline_case e), rho2).
 
   Lemma ic_rel_PG k e σ rho1 rho2 :
     ic_rel k ->
     ic_pre e σ ->
-    preord_env_P_inj cenv PG (occurs_free (ic e)) k (rn σ) rho1 rho2 ->
-    preord_exp cenv PG PG k (e, rho1) (rename_exp σ (ic e), rho2).
+    preord_env_P_inj cenv PG (occurs_free (inline_case e)) k (rn σ) rho1 rho2 ->
+    preord_exp cenv PG PG k (e, rho1) (rename_exp σ (inline_case e), rho2).
   Proof.
     intros Hrel Hpre Henv. eapply preord_exp_post_monotonic; [| eapply Hrel; eassumption ].
     eapply inline_bound_mon. apply Hpre.
@@ -1283,16 +1195,16 @@ Section ICSem.
     nfun_fds B <= G ->
     unique_bindings_fundefs B ->
     Disjoint _ (bound_var_fundefs B) (occurs_free_fundefs B :|: Dom_map σ :|: Range_map σ) ->
-    preord_env_P_inj cenv PG (occurs_free_fundefs (ic_fds B)) k (rn σ) rho1 rho2 ->
-    forall f, preord_val cenv PG k (Vfun rho1 B f) (Vfun rho2 (rename_fds σ (ic_fds B)) f).
+    preord_env_P_inj cenv PG (occurs_free_fundefs (inline_case_fds B)) k (rn σ) rho1 rho2 ->
+    forall f, preord_val cenv PG k (Vfun rho1 B f) (Vfun rho2 (rename_fds σ (inline_case_fds B)) f).
   Proof.
     intros Hrel Hn Hun Hdis. induction k as [k IHk] using lt_wf_rec1.
     intros Henv f. rewrite preord_val_eq.
     intros vs1 vs2 j t xs e1 rho1' Hlen Hf1 Hset1.
     assert (Hf2 := find_def_rename_fds σ _ _ _ _ _ (ic_find_def _ _ _ _ _ Hf1)).
-    edestruct (@set_lists_length val) with (rho' := def_funs (rename_fds σ (ic_fds B)) (rename_fds σ (ic_fds B)) rho2 rho2)
+    edestruct (@set_lists_length val) with (rho' := def_funs (rename_fds σ (inline_case_fds B)) (rename_fds σ (inline_case_fds B)) rho2 rho2)
       as [rho2' Hset2]; [ eassumption | symmetry; eassumption |].
-    exists xs, (rename_exp σ (ic e1)), rho2'. split; [ eassumption | split; [ now eauto |] ].
+    exists xs, (rename_exp σ (inline_case e1)), rho2'. split; [ eassumption | split; [ now eauto |] ].
     intros Hlt Hall.
     assert (Hin := find_def_correct _ _ _ _ _ Hf1).
     edestruct unique_bindings_fun_in_fundefs as [Hun1 [Hf1b [Hf1x [Hdn [Hdxn [Hdx Hnd]]]]]]; [ eassumption | eassumption |].
@@ -1323,7 +1235,7 @@ Section ICSem.
           eapply IHk; [ eassumption | intros; eapply Hrel; lia |].
           eapply preord_env_P_inj_monotonic; [| eassumption ]. lia.
         * rewrite def_funs_neq in Hget; [| eassumption ].
-          assert (Hfz : occurs_free_fundefs (ic_fds B) z).
+          assert (Hfz : occurs_free_fundefs (inline_case_fds B) z).
           { eapply find_def_correct in Hf2. 
             assert (Hin2 := find_def_correct _ _ _ _ _ (ic_find_def _ _ _ _ _ Hf1)).
             eapply occurs_free_in_fun in Hz; [| eassumption ].
@@ -1348,7 +1260,7 @@ Section ICSem.
   Lemma ic_call k r f gt x (σ : M.t var) rho1 rho2 rhod t s body brs :
     (forall m, m < k -> ic_rel m) ->
     rho1 ! f = Some (Vfun rhod (Fcons f t [s] body Fnil) f) ->
-    ic body = Ecase s brs ->
+    inline_case body = Ecase s brs ->
     ic_pre body (M.set s (rn σ x) σ) ->
     ~ occurs_free (Ecase s brs) f ->
     (forall y, occurs_free (Ecase s brs) y -> y <> s -> rhod ! y = rho1 ! y) ->
@@ -1368,7 +1280,7 @@ Section ICSem.
                rho1 ! x = Some vx ->
                set_lists [s] [vx] (def_funs (Fcons f t [s] body Fnil) (Fcons f t [s] body Fnil) rhod rhod) = Some rhof ->
                preord_exp cenv (inline_bound (nfun body) G) PG (k - 1) (body, rhof)
-                          (rename_exp (M.set s (rn σ x) σ) (ic body), rho2)).
+                          (rename_exp (M.set s (rn σ x) σ) (inline_case body), rho2)).
     { intros vx rhof Hk1 Hgx Hset. simpl in Hset. inv Hset.
       eapply Hrel; [ lia | eassumption |].
       intros y Hy w Hgetw. rewrite Hbody in Hy. destruct (Pos.eq_dec y s) as [-> | Hneq].
@@ -1519,9 +1431,9 @@ Section ICSem.
     (forall m, m < k -> ic_rel m) ->
     nfun_fds B <= G -> unique_bindings_fundefs B ->
     Disjoint _ (bound_var_fundefs B) (occurs_free_fundefs B :|: Dom_map σ :|: Range_map σ) ->
-    preord_env_P_inj cenv PG ((S \\ name_in_fundefs B) :|: occurs_free_fundefs (ic_fds B)) k (rn σ) rho1 rho2 ->
+    preord_env_P_inj cenv PG ((S \\ name_in_fundefs B) :|: occurs_free_fundefs (inline_case_fds B)) k (rn σ) rho1 rho2 ->
     preord_env_P_inj cenv PG S k (rn σ) (def_funs B B rho1 rho1)
-                     (def_funs (rename_fds σ (ic_fds B)) (rename_fds σ (ic_fds B)) rho2 rho2).
+                     (def_funs (rename_fds σ (inline_case_fds B)) (rename_fds σ (inline_case_fds B)) rho2 rho2).
   Proof.
     intros Hrel Hn Hun Hdis Henv z Hz w Hget.
     destruct (Decidable_name_in_fundefs B) as [Hdec]. destruct (Hdec z) as [Hn' | Hn'].
@@ -1547,9 +1459,9 @@ Section ICSem.
       + rewrite rn_not_dom in Hc by assumption. contradiction.
   Qed.
 
-  Lemma ic_halt K r : ic K = Ehalt r -> K = Ehalt r.
+  Lemma ic_halt K r : inline_case K = Ehalt r -> K = Ehalt r.
   Proof.
-    destruct K; try (cbn [ic]; congruence).
+    destruct K; try (cbn [inline_case]; congruence).
     destruct (ic_Efun f K) as [[f2 [t2 [s2 [body2 [brs2 [e2 [-> [_ [_ [_ [Hrc Heq]]]]]]]]]]] | Heq];
       rewrite Heq; [| discriminate ].
     intros ->. exfalso. eapply rc_not_halt. eassumption.
@@ -1573,9 +1485,9 @@ Section ICSem.
   Lemma ic_spine K :
     forall k e' (σ : M.t var) rho1 rho2 f t s body brs rhod,
       (forall m, m < k -> ic_rel m) ->
-      rc f s brs (ic K) = Some e' ->
-      ic body = Ecase s brs ->
-      occ f (ic K) = 1 ->
+      replace_call f s brs (inline_case K) = Some e' ->
+      inline_case body = Ecase s brs ->
+      occ f (inline_case K) = 1 ->
       ~ occurs_free (Ecase s brs) f -> s <> f ->
       nfun K + nfun body + 2 <= G ->
       unique_bindings body ->
@@ -1590,9 +1502,9 @@ Section ICSem.
       assert (Hinv' := Hinv); destruct Hinv' as [Hf [Hag [Hun [Hdis1 [Hdis2 Hdisb2]]]]];
       try (simpl in Hrc; discriminate);
       try (match goal with |- preord_exp' _ _ _ _ _ (Efun _ _, _) _ => fail 1 | _ => idtac end;
-           cbn [ic] in Hrc, Hocc).
+           cbn [inline_case] in Hrc, Hocc).
     - (* Econstr *)
-      simpl in Hrc. destruct (rc fi si brs (ic K)) as [e2 |] eqn:Hrc2; [| discriminate ]. inv Hrc.
+      simpl in Hrc. destruct (replace_call fi si brs (inline_case K)) as [e2 |] eqn:Hrc2; [| discriminate ]. inv Hrc.
       assert (Hpos := rc_occ_pos _ _ _ _ _ Hrc2). simpl in Hocc. inv Hun.
       cbn [rename_exp]. eapply preord_exp_constr_compat; [ now eauto | now eauto | | ].
       + eapply preord_env_P_inj_vars; [ eassumption |]. intros z Hz. now eapply Free_Econstr1.
@@ -1611,7 +1523,7 @@ Section ICSem.
           -- intros Hc. eapply Hdis2. constructor; [ now constructor | now left; left; left; left ].
           -- intros Hc. eapply Hdis2. constructor; [ now constructor | now left; left; left; right ].
     - (* Eproj *)
-      simpl in Hrc. destruct (rc fi si brs (ic K)) as [e2 |] eqn:Hrc2; [| discriminate ]. inv Hrc.
+      simpl in Hrc. destruct (replace_call fi si brs (inline_case K)) as [e2 |] eqn:Hrc2; [| discriminate ]. inv Hrc.
       assert (Hpos := rc_occ_pos _ _ _ _ _ Hrc2). simpl in Hocc. inv Hun.
       cbn [rename_exp]. eapply preord_exp_proj_compat; [ now eauto | now eauto | | ].
       + eapply Henv. now constructor.
@@ -1632,7 +1544,7 @@ Section ICSem.
       simpl in Hrc. destruct (Pos.eqb_spec f fi) as [-> | Hneq].
       + (* the call *)
         destruct ys as [| y [|]]; try discriminate.
-        destruct (ic K) eqn:HK; try discriminate.
+        destruct (inline_case K) eqn:HK; try discriminate.
         destruct (Pos.eqb_spec x v); try discriminate. subst. inv Hrc.
         apply ic_halt in HK. subst K.
         rewrite rc_call_rename in Henv |- *.
@@ -1651,7 +1563,7 @@ Section ICSem.
           -- eapply Hdisb. constructor; [ eassumption | left; right; now eapply rn_dom ].
           -- rewrite rn_not_dom in Hc by assumption. eapply Hdisb2. constructor; eassumption.
       + (* another call *)
-        destruct (rc fi si brs (ic K)) as [e2 |] eqn:Hrc2; [| discriminate ]. inv Hrc.
+        destruct (replace_call fi si brs (inline_case K)) as [e2 |] eqn:Hrc2; [| discriminate ]. inv Hrc.
         assert (Hpos := rc_occ_pos _ _ _ _ _ Hrc2). simpl in Hocc. inv Hun.
         cbn [rename_exp]. eapply preord_exp_letapp_compat; [ now eauto | now eauto | now eauto | | | ].
         * eapply Henv. constructor. now left.
@@ -1675,7 +1587,7 @@ Section ICSem.
         normalize_bound_var. left. now eapply name_in_fundefs_bound_var_fundefs. }
       pose proof (ic_Efun_kept fi si brs f2 K e' Hrc Hnf) as Hkept.
       rewrite Hkept in Hrc, Hocc.
-      simpl in Hrc. destruct (rc fi si brs (ic K)) as [e2 |] eqn:Hrc2; [| discriminate ]. inv Hrc.
+      simpl in Hrc. destruct (replace_call fi si brs (inline_case K)) as [e2 |] eqn:Hrc2; [| discriminate ]. inv Hrc.
       assert (Hpos := rc_occ_pos _ _ _ _ _ Hrc2). simpl in Hocc. inv Hun.
       cbn [rename_exp]. eapply preord_exp_fun_compat; [ now eauto | now eauto | ].
       eapply IHK; [ intros; eapply Hrel; lia | exact Hrc2 | exact Hbody | lia | assumption | assumption
@@ -1706,7 +1618,7 @@ Section ICSem.
              intros Hc. apply Hz2. eapply ic_names_iff. eassumption.
           -- now eapply Free_Efun2.
     - (* Eprim_val *)
-      simpl in Hrc. destruct (rc fi si brs (ic K)) as [e2 |] eqn:Hrc2; [| discriminate ]. inv Hrc.
+      simpl in Hrc. destruct (replace_call fi si brs (inline_case K)) as [e2 |] eqn:Hrc2; [| discriminate ]. inv Hrc.
       assert (Hpos := rc_occ_pos _ _ _ _ _ Hrc2). simpl in Hocc. inv Hun.
       cbn [rename_exp]. eapply preord_exp_prim_val_compat; [ now eauto | now eauto | ].
       intros m Hlt.
@@ -1723,7 +1635,7 @@ Section ICSem.
         * intros Hc. eapply Hdis2. constructor; [ now constructor | now left; left; left; left ].
         * intros Hc. eapply Hdis2. constructor; [ now constructor | now left; left; left; right ].
     - (* Eprim *)
-      simpl in Hrc. destruct (rc fi si brs (ic K)) as [e2 |] eqn:Hrc2; [| discriminate ]. inv Hrc.
+      simpl in Hrc. destruct (replace_call fi si brs (inline_case K)) as [e2 |] eqn:Hrc2; [| discriminate ]. inv Hrc.
       cbn [rename_exp]. eapply preord_exp_prim_compat; [ now eauto |].
       eapply preord_env_P_inj_vars; [ eassumption |]. intros z Hz. now eapply Free_Eprim1.
   Qed.
@@ -1744,7 +1656,7 @@ Section ICSem.
       assert (Hpre' := Hpre); destruct Hpre' as [HG [Hun Hdis]];
       assert (Hprops := inline_bound_compat cenv (nfun _) G HG); destruct Hprops.
     - (* Econstr *)
-      inv Hun. cbn [ic rename_exp]. eapply preord_exp_constr_compat; [ now eauto | now eauto | | ].
+      inv Hun. cbn [inline_case rename_exp]. eapply preord_exp_constr_compat; [ now eauto | now eauto | | ].
       + eapply preord_env_P_inj_vars; [ eassumption |]. intros z Hz. now eapply Free_Econstr1.
       + intros m vs1 vs2 Hlt Hall. eapply IHe; [ intros; eapply IHk; lia | |].
         * eapply ic_pre_bind with (X := [set v]); [ eassumption | simpl; lia | eassumption | | | ].
@@ -1754,16 +1666,16 @@ Section ICSem.
           -- eapply Disjoint_Singleton_r. eassumption.
         * eapply preord_env_P_inj_set_rn.
           -- eapply preord_env_P_inj_antimon; [ eapply preord_env_P_inj_monotonic; [| eassumption ]; lia |].
-             cbn [ic]. normalize_occurs_free. now sets.
+             cbn [inline_case]. normalize_occurs_free. now sets.
           -- rewrite preord_val_eq. split; [ reflexivity | eassumption ].
           -- intros Hc. eapply Hdis. constructor; [ now constructor | now left; right ].
           -- intros Hc. eapply Hdis. constructor; [ now constructor | now right ].
     - (* Ecase [] *)
-      cbn [ic rename_exp]. eapply preord_exp_case_nil_compat. now eauto.
+      cbn [inline_case rename_exp]. eapply preord_exp_case_nil_compat. now eauto.
     - (* Ecase *)
       inv Hun.
-      change (ic (Ecase v ((c, e) :: l))) with
-          (Ecase v ((c, ic e) :: List.map (fun b => (fst b, ic (snd b))) l)) in *.
+      change (inline_case (Ecase v ((c, e) :: l))) with
+          (Ecase v ((c, inline_case e) :: List.map (fun b => (fst b, inline_case (snd b))) l)) in *.
       cbn [rename_exp List.map fst snd].
       eapply preord_exp_case_cons_compat; [ now eauto | now eauto | now eauto | | | | ].
       + rewrite map_map. eapply Forall2_fst_map_gen. reflexivity.
@@ -1779,7 +1691,7 @@ Section ICSem.
           intros z Hz. now eapply Free_Ecase2.
       + eapply preord_exp_post_monotonic;
           [ eapply inline_bound_mon with (L1 := nfun (Ecase v l)); rewrite nfun_Ecase_cons; lia |].
-        specialize (IHe0 k IHk σ rho1 rho2). cbn [ic rename_exp] in IHe0. eapply IHe0.
+        specialize (IHe0 k IHk σ rho1 rho2). cbn [inline_case rename_exp] in IHe0. eapply IHe0.
         * eapply ic_pre_bind with (X := Empty_set _); [ eassumption | rewrite nfun_Ecase_cons; lia
                                                      | eassumption | | | now sets ].
           -- normalize_bound_var. now sets.
@@ -1788,7 +1700,7 @@ Section ICSem.
           inv Hz; [ now constructor | now eapply Free_Ecase3; eapply Free_Ecase2 | ].
           eapply Free_Ecase3. eapply Free_Ecase3. eassumption.
     - (* Eproj *)
-      inv Hun. cbn [ic rename_exp]. eapply preord_exp_proj_compat; [ now eauto | now eauto | | ].
+      inv Hun. cbn [inline_case rename_exp]. eapply preord_exp_proj_compat; [ now eauto | now eauto | | ].
       + eapply Henv. now constructor.
       + intros m w1 w2 Hlt Hw. eapply IHe; [ intros; eapply IHk; lia | |].
         * eapply ic_pre_bind with (X := [set v]); [ eassumption | simpl; lia | eassumption | | | ].
@@ -1798,11 +1710,11 @@ Section ICSem.
           -- eapply Disjoint_Singleton_r. eassumption.
         * eapply preord_env_P_inj_set_rn; [ | eassumption | |].
           -- eapply preord_env_P_inj_antimon; [ eapply preord_env_P_inj_monotonic; [| eassumption ]; lia |].
-             cbn [ic]. normalize_occurs_free. now sets.
+             cbn [inline_case]. normalize_occurs_free. now sets.
           -- intros Hc. eapply Hdis. constructor; [ now constructor | now left; right ].
           -- intros Hc. eapply Hdis. constructor; [ now constructor | now right ].
     - (* Eletapp *)
-      inv Hun. cbn [ic rename_exp]. eapply preord_exp_letapp_compat; [ now eauto | now eauto | now eauto | | | ].
+      inv Hun. cbn [inline_case rename_exp]. eapply preord_exp_letapp_compat; [ now eauto | now eauto | now eauto | | | ].
       + eapply Henv. constructor. now left.
       + eapply preord_env_P_inj_vars; [ eassumption |]. intros z Hz. constructor. now right.
       + intros m w1 w2 Hlt Hw. eapply IHe; [ intros; eapply IHk; lia | |].
@@ -1813,7 +1725,7 @@ Section ICSem.
           -- eapply Disjoint_Singleton_r. eassumption.
         * eapply preord_env_P_inj_set_rn; [ | eassumption | |].
           -- eapply preord_env_P_inj_antimon; [ eapply preord_env_P_inj_monotonic; [| eassumption ]; lia |].
-             cbn [ic]. normalize_occurs_free. now sets.
+             cbn [inline_case]. normalize_occurs_free. now sets.
           -- intros Hc. eapply Hdis. constructor; [ now constructor | now left; right ].
           -- intros Hc. eapply Hdis. constructor; [ now constructor | now right ].
     - (* Efun *)
@@ -1905,11 +1817,11 @@ Section ICSem.
                 intros Hc. apply Hz2. eapply ic_names_iff. eassumption.
              ++ now eapply Free_Efun2.
     - (* Eapp *)
-      cbn [ic rename_exp]. eapply preord_exp_app_compat; [ now eauto | now eauto | | ].
+      cbn [inline_case rename_exp]. eapply preord_exp_app_compat; [ now eauto | now eauto | | ].
       + eapply Henv. now constructor.
       + eapply preord_env_P_inj_vars; [ eassumption |]. intros z Hz. now constructor.
     - (* Eprim_val *)
-      inv Hun. cbn [ic rename_exp]. eapply preord_exp_prim_val_compat; [ now eauto | now eauto | ].
+      inv Hun. cbn [inline_case rename_exp]. eapply preord_exp_prim_val_compat; [ now eauto | now eauto | ].
       intros m Hlt. eapply IHe; [ intros; eapply IHk; lia | |].
       + eapply ic_pre_bind with (X := [set v]); [ eassumption | simpl; lia | eassumption | | | ].
         * intros z Hz. now constructor.
@@ -1918,14 +1830,14 @@ Section ICSem.
         * eapply Disjoint_Singleton_r. eassumption.
       + eapply preord_env_P_inj_set_rn; [ | rewrite preord_val_eq; reflexivity | |].
         * eapply preord_env_P_inj_antimon; [ eapply preord_env_P_inj_monotonic; [| eassumption ]; lia |].
-          cbn [ic]. normalize_occurs_free. now sets.
+          cbn [inline_case]. normalize_occurs_free. now sets.
         * intros Hc. eapply Hdis. constructor; [ now constructor | now left; right ].
         * intros Hc. eapply Hdis. constructor; [ now constructor | now right ].
     - (* Eprim *)
-      cbn [ic rename_exp]. eapply preord_exp_prim_compat; [ now eauto |].
+      cbn [inline_case rename_exp]. eapply preord_exp_prim_compat; [ now eauto |].
       eapply preord_env_P_inj_vars; [ eassumption |]. intros z Hz. now eapply Free_Eprim1.
     - (* Ehalt *)
-      cbn [ic rename_exp]. eapply preord_exp_halt_compat; [ now eauto | now eauto | ].
+      cbn [inline_case rename_exp]. eapply preord_exp_halt_compat; [ now eauto | now eauto | ].
       eapply Henv. now constructor.
   Qed.
 
@@ -1939,22 +1851,22 @@ Proof. split; intros z Hz; [ destruct Hz as [w Hw]; rewrite M.gempty in Hw; disc
 
 Theorem inline_case_correct_top cenv e :
   well_scoped e ->
-  well_scoped (ic e) /\
-  occurs_free (ic e) \subset occurs_free e /\
-  bound_var (ic e) \subset bound_var e /\
+  well_scoped (inline_case e) /\
+  occurs_free (inline_case e) \subset occurs_free e /\
+  bound_var (inline_case e) \subset bound_var e /\
   (forall k rho1 rho2,
       preord_env_P cenv (inline_bound (nfun e) (nfun e)) (occurs_free e) k rho1 rho2 ->
       preord_exp cenv (inline_bound (nfun e) (nfun e)) (inline_bound (nfun e) (nfun e)) k
-                 (e, rho1) (ic e, rho2)).
+                 (e, rho1) (inline_case e, rho2)).
 Proof.
   intros [Hun Hdis].
-  assert (Hfv : occurs_free (ic e) \subset occurs_free e) by (intros z Hz; eapply (proj1 ic_fv); eassumption).
+  assert (Hfv : occurs_free (inline_case e) \subset occurs_free e) by (intros z Hz; eapply (proj1 ic_fv); eassumption).
   split; [ split |].
   - now apply ic_ub.
   - eapply Disjoint_Included; [ eassumption | eapply ic_bv_exp | eassumption ].
   - split; [ assumption | split; [ apply ic_bv_exp |] ].
     intros k rho1 rho2 Henv.
-    rewrite <- (proj1 rename_exp_empty (ic e)).
+    rewrite <- (proj1 rename_exp_empty (inline_case e)).
     eapply ic_correct.
     + split; [ lia | split; [ assumption |] ].
       rewrite Dom_map_empty_var, Range_map_empty_var. now rewrite !Union_Empty_set_neut_r.
