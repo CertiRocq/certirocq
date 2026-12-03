@@ -95,6 +95,9 @@ LambdaANF/eta_rec_correct.v
 LambdaANF/specialize_correct.v
 LambdaANF/unthunk_correct.v
 LambdaANF/sink_correct.v
+LambdaANF/apply_rel.v
+LambdaANF/apply_n_correct.v
+LambdaANF/apply_link.v
 LambdaANF/toplevel.v
 LambdaANF/toplevel_theorems.v
 

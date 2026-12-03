@@ -49,9 +49,14 @@ Section IDENT.
   (* assigned for the constructor and the type of closures *)
   Definition clo_tag := 15%positive.
   Definition clo_ind_tag := 16%positive.
+  (* the constructor of closures with a second entry *)
+  Definition clo2_tag := 17%positive.
   (* tags for functions and continuations *)
   Definition fun_fun_tag := 3%positive.
   Definition kon_fun_tag := 2%positive.
+  (* tags for the second entries and for the selectors of the apply pass *)
+  Definition apply_fun_tag := 4%positive.
+  Definition sel_fun_tag := 5%positive.
 
 
   Definition make_prim_env (prims : list (primitive * positive)) : prim_env :=
@@ -200,7 +205,11 @@ Section IDENT.
     fun e c => let (e', c') := specialize 40 e c in (Ret e', c').
 
   Definition apply_n_trans : anf_trans :=
-    fun e c => let (e', c') := apply_n clo_tag e c in (Ret e', c').
+    fun e c => let (e', c') := apply_n clo_tag clo2_tag apply_fun_tag sel_fun_tag e c in (Ret e', c').
+
+  (* Inlines the helpers of the apply pass, and the calls in its second entries *)
+  Definition inline_apply (max_var : var) (d : nat) (e : exp) (c : comp_data) :=
+    inline_top _ (InlineApply clo_tag clo2_tag apply_fun_tag 30) max_var d ap_init e c.
 
   Section Pipeline.
 
@@ -250,6 +259,15 @@ Section IDENT.
               time_anf "Apply" apply_n_trans e
             else id_trans e) ;;
       e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
+              time_anf "Inline apply helpers" (inline_apply next_var 10) e
+            else id_trans e) ;;
+      e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
+              time_anf "Shrink" shrink_err e
+            else id_trans e) ;;
+      e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
+              time_anf "Inline apply helpers" (inline_apply next_var 10) e
+            else id_trans e) ;;
+      e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
               time_anf "Shrink" shrink_err e
             else id_trans e) ;;
       e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
@@ -266,7 +284,7 @@ Section IDENT.
       let c_data :=
           let next_var :=
               ((identifiers.max_var e0 1) + 1)%positive in
-          let next_fun_tag := (M.fold (fun cm => fun ft => fun _ => Pos.max cm ft) fenv 1 + 1)%positive in
+          let next_fun_tag := (M.fold (fun cm => fun ft => fun _ => Pos.max cm ft) fenv sel_fun_tag + 1)%positive in
           pack_data next_var ctag itag next_fun_tag cenv fenv nenv (M.empty nat) nil
       in
       let (res, c_data') := anf_pipeline e0 c_data in

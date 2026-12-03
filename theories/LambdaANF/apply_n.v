@@ -3,15 +3,19 @@
 
 From Stdlib Require Import Lists.List PArith.BinPos NArith.BinNat Arith.PeanoNat Bool.Bool.
 Require Import LambdaANF.term LambdaANF.term_util LambdaANF.List_util LambdaANF.state LambdaANF.merge_dup_funs
-        LambdaANF.case_inline LambdaANF.freshen.
+        LambdaANF.case_inline LambdaANF.freshen LambdaANF.inline.
 Require Import Common.compM.
 Require Import MetaRocq.Utils.bytestring.
 
 Import ListNotations.
 
+Local Open Scope nat_scope.
+
 Section ApplyN.
 
-  Context (clo_tag : ctor_tag).
+  (* The closure constructor, the constructor of closures with a second entry, the tag of
+     functions with three parameters and the tag of the selectors *)
+  Context (clo_tag c2 : ctor_tag) (t3 ts : fun_tag).
 
   Local Notation "x <- m ;; k" := (bind m (fun x => k))
                                     (at level 100, m at next level, right associativity).
@@ -24,8 +28,16 @@ Section ApplyN.
                        (M.set f (arity, fromN 0%N (N.to_nat arity)) fenv) names imap log)
       end.
 
-  (* A second constructor for closures, with three fields *)
-  Definition fresh_clo_tag : St ctor_tag :=
+  (* [e] with new binders, and its free variables renamed by [s] *)
+  Definition freshen (e : exp) (s : M.t var) : St exp :=
+    fun c =>
+      match run_compM (freshen_term e s) c tt with
+      | (Ret e', (c', _)) => (e', c')
+      | (Err _, (c', _)) => (e, c')
+      end.
+
+  (* Registers the constructor and the two function tags *)
+  Definition register_tags : St unit :=
     fun c =>
       match c with
       | mkCompData x ct it f e fenv names imap log =>
@@ -38,18 +50,12 @@ Section ApplyN.
                      ; ctor_ind_tag := ind
                      ; ctor_arity := 3%N
                      ; ctor_ordinal := 1%N |} in
-        (ct, mkCompData x (Pos.succ ct) it f (M.set ct info e) fenv names imap log)
+        (tt, mkCompData x ct it f (M.set c2 info e)
+                        (M.set t3 (3%N, fromN 0%N 3) (M.set ts (1%N, fromN 0%N 1) fenv))
+                        names imap log)
       end.
 
   Definition mem (x : var) (l : list var) : bool := existsb (Pos.eqb x) l.
-
-  (* [e] with new binders, and its free variables renamed by [s] *)
-  Definition freshen (e : exp) (s : M.t var) : St exp :=
-    fun c =>
-      match run_compM (freshen_term e s) c tt with
-      | (Ret e', (c', _)) => (e', c')
-      | (Err _, (c', _)) => (e, c')
-      end.
 
   Fixpoint size (e : exp) {struct e} : nat :=
     match e with
@@ -69,9 +75,6 @@ Section ApplyN.
     | Fcons _ _ _ e fds' => S (size e + size_fds fds')
     | Fnil => 0
     end.
-
-  (* The largest body that is copied into a second entry *)
-  Definition copy_bound : nat := 30.
 
   (** Functions that only build a closure *)
 
@@ -93,52 +96,30 @@ Section ApplyN.
     | _ => None
     end.
 
-  (* The same expression with new binders, ending with the body of [h] applied
-     to the record and to [b2], or with a call of [h] if its body is large *)
-  Fixpoint copy (s : M.t var) (b2 : var) (h : var) (ht : fun_tag) (henv hb : var) (hbody : exp)
-           (b : exp) {struct b}
-    : St exp :=
-    match b with
-    | Eproj x c n y k =>
-      x' <- fresh "p" ;;
-      k' <- copy (M.set x x' s) b2 h ht henv hb hbody k ;;
-      ret (Eproj x' c n (rn s y) k')
-    | Econstr x c ys k =>
-      match k with
-      | Ehalt _ =>
-        match ys with
-        | [_; e] =>
-          if Nat.leb (size hbody) copy_bound
-          then freshen hbody (M.set henv (rn s e) (M.set hb b2 (M.empty var)))
-          else ret (Eapp h ht [rn s e; b2])
-        | _ => ret b
-        end
-      | _ =>
-        x' <- fresh "env" ;;
-        k' <- copy (M.set x x' s) b2 h ht henv hb hbody k ;;
-        ret (Econstr x' c (List.map (rn s) ys) k')
-      end
-    | _ => ret b
-    end.
-
-  (* The second entries: a map from [g] to [g2], and the definitions of the [g2] *)
-  Fixpoint second_entries (all : fundefs) (t3 : fun_tag) (fds : fundefs) {struct fds}
-    : St (M.t var * fundefs) :=
+  (* The second entries: a map from [g] to [g2], and the definitions of the [g2].
+     [g2(env, a, b)] calls [g(env, a)] and then the result with [b]. *)
+  Fixpoint second_entries (all : fundefs) (fds : fundefs) {struct fds} : St (M.t var * fundefs) :=
     match fds with
     | Fnil => ret (M.empty var, Fnil)
     | Fcons g t xs body fds' =>
-      r <- second_entries all t3 fds' ;;
+      r <- second_entries all fds' ;;
       let '(w, new) := r in
       match xs, curry_target body with
-      | [env; a], Some h =>
+      | [_; _], Some h =>
         match find_def h all with
-        | Some (ht, [henv; hb], hbody) =>
+        | Some (ht, [_; _], _) =>
           g2 <- fresh "second" ;;
           env2 <- fresh "env" ;;
           a2 <- fresh "a" ;;
           b2 <- fresh "b" ;;
-          body2 <- copy (M.set env env2 (M.set a a2 (M.empty var))) b2 h ht henv hb hbody body ;;
-          ret (M.set g g2 w, Fcons g2 t3 [env2; a2; b2] body2 new)
+          y <- fresh "y" ;;
+          cd <- fresh "code" ;;
+          en <- fresh "env" ;;
+          ret (M.set g g2 w,
+               Fcons g2 t3 [env2; a2; b2]
+                     (Eletapp y g t [env2; a2]
+                              (Eproj cd clo_tag 0%N y
+                                     (Eproj en clo_tag 1%N y (Eapp cd ht [en; b2])))) new)
         | _ => ret (w, new)
         end
       | _, _ => ret (w, new)
@@ -177,19 +158,14 @@ Section ApplyN.
   Section Rewrite.
 
     Context (w : M.t var)                           (* the functions with a second entry *)
-            (c2 : ctor_tag)
-            (t3 : fun_tag)
             (ap1 : helpers)
-            (ap2 : list (fun_tag * fun_tag * var)).  (* [apply2] for each pair of tags *)
+            (ap2 : list (fun_tag * fun_tag * var))  (* [apply2] for each pair of tags *)
+            (sel0 sel1 : var).                      (* the selectors of the code and the environment *)
 
-    (* [k] with its call [apply1(y, b)] replaced by [apply2(f, a, b)], if the code
-       before it only projects and builds records, and [y] has no other use *)
-    Fixpoint merge (ta : fun_tag) (y f a : var) (k : exp) {struct k} : option exp :=
+    (* [k] with its first call [apply1(y, b)] replaced by [apply2(f, a, b)], if [y] has no
+       other use *)
+    Definition merge (ta : fun_tag) (y f a : var) (k : exp) : option exp :=
       match k with
-      | Eproj x c n z k' =>
-        if Pos.eqb z y then None else option_map (Eproj x c n z) (merge ta y f a k')
-      | Econstr x c ys k' =>
-        if mem y ys then None else option_map (Econstr x c ys) (merge ta y f a k')
       | Eletapp z g t' ys k' =>
         match ys, tag_of g ap1 with
         | [y'; b], Some (tb, _) =>
@@ -231,6 +207,16 @@ Section ApplyN.
         else Econstr x c ys k'
       | Ecase x bs => Ecase x (List.map (fun b => (fst b, rw (snd b))) bs)
       | Eproj cd c n f k1 =>
+        (* a field of a record that may be a closure *)
+        let other :=
+            fun (_ : unit) =>
+              if Pos.eqb c clo_tag then
+                match n with
+                | 0%N => Eletapp cd sel0 ts [f] (rw k1)
+                | 1%N => Eletapp cd sel1 ts [f] (rw k1)
+                | _ => Eproj cd c n f (rw k1)
+                end
+              else Eproj cd c n f (rw k1) in
         match k1 with
         | Eproj en c' n' f' (Eletapp y g t' (e1 :: args) k) =>
           match assoc Pos.eqb t' ap1 with
@@ -240,24 +226,27 @@ Section ApplyN.
               let k' := rw k in
               match args with
               | [a] =>
-                match merge t' y f a k' with
-                | Some e' => e'
-                | None => Eletapp y h t' [f; a] k'
-                end
+                (* [y] is only used by the second call *)
+                if Nat.eqb (occ y k) 2 then
+                  match merge t' y f a k' with
+                  | Some e' => e'
+                  | None => Eletapp y h t' [f; a] k'
+                  end
+                else Eletapp y h t' [f; a] k'
               | _ => Eletapp y h t' (f :: args) k'
               end
-            else Eproj cd c n f (rw k1)
-          | None => Eproj cd c n f (rw k1)
+            else other tt
+          | None => other tt
           end
         | Eproj en c' n' f' (Eapp g t' (e1 :: args)) =>
           match assoc Pos.eqb t' ap1 with
           | Some (m, h) =>
             if is_call cd c n f en c' n' f' g e1 args && Nat.eqb (length args) m
             then Eapp h t' (f :: args)
-            else Eproj cd c n f (rw k1)
-          | None => Eproj cd c n f (rw k1)
+            else other tt
+          | None => other tt
           end
-        | _ => Eproj cd c n f (rw k1)
+        | _ => other tt
         end
       | Eletapp x f ft ys k => Eletapp x f ft ys (rw k)
       | Efun fds k => Efun (rw_fds fds) (rw k)
@@ -273,25 +262,6 @@ Section ApplyN.
       end.
 
   End Rewrite.
-
-  (* No projection from a closure is left *)
-  Fixpoint clean (e : exp) {struct e} : bool :=
-    match e with
-    | Econstr _ _ _ k => clean k
-    | Ecase _ bs => forallb (fun b => clean (snd b)) bs
-    | Eproj _ c _ _ k => negb (Pos.eqb c clo_tag) && clean k
-    | Eletapp _ _ _ _ k => clean k
-    | Efun fds k => clean_fds fds && clean k
-    | Eapp _ _ _ => true
-    | Eprim_val _ _ k => clean k
-    | Eprim _ _ _ k => clean k
-    | Ehalt _ => true
-    end
-  with clean_fds (fds : fundefs) {struct fds} : bool :=
-    match fds with
-    | Fcons _ _ _ e fds' => clean e && clean_fds fds'
-    | Fnil => true
-    end.
 
   Definition add_tag (t : fun_tag) (n : nat) (l : list (fun_tag * nat)) : list (fun_tag * nat) :=
     if existsb (fun p => Pos.eqb t (fst p)) l then l else (t, n) :: l.
@@ -337,49 +307,10 @@ Section ApplyN.
     en <- fresh "env" ;;
     ret (Eproj cd c 0%N f (Eproj en c 1%N f (Eapp cd t (en :: args)))).
 
-  Definition both (c2 : ctor_tag) (t : fun_tag) (f : var) (args : list var) : St exp :=
+  Definition both (t : fun_tag) (f : var) (args : list var) : St exp :=
     e1 <- callk clo_tag t f args ;;
     e2 <- callk c2 t f args ;;
     ret (Ecase f [(clo_tag, e1); (c2, e2)]).
-
-  (* A call of a helper whose result is returned is replaced by its body *)
-  Fixpoint expand_tail (c2 : ctor_tag) (ap1 : helpers) (e : exp) {struct e} : St exp :=
-    match e with
-    | Econstr x c ys k => k' <- expand_tail c2 ap1 k ;; ret (Econstr x c ys k')
-    | Ecase x bs =>
-      bs' <- (fix go (bs : list (ctor_tag * exp)) : St (list (ctor_tag * exp)) :=
-                match bs with
-                | [] => ret []
-                | (c, e') :: bs' =>
-                  e'' <- expand_tail c2 ap1 e' ;;
-                  bs'' <- go bs' ;;
-                  ret ((c, e'') :: bs'')
-                end) bs ;;
-      ret (Ecase x bs')
-    | Eproj x c n y k => k' <- expand_tail c2 ap1 k ;; ret (Eproj x c n y k')
-    | Eletapp x f ft ys k => k' <- expand_tail c2 ap1 k ;; ret (Eletapp x f ft ys k')
-    | Efun fds k =>
-      fds' <- expand_tail_fds c2 ap1 fds ;;
-      k' <- expand_tail c2 ap1 k ;;
-      ret (Efun fds' k')
-    | Eapp g ft ys =>
-      match ys, tag_of g ap1 with
-      | f :: args, Some (t, _) => both c2 t f args
-      | _, _ => ret e
-      end
-    | Eprim_val x p k => k' <- expand_tail c2 ap1 k ;; ret (Eprim_val x p k')
-    | Eprim x p ys k => k' <- expand_tail c2 ap1 k ;; ret (Eprim x p ys k')
-    | Ehalt x => ret e
-    end
-  with expand_tail_fds (c2 : ctor_tag) (ap1 : helpers) (fds : fundefs) {struct fds}
-       : St fundefs :=
-    match fds with
-    | Fcons f ft xs e fds' =>
-      e' <- expand_tail c2 ap1 e ;;
-      fds'' <- expand_tail_fds c2 ap1 fds' ;;
-      ret (Fcons f ft xs e' fds'')
-    | Fnil => ret Fnil
-    end.
 
   Fixpoint fresh_list (n : nat) : St (list var) :=
     match n with
@@ -387,14 +318,14 @@ Section ApplyN.
     | S n' => x <- fresh "a" ;; xs <- fresh_list n' ;; ret (x :: xs)
     end.
 
-  Definition apply1_def (c2 : ctor_tag) (t : fun_tag) (n : nat) (h : var) : St fundefs :=
+  Definition apply1_def (t : fun_tag) (n : nat) (h : var) : St fundefs :=
     f <- fresh "f" ;;
     args <- fresh_list n ;;
-    body <- both c2 t f args ;;
+    body <- both t f args ;;
     ret (Fcons h t (f :: args) body Fnil).
 
   (* [h1] is the helper for the tag [tb] *)
-  Definition apply2_def (c2 : ctor_tag) (ta tb t3 : fun_tag) (h1 h : var) : St fundefs :=
+  Definition apply2_def (ta tb : fun_tag) (h1 h : var) : St fundefs :=
     f <- fresh "f" ;;
     a <- fresh "a" ;;
     b <- fresh "b" ;;
@@ -409,25 +340,32 @@ Section ApplyN.
     let fast := Eproj cd2 c2 2%N f (Eproj en2 c2 1%N f (Eapp cd2 t3 [en2; a; b])) in
     ret (Fcons h t3 [f; a; b] (Ecase f [(clo_tag, slow); (c2, fast)]) Fnil).
 
-  Fixpoint make_apply1 (c2 : ctor_tag) (ts : list (fun_tag * nat)) : St (helpers * fundefs) :=
-    match ts with
+  (* The field [n] of a closure *)
+  Definition sel_def (n : N) (h : var) : St fundefs :=
+    f <- fresh "f" ;;
+    x <- fresh "x" ;;
+    x' <- fresh "x" ;;
+    ret (Fcons h ts [f] (Ecase f [(clo_tag, Eproj x clo_tag n f (Ehalt x));
+                                  (c2, Eproj x' c2 n f (Ehalt x'))]) Fnil).
+
+  Fixpoint make_apply1 (l : list (fun_tag * nat)) : St (helpers * fundefs) :=
+    match l with
     | [] => ret ([], Fnil)
-    | (t, n) :: ts' =>
-      r <- make_apply1 c2 ts' ;;
+    | (t, n) :: l' =>
+      r <- make_apply1 l' ;;
       h <- fresh "apply" ;;
-      d <- apply1_def c2 t n h ;;
+      d <- apply1_def t n h ;;
       ret ((t, (n, h)) :: fst r, fundefs_append d (snd r))
     end.
 
-  Fixpoint make_apply2 (c2 : ctor_tag) (t3 : fun_tag)
-           (pairs : list ((fun_tag * (nat * var)) * (fun_tag * (nat * var))))
+  Fixpoint make_apply2 (pairs : list ((fun_tag * (nat * var)) * (fun_tag * (nat * var))))
     : St (list (fun_tag * fun_tag * var) * fundefs) :=
     match pairs with
     | [] => ret ([], Fnil)
     | ((ta, _), (tb, (_, h1))) :: pairs' =>
-      r <- make_apply2 c2 t3 pairs' ;;
+      r <- make_apply2 pairs' ;;
       h <- fresh "apply2" ;;
-      d <- apply2_def c2 ta tb t3 h1 h ;;
+      d <- apply2_def ta tb h1 h ;;
       ret ((ta, tb, h) :: fst r, fundefs_append d (snd r))
     end.
 
@@ -437,30 +375,99 @@ Section ApplyN.
     | x :: l0 => (List.map (fun y => (x, y)) l' ++ all_pairs l0 l')%list
     end.
 
+  (* The program with the helpers, for the functions [fds] and the main expression.
+     [tags]: the tags of the unknown calls. *)
+  Definition apply_prog (tags : list (fun_tag * nat)) (fds : fundefs) (main : exp) : St exp :=
+    _ <- register_tags ;;
+    r <- (match tags with
+          | [] => ret (M.empty var, Fnil)
+          | _ => second_entries fds fds
+          end) ;;
+    let '(w, new) := r in
+    r1 <- make_apply1 (site_tags_fds new tags) ;;
+    let '(ap1, d1) := r1 in
+    let one := List.filter (fun p => Nat.eqb (fst (snd p)) 1) ap1 in
+    r2 <- make_apply2 (all_pairs one one) ;;
+    let '(ap2, d2) := r2 in
+    s0 <- fresh "sel" ;;
+    d3 <- sel_def 0%N s0 ;;
+    s1 <- fresh "sel" ;;
+    d4 <- sel_def 1%N s1 ;;
+    ret (Efun (fundefs_append d1 (fundefs_append d2 (fundefs_append d3 (fundefs_append d4
+                 (fundefs_append (rw_fds w ap1 ap2 s0 s1 new) (rw_fds w ap1 ap2 s0 s1 fds))))))
+              (rw w ap1 ap2 s0 s1 main)).
+
   Definition apply_n (e : exp) : St exp :=
     match e with
-    | Efun fds main =>
-      match site_tags e [] with
-      | [] => ret e
-      | ts =>
-        c2 <- fresh_clo_tag ;;
-        t3 <- fresh_ftag 3%N ;;
-        r1 <- make_apply1 c2 ts ;;
-        let '(ap1, d1) := r1 in
-        let one := List.filter (fun p => Nat.eqb (fst (snd p)) 1) ap1 in
-        r2 <- make_apply2 c2 t3 (all_pairs one one) ;;
-        let '(ap2, d2) := r2 in
-        r <- second_entries fds t3 fds ;;
-        let '(w, new) := r in
-        let fds' := rw_fds w c2 t3 ap1 ap2 fds in
-        let main' := rw w c2 t3 ap1 ap2 main in
-        if clean_fds fds' && clean main' then
-          fds'' <- expand_tail_fds c2 ap1 fds' ;;
-          main'' <- expand_tail c2 ap1 main' ;;
-          ret (Efun (fundefs_append d1 (fundefs_append d2 (fundefs_append new fds''))) main'')
-        else ret e
-      end
-    | _ => ret e
+    | Efun fds main => apply_prog (site_tags e []) fds main
+    | _ => apply_prog (site_tags e []) Fnil e
     end.
+
+  (** What to inline after the pass *)
+
+  Definition is_callk (e : exp) : bool :=
+    match e with
+    | Eproj _ _ 0%N _ (Eproj _ _ 1%N _ (Eapp _ _ _)) => true
+    | _ => false
+    end.
+
+  (* A helper that tests the constructor of its first parameter *)
+  Definition is_dispatch (xs : list var) (e : exp) : bool :=
+    match xs, e with
+    | f :: _, Ecase x [(c, _); (c', _)] => Pos.eqb x f && Pos.eqb c clo_tag && Pos.eqb c' c2
+    | _, _ => false
+    end.
+
+  (* The helper of an unknown call *)
+  Definition is_apply1 (xs : list var) (e : exp) : bool :=
+    match e with
+    | Ecase _ [(_, e1); (_, e2)] => is_dispatch xs e && is_callk e1 && is_callk e2
+    | _ => false
+    end.
+
+  Definition is_true (o : option bool) : bool :=
+    match o with
+    | Some true => true
+    | _ => false
+    end.
+
+  (* The helpers of unknown calls, the small functions, the functions that only build a
+     closure, and whether the current function is a second entry *)
+  Definition ap_st : Type := M.t bool * M.t bool * M.t bool * bool.
+
+  Definition ap_init : ap_st := (M.empty bool, M.empty bool, M.empty bool, false).
+
+  (* Tail calls of the helpers of unknown calls are inlined. In a second entry, the call of
+     the function that builds the closure is inlined, and the tail call of a small function. *)
+  Definition InlineApply (bound : nat) : InlineHeuristic ap_st :=
+    {| update_funDef :=
+         fun (fds : fundefs) (sigma : r_map) (s : ap_st) =>
+           let '(hs, sm, cu, b) := s in
+           let s' :=
+               (fix upd (fds : fundefs) (hs sm cu : M.t bool) : ap_st :=
+                  match fds with
+                  | Fcons f t xs e fds' =>
+                    upd fds' (if is_apply1 xs e then M.set f true hs else hs)
+                        (if Nat.leb (size e) bound then M.set f true sm else sm)
+                        (match curry_target e with
+                         | Some _ => M.set f true cu
+                         | None => cu
+                         end)
+                  | Fnil => (hs, sm, cu, b)
+                  end) fds hs sm cu in
+           (s', s');
+       update_inFun :=
+         fun (f : var) (t : fun_tag) (xs : list var) (e : exp) (sigma : r_map) (s : ap_st) =>
+           let '(hs, sm, cu, _) := s in
+           if is_dispatch xs e then ap_init else (hs, sm, cu, Pos.eqb t t3);
+       update_App :=
+         fun (f : var) (t : fun_tag) (ys : list var) (s : ap_st) =>
+           let '(hs, sm, cu, b) := s in
+           ((hs, sm, cu, false), is_true (M.get f hs) || (b && is_true (M.get f sm)));
+       update_letApp :=
+         fun (f : var) (t : fun_tag) (ys : list var) (s : ap_st) =>
+           let '(hs, sm, cu, b) := s in
+           ((hs, sm, cu, false), s, b && is_true (M.get f cu))
+    |}.
 
 End ApplyN.
