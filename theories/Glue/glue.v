@@ -28,6 +28,7 @@ Require Import LambdaANF.term
                glue_utils.
 
 From MetaRocq.Utils Require Import bytestring MRString.
+From MetaRocq.Erasure Require EProgram.
 
 Notation Tcons := cons.
 Notation Tnil := nil.
@@ -488,7 +489,46 @@ Section L1Types.
                   | _ => "" (* TODO error handling *)
                   end) ctx.
 
+  (* The constructors of the inductive [ind] in the order of the compiled program: the
+     mapping of the inductives given with [CertiRocq Extract Inductives] (e.g. bool's,
+     [ 1 0 ], which swaps true and false) reorders them, as the erasure does, and the
+     ordinals of the constructors in C follow that order. [lookup_ctor_tags] and
+     [reorder_list] are [lookup_inductive_assoc] and [reorder_list] of MetaRocq's
+     EReorderCstrs, which the glue does not require: its extraction would then refer
+     to modules that the plugins do not extract. *)
+  Fixpoint lookup_ctor_tags (mapping : EProgram.inductives_mapping) (ind : inductive)
+           : option (list nat) :=
+    match mapping with
+    | nil => None
+    | (ind', (_, tags)) :: mapping' =>
+      if eq_inductive ind ind' then Some tags else lookup_ctor_tags mapping' ind
+    end.
+
+  (* The elements of [l] at the indices [tags], or [l] if one is missing *)
+  Definition reorder_list {A} (tags : list nat) (l : list A) : list A :=
+    let fix aux tags :=
+      match tags with
+      | nil => Some nil
+      | t :: tags' =>
+        match nth_error l t, aux tags' with
+        | Some x, Some l' => Some (x :: l')
+        | _, _ => None
+        end
+      end in
+    match aux tags with
+    | Some l' => l'
+    | None => l
+    end.
+
+  Definition ctors_in_order (mapping : EProgram.inductives_mapping) (ind : inductive)
+             (ctors : list Ast.Env.constructor_body) : list Ast.Env.constructor_body :=
+    match lookup_ctor_tags mapping ind with
+    | None => ctors
+    | Some tags => reorder_list tags ctors
+    end.
+
   Fixpoint get_single_types
+           (mapping : EProgram.inductives_mapping)
            (gs : Ast.Env.global_declarations)
            : list ty_info :=
     match gs with
@@ -508,9 +548,13 @@ Section L1Types.
                            ; ty_inductive :=
                                {| inductive_mind := name ; inductive_ind := i |}
                            ; ty_params := context_names (rev (Ast.Env.ind_params b))
+                           ; ty_ctors :=
+                               ctors_in_order mapping
+                                 {| inductive_mind := name ; inductive_ind := i |}
+                                 (Ast.Env.ind_ctors o)
                            |}) (enumerate_nat (Ast.Env.ind_bodies b)) in
-          tys ++ get_single_types gs'
-      | None => get_single_types gs'
+          tys ++ get_single_types mapping gs'
+      | None => get_single_types mapping gs'
       end
     end.
 
@@ -518,7 +562,8 @@ Section L1Types.
   Definition propagate_types
              (gs : Ast.Env.global_declarations)
              : glueM (list (ind_L1_tag * ty_info)) :=
-    let singles := get_single_types gs in
+    opts <- ask ;;
+    let singles := get_single_types (inductives_mapping opts) gs in
     let res := enumerate_pos singles in
     let ienv : ind_L1_env := set_list res (M.empty _) in
     put_ind_L1_env ienv ;;
@@ -650,9 +695,9 @@ Section Printers.
     let '(itag, {| ty_name := name
                  ; ty_body := b
                  ; ty_inductive := ind
-                 ; ty_params := params |}) := info in
+                 ; ty_params := params
+                 ; ty_ctors := ctors |}) := info in
     let basename := Ast.Env.ind_name b in
-    let ctors := Ast.Env.ind_ctors b in
     pnameM <- get_print_env itag ;;
     gtnameM <- get_get_tag_env itag ;;
     cnnameM <- get_ctor_names_env itag ;;
@@ -670,7 +715,7 @@ Section Printers.
         (* We need the maximum arity of all the ctors because
           we will declare an array for the arguments of the constructor
           of the resulting value from the eliminator *)
-        let max_ctor_arity : nat := get_max_ctor_arity (Ast.Env.ind_ctors b) in
+        let max_ctor_arity : nat := get_max_ctor_arity ctors in
 
         (* if none of the constructors take any args *)
         let won't_take_args : bool := Nat.eqb max_ctor_arity 0 in
@@ -931,9 +976,9 @@ Section CtorArrays.
            : glueM defs :=
     match tys with
     | nil => ret nil
-    | (tag, {| ty_name := kn; ty_body := b |}) :: tys' =>
+    | (tag, {| ty_name := kn; ty_ctors := ctors |}) :: tys' =>
         rest <- make_name_arrays tys' ;;
-        def <- make_name_array tag kn (Ast.Env.ind_ctors b) ;;
+        def <- make_name_array tag kn ctors ;;
         ret (def :: rest)
     end.
 
@@ -973,14 +1018,14 @@ Section CtorEnumTag.
           : glueM defs :=
     match tys with
     | nil => ret nil
-    | (itag, {| ty_name := kn ; ty_body := one |}) :: tys' =>
+    | (itag, {| ty_name := kn ; ty_ctors := ctors |}) :: tys' =>
         _b <- gensym "b" ;;
         _t <- gensym "t" ;;
         _v <- gensym "v" ;;
         let (_is_ptr, ty_is_ptr) := is_ptr_info toolbox in
         let (_guo, ty_guo) := get_unboxed_ordinal_info toolbox in
         let (_gbo, ty_gbo) := get_boxed_ordinal_info toolbox in
-        let (boxed, unboxed) := match_ordinals_with_tag (Ast.Env.ind_ctors one) 0 0 0 in
+        let (boxed, unboxed) := match_ordinals_with_tag ctors 0 0 0 in
         let (vars, body) := match boxed, unboxed with
           | nil, nil => (* if there are no constructors, just return 0 *)
              (nil, Sreturn (Some (Econst_int (Int.repr 0) uval)))
@@ -1140,7 +1185,7 @@ Section CConstructors.
           | Some info =>
               s' <- constructors_from_ctors
                       (ty_name info)
-                      (process_ctors (Ast.Env.ind_ctors ty)) ;;
+                      (process_ctors (ty_ctors info)) ;;
               rest <- constructors_for_tys tys' ;;
               ret (app s' rest)
           end
