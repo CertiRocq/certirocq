@@ -9,7 +9,19 @@ typedef value primintcarry;
 typedef value primintpair;
 typedef primint primcompare; // Lt (-1) | Eq (0) | Gt (1) (as primints)
 
+struct thread_info;
+
 extern primbool mk_bool(int);
+
+/* Ensures that n words can be allocated, collecting if needed. The heap
+   values roots[0..nroots) (at most MAX_ARGS), which a primitive still needs
+   after the allocation, are kept alive and updated: the code calling the
+   primitive keeps its own live values in its frame, but not the primitive's
+   copies of its arguments. */
+extern void prim_reserve(struct thread_info *ti, uintnat n, value *roots,
+                         uintnat nroots);
+
+/* The pair (x, y), keeping x and y alive if it collects. */
 extern value mk_pair(struct thread_info *ti, value x, value y);
 
 extern primint prim_int63_add(primint x, primint y);

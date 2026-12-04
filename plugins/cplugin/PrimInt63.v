@@ -13,7 +13,7 @@ CertiRocq Register [
   Corelib.Numbers.Cyclic.Int63.PrimInt63.head0 => "prim_int63_head0",
   Corelib.Numbers.Cyclic.Int63.PrimInt63.tail0 => "prim_int63_tail0",
   Corelib.Numbers.Cyclic.Int63.PrimInt63.compare => "prim_int63_compare",
-  Corelib.Numbers.Cyclic.Int63.PrimInt63.compares => "prim_int63_compare",
+  Corelib.Numbers.Cyclic.Int63.PrimInt63.compares => "prim_int63_compares",
   Corelib.Numbers.Cyclic.Int63.PrimInt63.asr => "prim_int63_asr",
   Corelib.Numbers.Cyclic.Int63.PrimInt63.subc => "prim_int63_subc" with tinfo,
   Corelib.Numbers.Cyclic.Int63.PrimInt63.sub => "prim_int63_sub",

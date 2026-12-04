@@ -35,7 +35,7 @@ Definition stackFrameId : ident := 9%positive.
 Definition nextId       : ident := 10%positive.
 Definition rootId       : ident := 11%positive.
 Definition prevId       : ident := 12%positive.
-(* The functions of [gc_stack.h] that the code calls *)
+(* The functions of [certirocq_gc.h] that the code calls *)
 Definition gcRootsId    : ident := 13%positive.
 Definition isPtrId      : ident := 14%positive.
 (* The variables of a C function. [allocId] is also the variable for [tinfo->alloc]. *)
@@ -863,7 +863,7 @@ Definition external (name : string) (params : list type) (res : type) : globdef 
   Gfun (External (EF_external (String.to_string name) (signature_of_type params res cc_default))
                  params res cc_default).
 
-(* The functions of [gc_stack.h] that the code calls *)
+(* The functions of [certirocq_gc.h] that the code calls *)
 Definition runtime_defs : list (ident * globdef fundef type) :=
   [ (gcRootsId, external "garbage_collect_with_roots" gc_roots_params tvoid);
     (isPtrId, external "certirocq_is_ptr" is_ptr_params tbool) ].

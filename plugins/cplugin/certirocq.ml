@@ -366,22 +366,42 @@ let fix_set u =
   Obj.set_field block 0 (Obj.magic u);
   block
 
+(* A universe (UnivLvl.t) is a non-empty set of level expressions *)
+let fix_univlvl (u : Obj.t) : Obj.t =
+  let block = Obj.new_block 0 1 in
+  Obj.set_field block 0 (fix_set u);
+  block
+
 let fix_univ u =
   let open Universes0.Universe in
-  let fix_ues ues : Obj.t =
-    let block = Obj.new_block 0 1 in
-    Obj.set_field block 0 (Obj.magic ues);
-    block
-  in
-  let fix_neues neues : Obj.t =
-    let ues = fix_ues neues in
-    let block = Obj.new_block 0 1 in
-    Obj.set_field block 0 ues;
-    block
-  in
   (* Universe.t is the record {s : Sort.t; l : UnivLvl.t}: only the
      level set [l] needs its representation fixed. *)
-  { u with l = Obj.magic (fix_neues u.l) }
+  { u with l = Obj.magic (fix_univlvl (Obj.repr u.l)) }
+
+(* Instances are lists of universes *)
+let fix_instance u =
+  Obj.magic (List.map fix_univlvl (Obj.magic u))
+
+(* Raw AVL trees: Leaf | Node of height * tree * elt * tree *)
+let rec fix_tree fix_elt (t : Obj.t) : Obj.t =
+  if Obj.is_int t then t
+  else begin
+    let block = Obj.new_block (Obj.tag t) 4 in
+    Obj.set_field block 0 (Obj.field t 0);
+    Obj.set_field block 1 (fix_tree fix_elt (Obj.field t 1));
+    Obj.set_field block 2 (fix_elt (Obj.field t 2));
+    Obj.set_field block 3 (fix_tree fix_elt (Obj.field t 3));
+    block
+  end
+
+(* Constraints relate two universes: ((l, d), r) *)
+let fix_constraint (c : Obj.t) : Obj.t =
+  let ld = Obj.field c 0 in
+  Obj.repr ((fix_univlvl (Obj.field ld 0), Obj.field ld 1),
+            fix_univlvl (Obj.field c 1))
+
+let fix_constraint_set cstrs =
+  fix_set (fix_tree fix_constraint (Obj.repr cstrs))
 
 let fix_term (p : Ast0.term) : Ast0.term =
   let open Ast0 in
@@ -389,7 +409,10 @@ let fix_term (p : Ast0.term) : Ast0.term =
   let open List in
   let rec aux p =
   match p with
-  | Coq_tRel _ | Coq_tVar _ | Coq_tConst _ | Coq_tInd _ | Coq_tConstruct _ -> p
+  | Coq_tRel _ | Coq_tVar _ -> p
+  | Coq_tConst (kn, u) -> Coq_tConst (kn, fix_instance u)
+  | Coq_tInd (ind, u) -> Coq_tInd (ind, fix_instance u)
+  | Coq_tConstruct (ind, k, u) -> Coq_tConstruct (ind, k, fix_instance u)
   | Coq_tEvar (k, l) -> Coq_tEvar (k, map aux l)
   | Coq_tUniv u -> Coq_tUniv (fix_univ u)
   | Coq_tCast (t, k, t') -> Coq_tCast (aux t, k, aux t')
@@ -404,9 +427,10 @@ let fix_term (p : Ast0.term) : Ast0.term =
   | Coq_tInt i -> p
   | Coq_tFloat f -> p
   | Coq_tString s -> p
-  | Coq_tArray (u, v, def, ty) -> Coq_tArray (u, map aux v, aux def, aux ty)
+  | Coq_tArray (u, v, def, ty) ->
+    Coq_tArray (Obj.magic (fix_univlvl (Obj.repr u)), map aux v, aux def, aux ty)
   and aux_pred { puinst = puinst; pparams = pparams; pcontext = pcontext; preturn = preturn } =
-    { puinst; pparams = map aux pparams; pcontext; preturn = aux preturn }
+    { puinst = fix_instance puinst; pparams = map aux pparams; pcontext; preturn = aux preturn }
   and aux_branch { bcontext = bcontext; bbody = bbody } =
     { bcontext; bbody = aux bbody }
   and aux_def { dname = dname; dtype = dtype; dbody = dbody; rarg = rarg } =
@@ -430,10 +454,11 @@ open Universes0
 
 let fix_ulvls_decl = function
   | Levels.Monomorphic_ctx -> Levels.Monomorphic_ctx
-  | Levels.Polymorphic_ctx (names, set) -> Levels.Polymorphic_ctx (names, Obj.magic (fix_set set))
+  | Levels.Polymorphic_ctx (names, cstrs) ->
+    Levels.Polymorphic_ctx (names, Obj.magic (fix_constraint_set cstrs))
 
 let fix_ulvls (levels, cstrs) =
-  (Obj.magic (fix_set levels), Obj.magic (fix_set cstrs))
+  (Obj.magic (fix_set levels), Obj.magic (fix_constraint_set cstrs))
 
 let fix_declarations decls =
   let open Ast0.Env in
@@ -558,7 +583,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
   let compile opts term imports =
     let debug = opts.debug in
     let options = make_pipeline_options opts in
-    let runtime_imports = [FromLibrary ("gc_stack.h", None)] in
+    let runtime_imports = [FromLibrary ("certirocq_gc.h", None)] in
     let curlib = Sys.getcwd () in
     let imports = List.map (fun i ->
       match i with
@@ -720,7 +745,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
       let l = make_rt_file "certirocq_run_main.o" :: imports' in
       String.concat " " l
     in
-    let gc_stack_o = make_rt_file "gc_stack.o" in
+    let gc_stack_o = make_rt_file "gc_stack.o" ^ " " ^ make_rt_file "certirocq_gc.o" in
     debug_msg debug (Printf.sprintf "Executing command: %s" cmd);
     match Unix.system cmd with
     | Unix.WEXITED 0 ->
@@ -892,7 +917,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
   let template name =
     Printf.sprintf "\nvalue %s ()\n { struct thread_info* tinfo = make_tinfo(); return %s_body(tinfo); }\n" name name
   let template_header name =
-    Printf.sprintf "#include <gc_stack.h>\nextern value %s ();\n" name
+    Printf.sprintf "#include <certirocq_gc.h>\nextern value %s ();\n" name
 
   let write_c_driver opts name =
     let fname = make_fname opts (opts.filename ^ ".c") in
@@ -954,7 +979,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
       let l = imports' in
       String.concat " " l
     in
-    let gc_stack_o = make_rt_file "gc_stack.o" in
+    let gc_stack_o = make_rt_file "gc_stack.o" ^ " " ^ make_rt_file "certirocq_gc.o" in
     debug_msg debug (Printf.sprintf "Executing command: %s" cmd);
     let packages = ["rocq-runtime"; "rocq-runtime.plugins.ltac"; "rocq-metarocq-template.extractable";
       "rocq-runtime.interp"; "rocq-runtime.kernel"; "rocq-runtime.library"; "rocq-certirocq-vanilla.plugin"] in
