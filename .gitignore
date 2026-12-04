@@ -87,3 +87,6 @@ bootstrap/certirocqchk/glue.*
 bootstrap/certirocqc/glue.*
 # Scratch files of the rocq-mcp proof server
 rocq_mcp_cache_*
+
+# Cached nix-shell environment of .nix/env-exec
+.nix/shell-env
