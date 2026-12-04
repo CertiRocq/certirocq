@@ -260,6 +260,9 @@ Record ty_info : Type :=
     ; ty_body      : Template.Ast.Env.one_inductive_body
     ; ty_inductive : inductive
     ; ty_params    : list string
+    (* The constructors of [ty_body] in the order of the compiled program, which the
+       mapping of inductives (CertiRocq Extract Inductives) can change *)
+    ; ty_ctors     : list Template.Ast.Env.constructor_body
     }.
 
 (* A record that holds information about Coq constructors.
