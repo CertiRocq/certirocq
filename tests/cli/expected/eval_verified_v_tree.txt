@@ -1,0 +1,1 @@
+= (Node (Node Leaf Red Leaf) Blue (Node Leaf Green (Node Leaf Red Leaf)))

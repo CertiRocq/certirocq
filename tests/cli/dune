@@ -1,6 +1,7 @@
-; The tests of the certirocq command (run.sh), on small programs of the benchmarks,
-; compiled (the libraries of this theory) or interpreted (source/Programs.v, a copy of
-; Programs.v without a .vo).
+; The tests of the certirocq command (run.sh), on small programs of the benchmarks
+; and on values of first-order inductive types (Verified.v), compiled (the libraries
+; of this theory) or interpreted (source/Programs.v, a copy of Programs.v without a
+; .vo).
 ;
 ; As the tests of the bootstrapped plugins, the rule uses the theories and the plugins
 ; of the build directory, without installing them: the command passes the -Q options of
@@ -9,7 +10,7 @@
 ; the vanilla plugin, whose interfaces it needs.
 (rocq.theory
  (name CertiRocq.Tests.cli)
- (modules Programs Benchmarks Flags)
+ (modules Programs Benchmarks Flags Verified)
  (theories Stdlib Flocq MenhirLib compcert CertiRocq.Tests.lib))
 
 (rule
@@ -20,6 +21,7 @@
   Programs.vo
   Benchmarks.vo
   Flags.vo
+  Verified.vo
   source/Programs.v
   (glob_files expected/*.txt)
   %{bin:certirocq}

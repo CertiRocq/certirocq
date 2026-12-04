@@ -17,23 +17,13 @@ From MetaRocq.ErasurePlugin Require ErasureFirstorder.
 From CertiRocq.LambdaBox_to_LambdaANF Require Import common anf_convert_env.
 Require Import LambdaANF.term.
 From CertiRocq Require Import pipeline_correctness.
+From CertiRocq Require Export readback_defs.
 
 Import ListNotations.
 
 (** ** Constructors of tags *)
 
-(** The constructor of the tag [tg]: the first constructor of [tgm] that [dcon_to_tag]
-    maps to [tg]. *)
-Definition has_tag (tgm : conId_map) (tg : ctor_tag) (e : dcon * ind_tag * ctor_tag) : bool :=
-  let '(dc, _, _) := e in
-  match dcon_to_tag dc tgm with
-  | Some tg' => Pos.eqb tg' tg
-  | None => false
-  end.
-
-Definition tag_to_dcon (tgm : conId_map) (tg : ctor_tag) : option dcon :=
-  option_map (fun '(dc, _, _) => dc) (find (has_tag tgm tg) tgm).
-
+(** [tag_to_dcon] finds the constructor of a tag ([readback_defs.v]) *)
 Lemma tag_to_dcon_spec tgm dc tg :
   inj_conIdMap tgm -> dcon_to_tag dc tgm = Some tg -> tag_to_dcon tgm tg = Some dc.
 Proof.
@@ -53,39 +43,9 @@ Qed.
 Section Readback.
   Context (tgm : conId_map).
 
-  (** The erased value that the LambdaANF value [v] represents: a tree of constructors.
-      Functions are not read back. *)
-  Fixpoint readback_val (v : val) : option EAst.term :=
-    match v with
-    | Vconstr tag vs =>
-      match tag_to_dcon tgm tag with
-      | Some (ind, c) =>
-        let fix readback_vals (vs : list val) : option (list EAst.term) :=
-          match vs with
-          | [] => Some []
-          | v :: vs =>
-            match readback_val v, readback_vals vs with
-            | Some t, Some ts => Some (t :: ts)
-            | _, _ => None
-            end
-          end in
-        option_map (EAst.tConstruct ind (N.to_nat c)) (readback_vals vs)
-      | None => None
-      end
-    | Vprim p => Some (EAst.tPrim (prim_val_of_primitive_value p))
-    | _ => None
-    end.
-
-  (** The readback of the arguments of a constructor *)
-  Fixpoint readback_vals (vs : list val) : option (list EAst.term) :=
-    match vs with
-    | [] => Some []
-    | v :: vs =>
-      match readback_val v, readback_vals vs with
-      | Some t, Some ts => Some (t :: ts)
-      | _, _ => None
-      end
-    end.
+  (** [readback_val] and [readback_vals]: see [readback_defs.v] *)
+  Local Notation readback_val := (readback_defs.readback_val tgm).
+  Local Notation readback_vals := (readback_defs.readback_vals tgm).
 
   Lemma readback_val_constr tag vs :
     readback_val (Vconstr tag vs) =

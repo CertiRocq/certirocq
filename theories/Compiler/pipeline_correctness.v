@@ -381,12 +381,6 @@ Qed.
 
 (** ** The end-to-end theorem *)
 
-(** The erased program computed by the pipeline *)
-Definition erased_program (o : Options) (p : Ast.Env.program)
-  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
-  (hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o)) : eprogram :=
-  erase_program [] (erasure_config o) (lbox_optimizations o) (Pipeline_utils.inductives_mapping o) p hwt hmap.
-
 (** [erased_program] without inductives mapping, for any guard ([erase_program_wt],
     [erased_wt]: see [pipeline_defs.v]) *)
 Section ErasedWt.
@@ -411,10 +405,6 @@ Proof.
     no_lbox_optimizations) _ _).
 Qed.
 End ErasedWt.
-
-(** The map from (erased) constructors to LambdaANF constructor tags *)
-Definition erased_tag_map (o : Options) (p : Ast.Env.program) hwt hmap : conId_map :=
-  top_tgm default_ctor_tag default_ind_tag (inductive_env_east (erased_program o p hwt hmap).1).
 
 (** The observational relation of the erasure pipeline, relating the values of the source
     and erased programs *)

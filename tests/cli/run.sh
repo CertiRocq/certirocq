@@ -3,7 +3,9 @@
 # (Programs.v) and on benchmarks of tests/lib (Benchmarks.v), loaded compiled (a .vo,
 # or a module of the load path) or interpreted (source/Programs.v, without a .vo):
 #
-# - the values that `certirocq eval` prints, against expected/eval_NAME.txt;
+# - the values that `certirocq eval` prints, against expected/eval_NAME.txt, and
+#   those that `certirocq eval --verified` reads back with the verified readback
+#   (Verified.v);
 # - the output of `certirocq check`, against expected/check_NAME.txt;
 # - the executables that `certirocq compile` builds, in several variants
 #   (optimization levels, CPS, CompCert, --verified), which must run;
@@ -76,6 +78,22 @@ expect_output() {
     fi
 }
 
+# expect_message NAME MESSAGE ARGS...: certirocq ARGS... succeeds, and its output or
+# its errors contain MESSAGE
+expect_message() {
+    name=$1
+    message=$2
+    shift 2
+    TOTAL=$((TOTAL + 1))
+    if ! certirocq "$@"; then
+        fail "$name: certirocq $1 failed" "$TMP/$name.out" "$TMP/$name.err"
+    elif ! grep -q -F -e "$message" "$TMP/$name.out" "$TMP/$name.err"; then
+        fail "$name: the output does not say \"$message\"" "$TMP/$name.out" "$TMP/$name.err"
+    else
+        pass "$name"
+    fi
+}
+
 # expect_program NAME LIB DEF ARGS...: certirocq compile ARGS... LIB DEF (LIB alone
 # when DEF is empty) builds an executable, which runs and exits with code 0
 expect_program() {
@@ -118,10 +136,24 @@ done
 for d in vs_easy binom color; do
     expect_output "eval_$d" "eval_$d" eval CertiRocq.Tests.cli.Benchmarks "$d"
 done
-# The verified pipeline, with its own representation of booleans, gives the same value
+# The verified pipeline, with its own representation of booleans, gives the same value,
+# which the verified readback does not read: lists have a parameter of type Type
 expect_output eval_verified_demo2 eval_demo2 eval --verified Programs.vo demo2
+expect_message eval_verified_fallback "read back without proof" eval --verified Programs.vo demo2
 # Interpreted, the value is printed with the notations of the file
 expect_output eval_source_demo1 eval_source_demo1 eval source/Programs.v demo1
+
+# The verified readback reads back the values of first-order inductive types (Verified.v)
+for d in v_color v_z v_wrap v_tree v_shape v_boxed; do
+    expect_output "eval_verified_$d" "eval_verified_$d" eval --verified Verified.vo "$d"
+done
+# as the unverified one does, except for the unboxed constructors of v_wrap and v_boxed,
+# which it reads as blocks
+for d in v_color v_z v_tree v_shape; do
+    expect_output "eval_$d" "eval_verified_$d" eval Verified.vo "$d"
+done
+expect_message eval_verified_readback "Verified readback executed" \
+    eval -v --verified --time Verified.vo v_shape
 
 # Checking
 

@@ -22,6 +22,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils.
 From MetaRocq.Erasure Require EAst.
 From MetaRocq.ErasurePlugin Require Import ErasureCorrectness Readback.
 From MetaRocq.ErasurePlugin Require ErasureFirstorder.
+From CertiRocq Require Export readback_unbox_defs.
 
 Import ListNotations.
 
@@ -30,61 +31,12 @@ Section Readback.
 
   Notation unboxable ind := (ErasureFirstorder.is_unboxable_ctor Σer ind 0).
 
-  (** The readback of the arguments [args] of a constructor of type [ty], with [rb] *)
-  Fixpoint readback_args_with (rb : term -> EAst.term -> option term) (lfuel : nat)
-    (ty : term) (args : list EAst.term) : option (list term) :=
-    match args with
-    | [] => Some []
-    | a :: args =>
-      match skip_lets lfuel ty with
-      | tProd _ A B =>
-        match rb A a with
-        | Some a' => option_map (cons a') (readback_args_with rb lfuel (subst10 a' B) args)
-        | None => None
-        end
-      | _ => None
-      end
-    end.
-
-  Fixpoint readback_unboxed_at (fuel : nat) (T : term) (t : EAst.term) : option term :=
-    match fuel with
-    | 0 => None
-    | S fuel =>
-      match decompose_app T with
-      | (tInd ind u, l) =>
-        if unboxable ind then
-          (* [t] is the argument of the unboxed constructor *)
-          match lookup_constructor Σ ind 0 with
-          | Some (mdecl, idecl, cdecl) =>
-            let pars := firstn mdecl.(ind_npars) l in
-            match skip_lets (cstr_fuel mdecl cdecl) (cstr_args_type mdecl cdecl ind 0 u pars) with
-            | tProd _ A _ =>
-              option_map (fun a => mkApps (tConstruct ind 0 u) (pars ++ [a]))
-                (readback_unboxed_at fuel A t)
-            | _ => None
-            end
-          | None => None
-          end
-        else
-          match t with
-          | EAst.tConstruct ind' n args =>
-            match lookup_constructor Σ ind' n with
-            | Some (mdecl, idecl, cdecl) =>
-              let pars := firstn mdecl.(ind_npars) l in
-              option_map (fun args' => mkApps (tConstruct ind' n u) (pars ++ args'))
-                (readback_args_with (readback_unboxed_at fuel) (cstr_fuel mdecl cdecl)
-                  (cstr_args_type mdecl cdecl ind' n u pars) args)
-            | None => None
-            end
-          | _ => None
-          end
-      | _ => None
-      end
-    end.
+  (** [readback_args_with] and [readback_unboxed_at]: see [readback_unbox_defs.v] *)
+  Local Notation readback_unboxed_at := (readback_unbox_defs.readback_unboxed_at Σ Σer).
 
   (** ** Fuel *)
 
-  Lemma readback_args_with_mono (rb rb' : term -> EAst.term -> option term) lfuel ty args x :
+  Lemma readback_args_with_mono {V} (rb rb' : term -> V -> option term) lfuel ty args x :
     (forall A a x, rb A a = Some x -> rb' A a = Some x) ->
     readback_args_with rb lfuel ty args = Some x ->
     readback_args_with rb' lfuel ty args = Some x.
@@ -104,7 +56,7 @@ Section Readback.
     destruct fuel' as [|fuel']; [lia|]. intros hle h.
     have IH' : forall A a x, readback_unboxed_at fuel A a = Some x ->
       readback_unboxed_at fuel' A a = Some x by intros; apply IH => //; lia.
-    move: h. cbn [readback_unboxed_at]. destruct decompose_app as [[] l] => //.
+    move: h. cbn [readback_unbox_defs.readback_unboxed_at]. destruct decompose_app as [[] l] => //.
     destruct ErasureFirstorder.is_unboxable_ctor.
     - destruct lookup_constructor as [[[mdecl idecl] cdecl]|] => //.
       destruct skip_lets => //. destruct (readback_unboxed_at fuel _ t) eqn:ht => //=.
@@ -197,7 +149,7 @@ Section Readback.
     - intros T' ind n u l args mdecl idecl cdecl hT hl hnp hunb _ [m IH].
       exists (S m). intros [|fuel] hfuel; [lia|]. have hm : m <= fuel by lia.
       rewrite /compile_unboxed (compile_value_box_constructor _ _ _ _ _ _ _ _ hl hnp).
-      cbn [readback_unboxed_at]. rewrite hT.
+      cbn [readback_unbox_defs.readback_unboxed_at]. rewrite hT.
       destruct (unboxable ind) eqn:hu.
       + (* the constructor was unboxed *)
         destruct (hunb eq_refl) as [-> hlen]. destruct args as [|a [|]] => //.

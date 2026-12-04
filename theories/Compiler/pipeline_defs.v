@@ -1,8 +1,9 @@
 (** * Definitions on the programs of [CertiRocq_pipeline] used by the compiler
 
     The definitions of [pipeline_correctness.v] that the compiler (e.g. [CertiRocq CompileIO],
-    see [pipeline_fo.v]) uses: this file imports no proof file, so that building the compiler
-    does not check the correctness proofs. [pipeline_correctness.v] exports it. *)
+    see [pipeline_fo.v]) and the readback of the plugins ([readback_defs.v]) use: this file
+    imports no proof file, so that building the compiler does not check the correctness
+    proofs. [pipeline_correctness.v] exports it. *)
 
 From Stdlib Require Import ZArith NArith List.
 Require Import Common.Common Common.compM Common.Pipeline_utils.
@@ -14,8 +15,8 @@ From MetaRocq.ErasurePlugin Require Import Erasure.
 From MetaRocq.Template Require TemplateProgram.
 From MetaRocq.TemplatePCUIC Require TemplateToPCUIC.
 From MetaRocq.PCUIC Require PCUICAst PCUICProgram.
-From CertiRocq.LambdaBox_to_LambdaANF Require Import common fuel_sem.
-Require Import LambdaANF.term LambdaANF.state LambdaANF.eval.
+From CertiRocq.LambdaBox_to_LambdaANF Require Import common fuel_sem anf_convert_env.
+Require Import LambdaANF.term LambdaANF.state LambdaANF.eval LambdaANF.toplevel.
 From CertiRocq Require Import metarocq_pipeline pipeline.
 
 (** ** Observations *)
@@ -58,6 +59,17 @@ Definition anf_program_of (e : exp) (data : comp_data) : LambdaANF_FullTerm :=
    state.fenv data, M.empty _, e).
 
 (** ** Erasure *)
+
+(** The erased program computed by the pipeline *)
+Definition erased_program (o : Options) (p : Ast.Env.program)
+  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+  (hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o)) : eprogram :=
+  erase_program [] (erasure_config o) (lbox_optimizations o) (Pipeline_utils.inductives_mapping o)
+    p hwt hmap.
+
+(** The map from (erased) constructors to LambdaANF constructor tags *)
+Definition erased_tag_map (o : Options) (p : Ast.Env.program) hwt hmap : conId_map :=
+  top_tgm default_ctor_tag default_ind_tag (inductive_env_east (erased_program o p hwt hmap).1).
 
 (** [erased_program] without inductives mapping, for any guard *)
 Section ErasedWt.
