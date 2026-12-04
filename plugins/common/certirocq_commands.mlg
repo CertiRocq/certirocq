@@ -118,6 +118,7 @@ ARGUMENT EXTEND cargs
 | [ "--entry-point" string(s) ] -> { ENTRY_POINT(s) }
 | [ "--c-backend" ] -> { C_BACKEND }
 | [ "--lbox-opt" preident(s) ] -> { LBOX_OPT(s) }
+| [ "--verified" ] -> { VERIFIED }
 END
 
 VERNAC ARGUMENT EXTEND extract_cnst

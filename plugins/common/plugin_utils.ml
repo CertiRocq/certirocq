@@ -83,6 +83,7 @@ Valid options:\n\
 --bypass-qed               : Allow quotation to inspect Qed-opaque constants.\n\
 --build-dir DIR            : Write generated files under DIR.\n\
 --entry-point S            : Use S as the generated top-level function name.\n\
+--verified                 : Use only the verified passes (direct style, untyped and safe erasure), without the constants implemented in C and the representations of inductives registered with the plugin. To compile and link, CompCert is required.\n\
 \n\n\
 To compile Gallina constants to specific C functions use:\n\
    CertiRocq Compile <options> <gid> Extract Constants [ constant1 => \"c_function1\", ... , constantN => \"c_functionN\" ] Include [ \"file1.h\" , Library \"runtime_header.h\", ... , Absolute \"fileM.h\" ].\n\

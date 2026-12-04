@@ -112,6 +112,11 @@ let register (prims : prim list) (imports : import list) : unit =
 let get_global_prims () = fst !global_registers
 let get_global_includes () = snd !global_registers
 
+(* The constants implemented in C and their headers, registered with the plugin: none
+   for the verified pipeline (nor unboxed constructors, see [global_unboxed]) *)
+let global_prims (opts : options) = if opts.verified then [] else get_global_prims ()
+let global_includes (opts : options) = if opts.verified then [] else get_global_includes ()
+
 (* Extract Inductive *)
 
 let global_inductive_registers =
@@ -151,6 +156,9 @@ let register_unboxed (cs : (string * string) list) : unit =
   Lib.add_leaf (global_unboxed_registers_input cs)
 
 let get_global_unboxed () = !global_unboxed_registers
+
+(* The registered unboxed constructors: none for the verified pipeline *)
+let global_unboxed (opts : options) = if opts.verified then [] else get_global_unboxed ()
 
 (* Extract Inline *)
 
@@ -328,13 +336,13 @@ let make_pipeline_options ?(unboxing = true) (opts : options) =
   let debug  = opts.debug in
   let anf_variant = nat_of_caml_int opts.anf_variant in
   let toplevel_name = bytestring_of_string opts.toplevel_name in
-  let prims = get_global_prims () @ opts.prims in
+  let prims = global_prims opts @ opts.prims in
   let prims = quote_prims prims in
   let inductives_mapping = quote_inductives_mapping opts.inductives_mapping in
   (* Feedback.msg_debug Pp.(str"Prims: " ++ prlist_with_sep spc (fun ((x, y), wt) -> str (string_of_bytestring y)) prims); *)
   let unboxed =
     if not unboxing then [] else
-    List.map (fun (i, c) -> (bytestring_of_string i, bytestring_of_string c)) (get_global_unboxed ()) in
+    List.map (fun (i, c) -> (bytestring_of_string i, bytestring_of_string c)) (global_unboxed opts) in
   let lbox_opts = quote_lbox_optimizations opts.lbox_opts in
   Pipeline.make_opts erasure_config lbox_opts inductives_mapping cps args anf_variant olevel timing timing_anf debug toplevel_name prims unboxed
 
@@ -409,52 +417,15 @@ module CompileFunctor (CI : CompilerInterface) = struct
   let make_fname opts str =
     Filename.concat opts.build_dir str
 
-  type line =
-  | EOF
-  | Info of string
-  | Error of string
+  (* The C toolchain (Certirocq_toolchain), its failures being user errors *)
+  let toolchain_log debug s = debug_msg debug s
 
-  let read_line stdout stderr =
-    try Info (input_line stdout)
-    with End_of_file ->
-      try Error (input_line stderr)
-    with End_of_file -> EOF
-
-  let push_line buf line =
-    Buffer.add_string buf line;
-    Buffer.add_string buf "\n"
-
-  let string_of_buffer buf = Stdlib.Bytes.to_string (Buffer.to_bytes buf)
-
-  let execute cmd =
-    debug Pp.(fun () -> str "Executing: " ++ str cmd ++ str " in environemt: " ++
-      prlist_with_sep spc str (Array.to_list (Unix.environment ())));
-    let (stdout, stdin, stderr) = Unix.open_process_full cmd (Unix.environment ()) in
-    let continue = ref true in
-    let outbuf, errbuf = Buffer.create 100, Buffer.create 100 in
-    let push_info = push_line outbuf in
-    let push_error = push_line errbuf in
-    while !continue do
-      match read_line stdout stderr with
-      | EOF -> debug Pp.(fun () -> str "Program terminated"); continue := false
-      | Info s -> push_info s
-      | Error s -> push_error s
-    done;
-    let status = Unix.close_process_full (stdout, stdin, stderr) in
-    status, string_of_buffer outbuf, string_of_buffer errbuf
+  let toolchain ?loc f =
+    try f () with Certirocq_toolchain.Failed msg -> CErrors.user_err ?loc Pp.(str msg)
 
   let execute ?loc cmd =
-    let status, out, err = execute cmd in
-    match status with
-    | Unix.WEXITED 0 -> out, err
-    | Unix.WEXITED n ->
-      CErrors.user_err ?loc Pp.(str"Command" ++ spc () ++ str cmd ++ spc () ++
-        str"exited with code " ++ int n ++ str "." ++ fnl () ++
-        str"stdout: " ++ spc () ++ str out ++ fnl () ++ str "stderr: " ++ str err)
-    | Unix.WSIGNALED n | Unix.WSTOPPED n ->
-      CErrors.user_err ?loc Pp.(str"Command" ++ spc () ++ str cmd ++ spc () ++
-      str"was signaled with code " ++ int n ++ str"." ++ fnl () ++
-      str"stdout: " ++ spc () ++ str out ++ fnl () ++ str "stderr: " ++ str err)
+    toolchain ?loc (fun () ->
+      Certirocq_toolchain.execute_exn ~log:(fun s -> debug Pp.(fun () -> str s)) cmd)
 
   let compile opts term imports =
     let debug = opts.debug in
@@ -465,7 +436,9 @@ module CompileFunctor (CI : CompilerInterface) = struct
       match i with
       | FromAbsolutePath s -> FromRelativePath (Filename.concat curlib s)
       | _ -> i) imports in
-    let imports = runtime_imports @ get_global_includes () @ imports in
+    if opts.verified && imports <> [] then
+      CErrors.user_err Pp.(str "Option --verified: including C files is not verified.");
+    let imports = runtime_imports @ global_includes opts @ imports in
     let p = CI.compile options term in
     match p with
     | (CompM.Ret ((nenv, header), prg), dbg) ->
@@ -533,55 +506,29 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let term = quote ~opaque_access opts gr in
     generate_glue true opts (Ast0.Env.declarations (fst (Obj.magic term)))
 
-  let find_executable debug cmd =
-    let whichcmd = Unix.open_process_in cmd in
-    let result =
-      try Stdlib.input_line whichcmd
-      with End_of_file -> ""
-    in
-    let status = Unix.close_process_in whichcmd in
-    match status with
-    | Unix.WEXITED 0 ->
-      if debug then Feedback.msg_debug Pp.(str "Compiler is " ++ str result);
-      result
-    | _ -> failwith "Compiler not found"
-
   let compiler_executable debug =
-    match get_c_compiler () with
-    | None -> find_executable debug "command -v clang || command -v clang-11 || command -v gcc"
-    | Some s -> s
+    toolchain (fun () ->
+      Certirocq_toolchain.c_compiler ~log:(toolchain_log debug) (get_c_compiler ()))
 
   let ocamlfind_executable debug =
-    match get_ocamlfind () with
-    | None -> find_executable debug "which ocamlfind"
-    | Some s -> s
-
-  let read_line stdout stderr =
-    try Info (input_line stdout)
-    with End_of_file ->
-      try Error (input_line stderr)
-      with End_of_file -> EOF
+    toolchain (fun () ->
+      Certirocq_toolchain.ocamlfind ~log:(toolchain_log debug) (get_ocamlfind ()))
 
   let run_program debug prog =
-    let (stdout, stdin, stderr) = Unix.open_process_full ("./" ^ prog) (Unix.environment ()) in
-    let continue = ref true in
-    while !continue do
-      match read_line stdout stderr with
-      | EOF -> debug_msg debug ("Program terminated"); continue := false
-      | Info s -> Feedback.msg_notice Pp.(str prog ++ str": " ++ str s)
-      | Error s -> Feedback.msg_warning Pp.(str prog ++ str": " ++ str s)
-    done;
-    ignore (Unix.close_process_full (stdout, stdin, stderr))
+    Certirocq_toolchain.run_program
+      ~on_stdout:(fun s -> Feedback.msg_notice Pp.(str prog ++ str": " ++ str s))
+      ~on_stderr:(fun s -> Feedback.msg_warning Pp.(str prog ++ str": " ++ str s))
+      prog;
+    debug_msg debug "Program terminated"
 
   (* The runtime is installed next to the CertiRocq.Plugin library, which need not be in
      Rocq's own user-contrib (e.g. with Nix, where each package has its own prefix). *)
   let runtime_dir () =
     let plugin_dir = Libnames.dirpath_of_string "CertiRocq.Plugin" in
     let in_load_path =
-      List.map (fun lp -> Filename.concat (Loadpath.physical lp) "runtime")
-        (Loadpath.find_with_logical_path plugin_dir)
+      List.map Loadpath.physical (Loadpath.find_with_logical_path plugin_dir)
     in
-    match List.find_opt Sys.file_exists in_load_path with
+    match Certirocq_toolchain.find_runtime_dir in_load_path with
     | Some dir -> dir
     | None ->
       let open Boot in
@@ -589,53 +536,46 @@ module CompileFunctor (CI : CompilerInterface) = struct
       Path.(to_string (relative (relative (relative (Env.user_contrib env) "CertiRocq") "Plugin") "runtime"))
 
   let make_rt_file na =
-    Filename.concat (runtime_dir ()) na
+    Certirocq_toolchain.runtime_file (runtime_dir ()) na
+
+  (* The arguments of the C linker for the imports of a program *)
+  let link_args imports =
+    let oname s =
+      assert (CString.is_suffix ".h" s);
+      String.sub s 0 (String.length s - 2) ^ ".o"
+    in
+    List.concat (List.map (fun i ->
+      match i with
+      | FromAbsolutePath s -> [oname s]
+      | FromRelativePath s -> [oname s]
+      | LibraryPath s -> ["-L"; s]
+      | Link s -> ["-l" ^ s]
+      | FromLibrary (s, _) -> [make_rt_file (oname s)]) imports)
+
+  (* Compiles [gr] to C, and the C code to an executable linked with the runtime,
+     whose path it returns *)
+  let build_C ~opaque_access opts gr imports =
+    let () = compile_only ~opaque_access opts gr imports in
+    let imports = global_includes opts @ imports in
+    let debug = opts.debug in
+    let name = make_fname opts (opts.filename ^ opts.ext) in
+    let compiler = compiler_executable debug in
+    (* The verified pipeline is composed with CompCert, which also compiles the
+       runtime *)
+    if opts.verified && compiler.Certirocq_toolchain.kind <> Certirocq_toolchain.CompCert then
+      CErrors.user_err Pp.(str "Option --verified: the C compiler must be CompCert \
+        (Set CertiRocq CC \"ccomp\"), not " ++ str compiler.Certirocq_toolchain.path ++ str ".");
+    let runtime_dir = runtime_dir () in
+    toolchain (fun () ->
+      Certirocq_toolchain.build_executable ~log:(toolchain_log debug) ~compiler
+        ~runtime_dir ~build_dir:opts.build_dir ~compile_runtime:opts.verified
+        (link_args imports) name);
+    name
 
   let compile_C ~opaque_access opts gr imports =
-    let () = compile_only ~opaque_access opts gr imports in
-    let imports = get_global_includes () @ imports in
-    let debug = opts.debug in
-    let fname = opts.filename in
-    let suff = opts.ext in
-    let name = make_fname opts (fname ^ suff) in
-    let compiler = compiler_executable debug in
-    let rt_dir = runtime_dir () in
-    let cmd =
-        Printf.sprintf "%s -fPIC -Wno-everything -O2 -fomit-frame-pointer -g -I %s -I %s -c -o %s %s"
-          compiler opts.build_dir rt_dir (name ^ ".o") (name ^ ".c")
-    in
-    let importso =
-      let oname s =
-        assert (CString.is_suffix ".h" s);
-        String.sub s 0 (String.length s - 2) ^ ".o"
-      in
-      let imports' = List.concat (List.map (fun i ->
-        match i with
-        | FromAbsolutePath s -> [oname s]
-        | FromRelativePath s -> [oname s]
-        | LibraryPath s -> ["-L"; s]
-        | Link s -> ["-l" ^ s]
-        | FromLibrary (s, _) -> [make_rt_file (oname s)]) imports) in
-      let l = make_rt_file "certirocq_run_main.o" :: imports' in
-      String.concat " " l
-    in
-    let gc_stack_o = make_rt_file "gc_stack.o" ^ " " ^ make_rt_file "certirocq_gc.o" in
-    debug_msg debug (Printf.sprintf "Executing command: %s" cmd);
-    match Unix.system cmd with
-    | Unix.WEXITED 0 ->
-      let linkcmd =
-        Printf.sprintf "%s -fPIC -Wno-everything -g -L %s -L %s -o %s %s %s %s"
-          compiler opts.build_dir rt_dir name gc_stack_o (name ^ ".o") importso
-      in
-      debug_msg debug (Printf.sprintf "Executing command: %s" linkcmd);
-      (match Unix.system linkcmd with
-      | Unix.WEXITED 0 ->
-          debug_msg debug (Printf.sprintf "Compilation ran fine, running %s" name);
-          run_program debug name
-      | Unix.WEXITED n -> CErrors.user_err Pp.(str"Compiler exited with code " ++ int n ++ str" while running " ++ str linkcmd)
-      | Unix.WSIGNALED n | Unix.WSTOPPED n -> CErrors.user_err Pp.(str"Compiler was signaled with code " ++ int n))
-    | Unix.WEXITED n -> CErrors.user_err Pp.(str"Compiler exited with code " ++ int n ++ str" while running " ++ str cmd)
-    | Unix.WSIGNALED n | Unix.WSTOPPED n -> CErrors.user_err Pp.(str"Compiler was signaled with code " ++ int n  ++ str" while running " ++ str cmd)
+    let name = build_C ~opaque_access opts gr imports in
+    debug_msg opts.debug (Printf.sprintf "Compilation ran fine, running %s" name);
+    run_program opts.debug name
 
   type reifyable_type =
   | IsInductive of Names.inductive * UVars.Instance.t * Constr.t list
@@ -817,7 +757,6 @@ module CompileFunctor (CI : CompilerInterface) = struct
     output_string chan (template_ocaml id opts.filename name);
     flush chan; close_out chan; fname
 
-  let c_flags = "-O2 -fomit-frame-pointer -g"
 
   let certirocq_eval_named ~opaque_access opts env sigma c global_id imports =
     let prog = quote_term ~opaque_access opts env sigma c in
@@ -831,16 +770,17 @@ module CompileFunctor (CI : CompilerInterface) = struct
     (* Write wrapping code *)
     let c_driver = write_c_driver opts id in
     let ocaml_driver = write_ocaml_driver global_id opts id in
-    let imports = get_global_includes () @ imports in
+    let imports = global_includes opts @ imports in
     let debug = opts.debug in
     let suff = opts.ext in
     let compiler = compiler_executable debug in
+    let () =
+      if compiler.Certirocq_toolchain.kind = Certirocq_toolchain.CompCert then
+        CErrors.user_err Pp.(str "CertiRocq Eval needs a C compiler that produces \
+          position-independent code (clang or gcc), not CompCert.")
+    in
     let ocamlfind = ocamlfind_executable debug in
     let rt_dir = runtime_dir () in
-    let cmd =
-        Printf.sprintf "%s -fPIC -Wno-everything %s -I %s -I %s -c -o %s %s"
-          compiler c_flags opts.build_dir rt_dir (Filename.remove_extension c_driver ^ ".o") c_driver
-    in
     let importso =
       let oname s =
         assert (CString.is_suffix ".h" s);
@@ -858,12 +798,14 @@ module CompileFunctor (CI : CompilerInterface) = struct
       String.concat " " l
     in
     let gc_stack_o = make_rt_file "gc_stack.o" ^ " " ^ make_rt_file "certirocq_gc.o" in
-    debug_msg debug (Printf.sprintf "Executing command: %s" cmd);
     let packages = ["rocq-runtime"; "rocq-runtime.plugins.ltac"; "rocq-metarocq-template.extractable";
       "rocq-runtime.interp"; "rocq-runtime.kernel"; "rocq-runtime.library"; "rocq-certirocq.plugin"] in
     let pkgs = String.concat "," packages in
     let dontlink = "str,unix,dynlink,threads,zarith,rocq-runtime,rocq-runtime.plugins.ltac,rocq-runtime.interp,rocq-certirocq.plugin" in
-    let () = ignore (execute cmd) in
+    let () = toolchain (fun () ->
+      Certirocq_toolchain.compile_c ~log:(toolchain_log debug) ~compiler
+        ~include_dirs:[opts.build_dir; rt_dir] c_driver
+        (Filename.remove_extension c_driver ^ ".o")) in
     let shared_lib = make_fname opts opts.filename ^ suff ^ ".cmxs" in
     let linkcmd =
       Printf.sprintf "%s ocamlopt -shared -linkpkg -dontlink %s -thread -rectypes -package %s \
@@ -1171,8 +1113,10 @@ let compile_io ~opaque_access (opts : options) (gr : Names.GlobRef.t) : unit =
       match getenv "CERTIROCQ_CC" with
       | Some c -> c
       | None ->
-        (try find_executable debug "which ccomp 2>/dev/null"
-         with Failure _ -> find_executable debug "which cc") in
+        let find what =
+          Certirocq_toolchain.find_executable ~log:(toolchain_log debug) ~what
+            ("command -v " ^ what) in
+        (try find "ccomp" with Certirocq_toolchain.Failed _ -> find "cc") in
     let is_ccomp = String.starts_with ~prefix:"ccomp" (Filename.basename cc) in
     let cflags = match getenv "CERTIROCQ_CFLAGS" with Some f -> f | None -> "" in
     let ccomp_flags f = if is_ccomp then f else "" in

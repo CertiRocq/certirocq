@@ -1,0 +1,34 @@
+(** The functions of the bootstrapped compiler and checker (bootstrap/certirocqc and
+    bootstrap/certirocqchk), for the certirocq command.
+
+    The command, a custom Rocq toplevel, links this plugin, but it cannot link
+    theirs: the C code of the compiler and of the checker defines the same symbols.
+    It requires the theory that loads one of them, whose plugin registers its
+    functions here when it is linked. *)
+
+type compiler = {
+  build_C : opaque_access:Global.indirect_accessor ->
+            Certirocq.options -> Names.GlobRef.t -> string;
+  (** Compiles a definition to an executable, linked with the runtime, whose path it
+      returns *)
+  eval_gr : opaque_access:Global.indirect_accessor ->
+            Certirocq.options -> Names.GlobRef.t -> Constr.t;
+  (** Evaluates a definition of a first-order type, and returns its value *)
+}
+
+type checker = {
+  module_globals : Names.ModPath.t -> Names.GlobRef.t list;
+  (** The constants and inductive types of a module (or of the library being
+      defined) and of its submodules, in the order of their declarations *)
+  check : opaque_access:Global.indirect_accessor -> Names.GlobRef.t -> unit;
+  (** Checks a global, and fails if it does not typecheck *)
+}
+
+val register_compiler : compiler -> unit
+val register_checker : checker -> unit
+
+val compiler : unit -> compiler
+(** The registered compiler; fails if its plugin is not loaded *)
+
+val checker : unit -> checker
+(** The registered checker; fails if its plugin is not loaded *)

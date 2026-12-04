@@ -16,6 +16,7 @@ type command_args =
  | OUTPUT of string
  | C_BACKEND
  | LBOX_OPT of string
+ | VERIFIED
 
 type prim = ((Kernames.kername * Kernames.ident) * int * bool)
 
@@ -58,6 +59,7 @@ type options =
     extracted_inductives : extract_inductives;
     c_backend : bool; (* CompileIO: print C even with COMPCERT_BACKEND=1 *)
     lbox_opts : lbox_optimizations;
+    verified : bool;
   }
 
 let no_lbox_optimizations =
@@ -130,6 +132,23 @@ let check_build_dir d =
     CErrors.user_err Pp.(str "Could not compile: " ++ str d ++ str " is not a directory.")
   else d
 
+(* The options of the verified pipeline: [verified_options] of
+   theories/Codegen/pipeline_correctness_C.v. The constants implemented in C, the
+   representations of inductive types and the unboxed constructors that are registered
+   globally (the loaders of the plugins register the primitive operations and booleans)
+   are not used; given in the command, they are refused, as the unverified passes. *)
+let check_verified o =
+  let refuse what =
+    CErrors.user_err Pp.(str "Option --verified: " ++ str what ++ str " is not verified.")
+  in
+  if o.cps then refuse "the CPS translation (--cps)";
+  if o.typed_erasure then refuse "the typed erasure (--typed-erasure)";
+  if o.unsafe_erasure then refuse "the unsafe erasure (--allow-unsafe-erasure)";
+  if o.prims <> [] then refuse "extracting constants to C (Extract Constants)";
+  if { o.lbox_opts with common_subexpressions = false } <> no_lbox_optimizations then
+    refuse "a LambdaBox optimisation other than the common subexpression elimination (--lbox-opt)";
+  { o with inductives_mapping = [] }
+
 let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : options =
   { typed_erasure = false;
     no_inlining = false;
@@ -151,6 +170,7 @@ let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : op
     extracted_inductives;
     c_backend = false;
     lbox_opts = no_lbox_optimizations;
+    verified = false;
   }
 
 let make_options ~build_dir ~inductives_mapping ~extracted_inductives
@@ -175,10 +195,12 @@ let make_options ~build_dir ~inductives_mapping ~extracted_inductives
     | OUTPUT s :: xs -> aux {o with filename = s} xs
     | C_BACKEND :: xs -> aux {o with c_backend = true} xs
     | LBOX_OPT s :: xs -> aux {o with lbox_opts = set_lbox_opt o.lbox_opts s} xs
+    | VERIFIED :: xs -> aux {o with verified = true} xs
   in
   let opts =
     { (default_options ~build_dir ~inductives_mapping ~extracted_inductives ())
       with filename = fname }
   in
   let opts = aux opts l in
-  { opts with prims = pr }
+  let opts = { opts with prims = pr } in
+  if opts.verified then check_verified opts else opts

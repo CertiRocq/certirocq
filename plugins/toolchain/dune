@@ -1,0 +1,7 @@
+; The C toolchain of CertiRocq (compiling the generated C code, linking it with the
+; runtime, running it), shared by the plugins and the certirocq command. It does not
+; depend on Rocq.
+(library
+ (name certirocq_toolchain)
+ (public_name rocq-certirocq.toolchain)
+ (libraries unix))
