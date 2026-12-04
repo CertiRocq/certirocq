@@ -157,6 +157,16 @@ let
       ocamlPackages.stdlib-shims
       pkgs.gmp
     ];
+    # The build of this checkout, once `dune build @install` has run: its
+    # programs, and the CertiRocq libraries and plugins for Rocq and findlib
+    # (e.g. for `From CertiRocq Require ...` in a file outside theories/)
+    shellHook = ''
+      _certirocq_install=${toString ./.}/_build/install/default
+      export PATH="$_certirocq_install/bin''${PATH:+:$PATH}"
+      export OCAMLPATH="$_certirocq_install/lib''${OCAMLPATH:+:$OCAMLPATH}"
+      export ROCQPATH="$_certirocq_install/lib/coq/user-contrib''${ROCQPATH:+:$ROCQPATH}"
+      unset _certirocq_install
+    '';
     passthru = {
       inherit pkgs pyrocq;
       inherit (rocqPackages) vsrocq-language-server;

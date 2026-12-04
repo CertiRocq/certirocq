@@ -110,7 +110,9 @@ a shell with the dependencies of CertiRocq (see `shell.nix`): Rocq 9.1 built
 with OCaml 5, the libraries, MetaRocq's 9.1 branch, the VsRocq language
 server and pyrocq (`pyrocq-server`, for rocq-mcp). Nothing of it is in the
 binary caches, so the first `nix-shell` takes a few hours. Build CertiRocq in
-it as in step 5.
+it as in step 5. The shell finds what that build installs in
+`_build/install/default`: its `PATH`, `OCAMLPATH` and `ROCQPATH` lead there,
+so that the CertiRocq libraries can be used without installing them.
 
 Editors and agents can use that environment without entering the shell:
 `.nix/env-exec cmd args` runs a command in it, and setting
