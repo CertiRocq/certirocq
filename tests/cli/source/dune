@@ -1,0 +1,2 @@
+; A copy of Programs.v without a .vo, which certirocq interprets
+(copy_files ../Programs.v)

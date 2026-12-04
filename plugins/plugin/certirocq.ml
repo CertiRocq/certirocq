@@ -801,7 +801,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let packages = ["rocq-runtime"; "rocq-runtime.plugins.ltac"; "rocq-metarocq-template.extractable";
       "rocq-runtime.interp"; "rocq-runtime.kernel"; "rocq-runtime.library"; "rocq-certirocq.plugin"] in
     let pkgs = String.concat "," packages in
-    let dontlink = "str,unix,dynlink,threads,zarith,rocq-runtime,rocq-runtime.plugins.ltac,rocq-runtime.interp,rocq-certirocq.plugin" in
+    let dontlink = "str,unix,dynlink,threads,zarith,rocq-runtime,rocq-runtime.plugins.ltac,rocq-runtime.interp,rocq-certirocq.toolchain,rocq-certirocq.plugin" in
     let () = toolchain (fun () ->
       Certirocq_toolchain.compile_c ~log:(toolchain_log debug) ~compiler
         ~include_dirs:[opts.build_dir; rt_dir] c_driver
