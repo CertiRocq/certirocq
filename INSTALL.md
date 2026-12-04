@@ -103,6 +103,25 @@ into the current switch, run:
 $ dune install
 ```
 
+## Using Nix instead of opam
+
+With [Nix](https://nixos.org), `nix-shell` at the root of the repository gives
+a shell with the dependencies of CertiRocq (see `shell.nix`): Rocq 9.1 built
+with OCaml 5, the libraries, MetaRocq's 9.1 branch, the VsRocq language
+server and pyrocq (`pyrocq-server`, for rocq-mcp). Nothing of it is in the
+binary caches, so the first `nix-shell` takes a few hours. Build CertiRocq in
+it as in step 5. The shell finds what that build installs in
+`_build/install/default`: its `PATH`, `OCAMLPATH` and `ROCQPATH` lead there,
+so that the CertiRocq libraries can be used without installing them.
+
+Editors and agents can use that environment without entering the shell:
+`.nix/env-exec cmd args` runs a command in it, and setting
+`"vsrocq.path": ".nix/vsrocqtop"` in `.vscode/settings.json` makes VS Code
+run the language server in it.
+
+`nix-shell --arg ocaml5 false` gives the environment of the Nix CI instead,
+with OCaml 4.14 as in CI.
+
 ## Troubleshooting
 
 **`Unable to locate library EImplementLazyForce with prefix MetaRocq.Erasure`**:
