@@ -1,11 +1,11 @@
-(* CompCert's backend (COMPCERT_BACKEND=1); directives follow CompCert's extraction.v and
-   extractionMachdep.v. *)
+(* CompCert's backend (COMPCERT_BACKEND=1); directives follow CompCert's extraction.v. Those of
+   its extractionMachdep.v, for the architecture of the installed coq-compcert, are in
+   directives_<arch>.v. *)
 From CertiRocq Require Codegen.Clight_to_Asm.
 Require compcert.lib.Iteration compcert.lib.Wfsimpl compcert.lib.Decidableplus
         compcert.backend.Selection compcert.backend.RTLgen compcert.backend.Inlining
         compcert.backend.Allocation compcert.backend.Linearize compcert.backend.RTL
-        compcert.driver.Compopts compcert.driver.Compiler
-        compcert.x86.SelectOp compcert.x86.Conventions1 compcert.x86.Machregs compcert.x86_64.Archi.
+        compcert.driver.Compopts compcert.driver.Compiler.
 
 Extraction Inline DecidableClass.Decidable_witness DecidableClass.decide
    compcert.lib.Decidableplus.Decidable_and compcert.lib.Decidableplus.Decidable_or
@@ -47,6 +47,4 @@ Extract Constant compcert.driver.Compiler.print_LTL => "fun _ -> ()".
 Extract Constant compcert.driver.Compiler.print_Mach => "fun _ -> ()".
 Extract Constant compcert.driver.Compiler.print => "fun (f: 'a -> unit) (x: 'a) -> f x; x".
 Extract Constant compcert.driver.Compiler.time => "fun _ f -> f".
-Extract Constant compcert.x86_64.Archi.win64 => "false".
-Extract Constant compcert.x86.SelectOp.symbol_is_relocatable => "C2C.atom_needs_GOT_access".
 

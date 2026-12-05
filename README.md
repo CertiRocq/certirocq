@@ -66,9 +66,11 @@ the runtime (`runtime/gc_stack.c`, `runtime/certirocq_io.c`) meets `runtime_inpu
    `plugins/plugin_compcert`: its extraction also contains `transf_clight2_program`
    (`plugins/compcert_gen/directives.v`), and it compiles CompCert's hand-written OCaml
    (register allocation, `Asmexpand`, `PrintAsm`, ...), copied unmodified from the submodule
-   (`plugins/compcert_gen/compcert.inc`). The build fails if the submodule is missing or its
-   version differs from the installed `coq-compcert` or from `ccomp -version`
-   (`plugins/compcert_gen/check.sh`). Building again without `COMPCERT_BACKEND=1` switches
+   (`plugins/compcert_gen/compcert.inc`). The backend is the one of the architecture of the
+   installed `coq-compcert`: x86-64 Linux, AArch64 Linux or AArch64 macOS (the directives
+   of `plugins/compcert_gen/directives_<arch>.v`, and `configuration.sh`). The build fails if
+   the submodule is missing, if its version differs from the installed `coq-compcert` or from
+   `ccomp -version`, or if `coq-compcert` has another target (`plugins/compcert_gen/check.sh`). Building again without `COMPCERT_BACKEND=1` switches
    back to the default plugin. `CompileIO` then emits the Asm program `tp` and assembles it (option
    `--c-backend` selects the C route). Trusted: CompCert's `Asmexpand` and `PrintAsm`, the
    assembler and the linker.

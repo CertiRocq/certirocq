@@ -1,10 +1,14 @@
 ; The rules of the plugin with CompCert's verified backend (COMPCERT_BACKEND=1), included by
-; plugins/plugin_compcert/dune. Empty otherwise, so that the default build needs neither the
-; CompCert submodule nor compiles any of CompCert's OCaml code.
+; plugins/plugin_compcert/dune, for the architecture of the installed coq-compcert. Empty
+; otherwise, so that the default build needs neither the CompCert submodule nor compiles any of
+; CompCert's OCaml code.
 (rule
  (targets dune.inc)
- (deps (env_var COMPCERT_BACKEND) compcert.inc)
+ (deps (env_var COMPCERT_BACKEND) (env_var ROCQPATH) (env_var COQPATH) compcert.inc
+  compcert_config.sh (glob_files extracted_modules_*))
  (action
   (with-stdout-to
    %{targets}
-   (system "if [ \"%{env:COMPCERT_BACKEND=0}\" = 1 ]; then cat compcert.inc; fi"))))
+   ; @ARCH@ is the architecture of the installed coq-compcert (x86 or aarch64), and
+   ; @ARCH_MODULES@ the modules that only its extraction has (extracted_modules_<arch>)
+   (system "if [ \"%{env:COMPCERT_BACKEND=0}\" = 1 ]; then config=$(sh compcert_config.sh) && arch=$(sed -n 's/^COMPCERT_ARCH=//p' \"$config\") && sed -e \"s/@ARCH@/$arch/g\" -e \"s/@ARCH_MODULES@/$(cat extracted_modules_$arch)/\" compcert.inc; fi"))))

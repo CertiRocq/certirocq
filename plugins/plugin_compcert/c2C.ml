@@ -20,6 +20,10 @@ let atom_is_external id = not (Hashtbl.mem local_symbols id)
 let atom_needs_GOT_access id =
   !Clflags.option_fpic || (!Clflags.option_fpie && atom_is_external id)
 let atom_alignof (_ : AST.ident) : int option = None
+let atom_is_aligned a sz =
+  match atom_alignof a with
+  | None -> false
+  | Some align -> align mod (Camlcoq.Z.to_int sz) = 0
 let atom_sections (_ : AST.ident) : Sections.section_name list = []
 let atom_inline (_ : AST.ident) = No_specifier
 let atom_is_iso_inline_definition (_ : AST.ident) = false
