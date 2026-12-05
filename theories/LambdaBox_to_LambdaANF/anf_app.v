@@ -15,6 +15,7 @@ From CertiRocq.LambdaANF Require Import
 From CertiRocq.LambdaBox_to_LambdaANF Require Import
   common anf fuel_sem wf anf_convert_env anf_corresp anf_util anf_correct anf_global anf_toplevel.
 From CertiRocq.Compiler Require Import string_value pipeline_correctness.
+From CertiRocq.Compiler Require pipeline_fo.
 
 Import ListNotations.
 Open Scope alg_scope.
@@ -166,12 +167,8 @@ Section AnfApp.
       exact (byte_rel b).
   Qed.
 
-  (* [x] is the input. A thunk [f0] runs the globals [C_env] and returns the closure [h],
-     whose body is the conversion of [e] with [tRel 0] named [y]; [h] is then applied to [x]. *)
-  Definition app_prog (C_env C : exp_ctx) (r y h f0 k z x : var) : exp :=
-    Efun (Fcons f0 func_tag []
-            (C_env |[ Efun (Fcons h func_tag [y] (C |[ Ehalt r ]|) Fnil) (Ehalt h) ]|) Fnil)
-         (Eletapp k f0 func_tag [] (Eletapp z k func_tag [x] (Ehalt z))).
+  (* [app_prog]: see [pipeline_fo.v] *)
+  Local Notation app_prog := (pipeline_fo.app_prog func_tag).
 
   Theorem anf_open_string_correct e Sg Sg' S' C_env C r y h f0 k z x
           s_in s_out v_in v_out f t :

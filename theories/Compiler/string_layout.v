@@ -8,6 +8,7 @@ From MetaRocq.ErasurePlugin Require Import CheckWellformed.
 Require Import LambdaANF.term LambdaANF.state.
 From CertiRocq.LambdaBox_to_LambdaANF Require Import common anf_convert_env anf_cenv anf_ordinal.
 From CertiRocq.Compiler Require Import pipeline metarocq_pipeline pipeline_correctness string_value.
+From CertiRocq.Compiler Require Export string_repr.
 From CertiRocq.Codegen Require LambdaANF_to_C.
 Import ListNotations.
 
@@ -54,8 +55,7 @@ Record string_layout (cenv : ctor_env) (tE tS : ctor_tag) (tb : nat -> ctor_tag)
     sl_byte : forall n, n < 256 ->
       LambdaANF_to_C.ctor_rep_of cenv (tb n) = compM.Ret (LambdaANF_to_C.Constant (Z.of_nat n)) }.
 
-Definition byte_tag (tgm : conId_map) (n : nat) : ctor_tag :=
-  match dcon_to_tag (dcon_of_con byte_ind n) tgm with Some t => t | None => 1%positive end.
+(** [byte_tag]: see [string_repr.v] *)
 
 Lemma max_constant_ordinal_256 : (256 <= LambdaANF_to_C.max_constant_ordinal)%Z.
 Proof. apply Z.leb_le. reflexivity. Qed.
@@ -96,13 +96,8 @@ Proof.
     apply Z.leb_le. have := max_constant_ordinal_256. lia.
 Qed.
 
-(** Decidable fallback, to be run on a concrete compiled program *)
-Definition rep_eqb (r : error LambdaANF_to_C.ctor_rep) (c : LambdaANF_to_C.ctor_rep) : bool :=
-  match r, c with
-  | compM.Ret (LambdaANF_to_C.Constant z), LambdaANF_to_C.Constant z' => Z.eqb z z'
-  | compM.Ret (LambdaANF_to_C.Block z a), LambdaANF_to_C.Block z' a' => Z.eqb z z' && Nat.eqb a a'
-  | _, _ => false
-  end.
+(** Decidable fallback, to be run on a concrete compiled program: [rep_eqb] and
+    [check_string_layout] (see [string_repr.v]) *)
 
 Lemma rep_eqb_spec r c : rep_eqb r c = true -> r = compM.Ret c.
 Proof.
@@ -110,19 +105,6 @@ Proof.
   - by apply Z.eqb_eq in h as ->.
   - move/andP: h => [/Z.eqb_eq -> /Nat.eqb_eq ->]. reflexivity.
 Qed.
-
-Definition check_string_layout (tgm : conId_map) (cenv : ctor_env) : bool :=
-  match dcon_to_tag (dcon_of_con string_ind 0) tgm, dcon_to_tag (dcon_of_con string_ind 1) tgm with
-  | Some tE, Some tS =>
-    rep_eqb (LambdaANF_to_C.ctor_rep_of cenv tE) (LambdaANF_to_C.Constant 0) &&
-    rep_eqb (LambdaANF_to_C.ctor_rep_of cenv tS) (LambdaANF_to_C.Block 0 2) &&
-    forallb (fun n => match dcon_to_tag (dcon_of_con byte_ind n) tgm with
-                      | Some t => rep_eqb (LambdaANF_to_C.ctor_rep_of cenv t)
-                                    (LambdaANF_to_C.Constant (Z.of_nat n))
-                      | None => false
-                      end) (seq 0 256)
-  | _, _ => false
-  end.
 
 Lemma check_string_layout_sound tgm cenv :
   check_string_layout tgm cenv = true ->

@@ -17,78 +17,11 @@ From CertiRocq.LambdaBox_to_LambdaANF Require Import common anf fuel_sem anf_con
 From CertiRocq.Codegen Require Import LambdaANF_to_C_correct.
 From CertiRocq Require Import metarocq_pipeline pipeline pipeline_correctness correctness.
 From CertiRocq.Compiler Require Import string_value open_adequacy.
+From CertiRocq.Compiler Require Export pipeline_fo.
 Import ListNotations Monads MonadNotation ETransform EImplementLazyForce EImplementBox EWcbvEval.
 
-(** * The compiler *)
-
-(** ANF conversion of [main = tLambda na body] applied to the input [x := next_id]. *)
-Section ConvertFun.
-  Context (func_tag default_tag : positive) (prim_map : M.t primitive) (default_itag : positive)
-          (next_id : positive) (prims : list (primitive * positive)).
-
-  Definition fun_vars : var * var * var * var * var * var :=
-    (next_id, (next_id + 1)%positive, (next_id + 2)%positive, (next_id + 3)%positive,
-     (next_id + 4)%positive, (next_id + 5)%positive).
-
-  Definition convert_fun_prog (tgm : conId_map) (gd : EAst.global_declarations) (main : EAst.term)
-    : @compM' unit exp :=
-    let '(x, y, h, f0, k, z) := fun_vars in
-    '(cm, C_env) <- convert_global_decls func_tag default_tag prim_map tgm prims (fun _ => None) gd [] ;;
-    match main with
-    | tLambda _ body =>
-      '(r, C) <- convert_anf func_tag default_tag prim_map tgm prims cm body
-                   (add_var_name new_var_map y) None ;;
-      ret (app_prog func_tag C_env C r y h f0 k z x)
-    | _ => failwith "convert_fun_anf: the program is not a lambda"
-    end.
-
-  Definition convert_fun_anf (ie : ienv) (gd : EAst.global_declarations) (main : EAst.term)
-    : error exp * comp_data :=
-    let tgm := top_tgm default_tag default_itag ie in
-    let '(_, cenv, ctag, itag, _) := convert_env default_tag default_itag ie in
-    let ftag := (func_tag + 1)%positive in
-    let fenv : fun_env := M.set func_tag (1%N, (0%N::nil)) (M.empty _) in
-    let comp_d := pack_data (next_id + 6)%positive ctag itag ftag cenv fenv (M.empty _) (M.empty nat) [] in
-    let '(res_err, (comp_d', _)) := run_compM (convert_fun_prog tgm gd main) comp_d tt in
-    (res_err, comp_d').
-End ConvertFun.
-
-Section Pipeline.
-  Context (next_id : positive) (prims : list (primitive * positive)).
-
-  Definition compile_LambdaANF_fun : CertiRocqTrans LambdaBoxEAstTerm LambdaANF_FullTerm :=
-    fun src =>
-      debug_msg "Translating from LambdaBox (EAst) to LambdaANF (ANF, open)" ;;
-      LiftErrorCertiRocqTrans "LambdaANF ANF (open)"
-        (fun (p : LambdaBoxEAstTerm) =>
-           let prim_env := make_prim_env prims in
-           let ie := inductive_env_east (fst p) in
-           match convert_fun_anf fun_fun_tag default_ctor_tag prim_env default_ind_tag next_id
-                   prims ie (List.rev (fst p)) (snd p) with
-           | (compM.Ret e, data) =>
-             let (_, ctag, itag, ftag, cenv, fenv, nenv, _, _) := data in
-             Ret (M.empty _, prim_env, cenv, ctag, itag, nenv, fenv, M.empty _, e)
-           | (compM.Err s, _) => Err s
-           end) src.
-
-  (** Code generation with imports needs the top-level functions to be closed. *)
-  Definition check_closed_fundefs (p : LambdaANF_FullTerm) : pipelineM LambdaANF_FullTerm :=
-    let '(_, _, _, _, _, _, _, _, e) := p in
-    if PS.is_empty (fundefs_fv (functions e)) then ret p
-    else failwith "The top-level functions are not closed".
-
-  (** The pipeline for [g : String.t -> String.t]: the result is open in [next_id]. *)
-  Definition CertiRocq_pipeline_fun (o : Options) (p : Ast.Env.program)
-    (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
-    (hmap : is_true (wf_template_inductives_mapping (fst p) o.(inductives_mapping)))
-    : pipelineM LambdaANF_FullTerm :=
-    p <- compile_LambdaBoxEAst prims o.(erasure_config) o.(inductives_mapping) p hwt hmap ;;
-    check_axioms prims p ;;
-    check_wellformed (certirocq_check_flags (match prims with [] => false | _ => true end)) p ;;
-    p <- compile_LambdaANF_fun p ;;
-    p <- compile_LambdaANF next_id p ;;
-    check_closed_fundefs p.
-End Pipeline.
+(** * The compiler: [fun_vars], [convert_fun_prog], [convert_fun_anf], [compile_LambdaANF_fun],
+    [check_closed_fundefs], [CertiRocq_pipeline_fun] (see [pipeline_fo.v]) *)
 
 (** * Correctness *)
 
@@ -298,7 +231,7 @@ Lemma erased_open_string_correct econf (p_er : eprogram) :
     @wellformed (certirocq_flags env_flags) Σ 0 (e_of_string s_in) ->
     src_eval Σ [] (e_of_string s_in) (Val v_in) f_in t_in ->
     src_eval Σ [v_in] body (Val v_out) f t ->
-    pipeline_correctness.fs_value_to_term v_out = e_of_string s_out ->
+    pipeline_defs.fs_value_to_term v_out = e_of_string s_out ->
     exists c tr,
       bstep_fuel (top_cenv default_ctor_tag default_ind_tag ie)
         (M.set x (string_val tE tS tb s_in) (M.empty val))

@@ -922,3 +922,19 @@ Definition compile (body_name : string) (body_id : ident) (imports : list var) (
     header <- make_program body_id [] [(body_id, external body_name params tvalue)] ;;
     ret (make_names body_id body_name (idents_from tmp ntmps) nenv, header, prog)
   else Err "Codegen: only 64-bit targets are supported".
+
+(** * The parts of a program *)
+
+(* The functions of a program *)
+Definition functions (e : exp) : fundefs :=
+  match e with
+  | Efun fds _ => fds
+  | _ => Fnil
+  end.
+
+(* The main expression of a program *)
+Definition main_exp (e : exp) : exp :=
+  match e with
+  | Efun _ main => main
+  | _ => e
+  end.
