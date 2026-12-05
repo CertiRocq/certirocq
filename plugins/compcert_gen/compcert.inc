@@ -62,11 +62,12 @@
   merge_dup_funs Mergesort metarocq_pipeline Model Models Monad0
   monad_utils MonadExc MonadState MRClasses MRCompare MRInstances MRList
   MROption MRPrelude MRProd MRReflect MRString MSetAVL MSetDecide
-  MSetFacts MSetInterface MSetProperties MSetRBT Nat0 NatDef NeedDomain
-  NeedOp NonEmptyLevelExprSet Number0 numerics Op Optimizations Optimize
-  OptimizeCorrectness OptimizePropDiscr OptionMonad Ordered OrderedType0
-  OrderedTypeAlt Orders OrdersAlt OrdersEx OrdersFacts OrdersLists
-  OrdersTac PartialLoopChecking PCUICAst PCUICAstUtils PCUICCases
+  MSetFacts MSetInterface MSetList MSetProperties MSetRBT Nat0 NatDef
+  NeedDomain NeedOp NonEmptyLevelExprSet Number0 numerics Op
+  Optimizations Optimize OptimizeCorrectness OptimizePropDiscr
+  OptionMonad Ordered OrderedType0 OrderedTypeAlt OrderedTypeEx Orders
+  OrdersAlt OrdersEx OrdersFacts OrdersLists OrdersTac
+  PartialLoopChecking PatriciaMap PCUICAst PCUICAstUtils PCUICCases
   PCUICEqualityDec PCUICErrors PCUICExpandLets PCUICFirstorder
   PCUICFirstorderGen PCUICGlobalEnv PCUICNormal PCUICPosition
   PCUICPrimitive PCUICProgram PCUICSafeReduce PCUICSafeRetyping
