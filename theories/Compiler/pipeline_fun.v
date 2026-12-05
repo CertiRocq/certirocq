@@ -29,7 +29,7 @@ Notation src_eval Σ := (@eval_env_fuel nat LambdaBox_resource_fuel LambdaBox_re
 
 Lemma CertiRocq_pipeline_fun_inv nid p o hwt hmap w r w' :
   runState (CertiRocq_pipeline_fun nid [] o p hwt hmap) o w = (compM.Ret r, w') ->
-  let p_er := erase_program [] (erasure_config o) (Pipeline_utils.inductives_mapping o) p hwt hmap in
+  let p_er := erase_program [] (erasure_config o) (lbox_optimizations o) (Pipeline_utils.inductives_mapping o) p hwt hmap in
   let ie := inductive_env_east p_er.1 in
   find_axioms [] [] p_er.1 = [] /\
   check_wf_eprogram (certirocq_check_flags false) p_er /\
@@ -46,7 +46,7 @@ Proof.
     compile_LambdaANF,
     Pipeline_utils.LiftErrorCertiRocqTrans, Pipeline_utils.LiftErrorLogCertiRocqTrans,
     Pipeline_utils.timePhase_opt, AstCommon.timePhase in heq.
-  set (p_er := erase_program _ _ _ _ _ _) in *.
+  set (p_er := erase_program _ _ _ _ _ _ _) in *.
   set (ie := inductive_env_east p_er.1).
   cbv beta iota zeta delta [Monad.bind Monad.ret compM.MonadErrorT compM.MonadState compM.ask
     compM.get compM.put compM.failwith Pipeline_utils.ret compM.runState compM.compM compM.errorT
@@ -215,8 +215,8 @@ Section AppScoping.
 End AppScoping.
 
 
-Lemma erased_open_string_correct econf (p_er : eprogram) :
-  Transform.post (certirocq_post_metarocq_pipeline econf) p_er ->
+Lemma erased_open_string_correct econf opts (p_er : eprogram) :
+  Transform.post (certirocq_post_metarocq_pipeline econf opts) p_er ->
   wf_eprogram (certirocq_flags env_flags) p_er ->
   let Σ := p_er.1 in
   let ie := inductive_env_east Σ in
@@ -362,14 +362,14 @@ Theorem CertiRocq_pipeline_fun_correct (next_id : positive) (o : Options) (p : A
         (Res (string_val tE tS tb s_out)) tr.
 Proof.
   intros hnid hrun x Σ'.
-  have pre := erasure_pipeline_pre (erasure_config o) _ _ hmap hwt.
+  have pre := erasure_pipeline_pre (erasure_config o) (lbox_optimizations o) _ _ hmap hwt.
   move: (CertiRocq_pipeline_fun_inv _ _ _ _ _ _ _ _ hrun).
   rewrite -/(erased_program o p hwt hmap).
   intros (_ & hwf & e_anf & data & log & hcvt & hrun' & hemp).
   apply check_wf_eprogram_spec in hwf. rewrite certirocq_check_flags_false in hwf.
-  have hpost : Transform.post (certirocq_post_metarocq_pipeline (erasure_config o))
+  have hpost : Transform.post (certirocq_post_metarocq_pipeline (erasure_config o) (lbox_optimizations o))
                  (erased_program o p hwt hmap).
-  { apply erasure_pipeline_post. rewrite /erased_program (erase_program_run _ _ _ _ _ pre).
+  { apply erasure_pipeline_post. rewrite /erased_program (erase_program_run _ _ _ _ _ _ pre).
     apply Transform.correctness. }
   fold Σ' in hcvt.
   have hwfm := proj2 hwf.
@@ -408,7 +408,7 @@ Proof.
   rewrite hmain' in hmain. injection hmain as _ hbody. subst body'.
   have hwb : @wellformed (certirocq_flags env_flags) Σ' 1 body.
   { move: hwfm. rewrite hmain' /=. intros hw. exact hw. }
-  destruct (erased_open_string_correct (erasure_config o) (erased_program o p hwt hmap) hpost hwf
+  destruct (erased_open_string_correct (erasure_config o) (lbox_optimizations o) (erased_program o p hwt hmap) hpost hwf
               tE tS tb hst body (fun v => (next_id + 6 <= v)%positive) Sg' S' C_env C r0
               (next_id + 1)%positive (next_id + 2)%positive (next_id + 3)%positive
               (next_id + 4)%positive (next_id + 5)%positive next_id cm s_in s_out v_in f_in t_in v_out f t

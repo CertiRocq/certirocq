@@ -16,6 +16,7 @@ From MetaRocq.Common Require Import Transform.
 From MetaRocq.ErasurePlugin Require Import ETransform.
 From MetaRocq.ErasurePlugin.transforms Require Import RebuildWfEnv CoInductiveToInductive
   Unboxing ConstsToValues ImplementBox ImplementLazyForce.
+From MetaRocq.ErasurePlugin.transforms Require Optimizations.
 Import Transform.
 
 Import EWellformed.
@@ -78,14 +79,28 @@ Definition unforce_axioms_env extracted (Σ : EAst.global_context) : EAst.global
 Definition unforce_axioms_program extracted (p : eprogram) : eprogram :=
   (unforce_axioms_env extracted (fst p), unforce_axioms extracted (fst p) (snd p)).
 
+(** The optional verified λ□ optimisations of MetaRocq ([Optimizations.optimize_transforms])
+    run by CertiRocq: the ones selected in [o], without the implementation of boxes and of
+    lazy/force, which CertiRocq always runs itself at the end of its pipeline. *)
+Definition certirocq_optimizations (o : Optimizations.optimizations) : Optimizations.optimizations :=
+  {| Optimizations.specialize_instances := o.(Optimizations.specialize_instances);
+     Optimizations.common_subexpressions := o.(Optimizations.common_subexpressions);
+     Optimizations.lambdabox_simplifications := o.(Optimizations.lambdabox_simplifications);
+     Optimizations.lift_constants := o.(Optimizations.lift_constants);
+     Optimizations.implement_boxes := false;
+     Optimizations.implement_lazy_force := false |}.
+
 (** The CertiRocq MetaRocq pipeline is composed of the verified typed or untyped MetaRocq pipelines plus:
 
+    - The optional λ□ optimisations of MetaRocq (verified, see [certirocq_optimizations]): they
+      run on the final λ□ language of MetaRocq ([EExtraFlags.extra_env_flags], which is
+      [efl_coind_to_ind efl] below), after unboxing and before constants become thunks
     - Transformation of constants to values (verified, simplifies the ANF proof)
     - Transformation of lazy/force to lambda abstractions and applications (verified)
     - Unboxing of single argument constructors (verified)
     - Implementation of "box" as a fixpoint expression (verified) *)
 
-Program Definition certirocq_post_metarocq_pipeline econf :
+Program Definition certirocq_post_metarocq_pipeline econf (opts : Optimizations.optimizations) :
   Transform.t global_context global_context term term term term
   (eval_eprogram final_wcbv_flags)
   (eval_eprogram final_wcbv_flags) :=
@@ -106,6 +121,9 @@ Program Definition certirocq_post_metarocq_pipeline econf :
   ETransform.optional_self_transform econf.(enable_unsafe).(Erasure.betared)
     (EBetaCorrect.betared_transformation efl' (hasapp := eq_refl) ▷
      EBetaCorrect.betared_transformation efl' (hasapp := eq_refl)) ▷
+  (* The optional λ□ optimisations: [efl'] is [EExtraFlags.extra_env_flags] and
+     [final_wcbv_flags] is [EImplementBox.block_wcbv_flags], by conversion *)
+  Optimizations.optimize_transforms (certirocq_optimizations opts) ▷
   consts_to_values_transformation efl' final_wcbv_flags eq_refl eq_refl eq_refl ▷
   implement_lazy_force_transformation efl' eq_refl eq_refl eq_refl eq_refl eq_refl true ▷
   implement_box_transformation (switch_off_thunk efl') eq_refl eq_refl eq_refl eq_refl eq_refl true.
@@ -119,38 +137,40 @@ Proof.
 Qed.
 Next Obligation.
 Proof.
-  destruct econf as [[? [] []] ? ? [] ? []]; cbn in *; intuition eauto.
+  (* The input of the optimisations: [efl'] is [EExtraFlags.extra_env_flags] *)
+  destruct (betared (enable_unsafe econf)), (Optimizations.specialize_instances opts); cbn in *;
+    first [exact H | exact (proj1 H) | tauto].
 Qed.
 
 (** The full erasure pipeline used by CertiRocq: MetaRocq's (typed or untyped) erasure pipeline
     followed by [certirocq_post_metarocq_pipeline]. *)
 Program Definition certirocq_erasure_pipeline {guard : PCUICWfEnvImpl.abstract_guard_impl}
-  (econf : erasure_configuration) :
+  (econf : erasure_configuration) (opts : Optimizations.optimizations) :
   Transform.t inductives_mapping global_context template_program EAst.term Ast.term EAst.term
     eval_template_program_mapping (eval_eprogram final_wcbv_flags) :=
   if econf.(enable_typed_erasure) then
-    typed_erasure_pipeline econf ▷ certirocq_post_metarocq_pipeline econf
+    typed_erasure_pipeline econf ▷ certirocq_post_metarocq_pipeline econf opts
   else
-    erasure_pipeline_mapping econf ▷ certirocq_post_metarocq_pipeline econf.
+    erasure_pipeline_mapping econf ▷ certirocq_post_metarocq_pipeline econf opts.
 
-Lemma certirocq_erasure_pipeline_pre {guard : PCUICWfEnvImpl.abstract_guard_impl} econf p :
+Lemma certirocq_erasure_pipeline_pre {guard : PCUICWfEnvImpl.abstract_guard_impl} econf opts p :
   run_erase_program_pre econf p ->
-  pre (certirocq_erasure_pipeline (guard := guard) econf) p.
+  pre (certirocq_erasure_pipeline (guard := guard) econf opts) p.
 Proof.
   unfold certirocq_erasure_pipeline, run_erase_program_pre. now destruct enable_typed_erasure.
 Qed.
 
 (** The untyped branch of [certirocq_erasure_pipeline]; its precondition needs no [assume_*] axiom. *)
 Program Definition certirocq_untyped_pipeline {guard : PCUICWfEnvImpl.abstract_guard_impl}
-  (econf : erasure_configuration) :
+  (econf : erasure_configuration) (opts : Optimizations.optimizations) :
   Transform.t inductives_mapping global_context template_program EAst.term Ast.term EAst.term
     eval_template_program_mapping (eval_eprogram final_wcbv_flags) :=
-  erasure_pipeline_mapping econf ▷ certirocq_post_metarocq_pipeline econf.
+  erasure_pipeline_mapping econf ▷ certirocq_post_metarocq_pipeline econf opts.
 
-Lemma certirocq_untyped_pipeline_pre {guard : PCUICWfEnvImpl.abstract_guard_impl} econf imap p :
+Lemma certirocq_untyped_pipeline_pre {guard : PCUICWfEnvImpl.abstract_guard_impl} econf opts imap p :
   is_true (wf_template_inductives_mapping (fst p) imap) ->
   ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥ ->
-  pre (certirocq_untyped_pipeline econf) (imap, p).
+  pre (certirocq_untyped_pipeline econf opts) (imap, p).
 Proof.
   intros hmap hwt. split; [exact hmap|]. split; [exact hwt|].
   cbv [PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn untyped_normalization_pre].
@@ -158,11 +178,11 @@ Proof.
 Qed.
 
 Definition run_erase_program {guard : PCUICWfEnvImpl.abstract_guard_impl} (extracted : list kername)
-  (econf : erasure_configuration)
+  (econf : erasure_configuration) (opts : Optimizations.optimizations)
   (p : Transform.program inductives_mapping template_program) :
-  pre (certirocq_erasure_pipeline econf) p -> Transform.program global_context EAst.term :=
+  pre (certirocq_erasure_pipeline econf opts) p -> Transform.program global_context EAst.term :=
   fun pr =>
-    let p' := run (certirocq_erasure_pipeline econf) p pr in
+    let p' := run (certirocq_erasure_pipeline econf opts) p pr in
     (* Without constants implemented in C, [check_axioms] rejects all axioms: nothing to remove *)
     match extracted with
     | [] => p'

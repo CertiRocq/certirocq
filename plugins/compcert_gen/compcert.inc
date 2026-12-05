@@ -36,15 +36,17 @@
   Csharpminor Cshmgen Csyntax ctx Ctypes Ctypesdefs Datatypes datatypes0
   datatypes_properties dead_param_elim Deadcode Debugvar DecidableClass
   DecidableType Deciders Decimal EAst EAstUtils EBeta EBetaCorrect
-  ECoInductiveToInductive EConstantsToValues EConstructorsAsBlocks
-  ECSubst EEnvMap EEtaExpand EEtaExpanded EGlobalEnv EImplementBox
-  EImplementLazyForce EInduction EInlineProjections EInlining ELiftSubst
-  Environment EnvironmentTyping EnvMap EOptimizePropDiscr EPretty
-  EPrimitive EProgram EPushForce EqDecInstances eqtype Equalities
-  EquivDec Erasure Erasure0 ErasureFunction ErasureFunctionProperties
-  ERemapInductives ERemoveParams EReorderCstrs Errors ESpineView eta_rec
-  EtaExpand ETransform EUnboxing eval Events EWcbvEval EWellformed ExAst
-  Extract ExtractionCorrectness Fin FloatOps Floats FMapAVL FMapFacts
+  ECoInductiveToInductive ECommonSubexpr EConstantsToValues
+  EConstructorsAsBlocks ECSubst EEnvMap EEtaExpand EEtaExpanded
+  EExtraFlags EGlobalEnv EImplementBox EImplementLazyForce EInduction
+  EInlineProjections EInlining EInstanceSpecialize ELboxOpts ELboxOptsWf
+  ELiftConstants ELiftSubst Environment EnvironmentTyping EnvMap
+  EOptimizePropDiscr EPretty EPrimitive EProgram EPushForce
+  EqDecInstances eqtype Equalities EquivDec Erasure Erasure0
+  ErasureFunction ErasureFunctionProperties EReflect ERemapInductives
+  ERemoveParams EReorderCstrs Errors ESpineView eta_rec EtaExpand
+  ETransform EUnboxing eval Events EWcbvEval EWellformed ExAst Extract
+  ExtractionCorrectness Fin FloatOps Floats FMapAVL FMapFacts
   FMapInterface FMapList fo_gen fo_io_checks fo_print fo_sig fo_table
   freshen FSetAVL FSetAVLplus FSetInterface Globalenvs glue glue_utils
   GuardedToUnguardedFix Harness Harness_input Heaps Hexadecimal hoisting
@@ -61,7 +63,7 @@
   monad_utils MonadExc MonadState MRClasses MRCompare MRInstances MRList
   MROption MRPrelude MRProd MRReflect MRString MSetAVL MSetDecide
   MSetFacts MSetInterface MSetProperties MSetRBT Nat0 NatDef NeedDomain
-  NeedOp NonEmptyLevelExprSet Number0 numerics Op Optimize
+  NeedOp NonEmptyLevelExprSet Number0 numerics Op Optimizations Optimize
   OptimizeCorrectness OptimizePropDiscr OptionMonad Ordered OrderedType0
   OrderedTypeAlt Orders OrdersAlt OrdersEx OrdersFacts OrdersLists
   OrdersTac PartialLoopChecking PCUICAst PCUICAstUtils PCUICCases

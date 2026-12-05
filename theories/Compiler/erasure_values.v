@@ -15,11 +15,28 @@ From MetaRocq.TemplatePCUIC Require TemplateToPCUIC.
 From MetaRocq.Template Require WcbvEval.
 From MetaRocq.ErasurePlugin Require Import Erasure.
 From MetaRocq.ErasurePlugin Require ETransform ErasureCorrectness.
+From MetaRocq.Erasure.Optimizations Require ELboxOpts.
+From MetaRocq.ErasurePlugin.transforms Require Optimizations.
 From CertiRocq Require Import metarocq_pipeline pipeline pipeline_correctness
   erasure_inductives.
 
 Import ListNotations.
 Import Transform.
+
+(** ** The λ□ optimisations that keep the values
+
+    The common subexpression elimination of MetaRocq keeps the value of the program
+    ([cse_transformation] observes [v' = v]). The other optimisations change values that are
+    not first-order (for instance [lift_constants] replaces subterms of closures by constants),
+    up to relations of MetaRocq ([ESpecRel.gchain], [ELboxOptsSimStatic.obs],
+    [ELiftConstants.lift_rel]) for which there is no lemma yet that they keep the heads and
+    constructors of values: the results on the shape of values ([erased_value]) are stated
+    without them. *)
+
+Definition cse_only (opts : Optimizations.optimizations) : Prop :=
+  Optimizations.specialize_instances opts = false /\
+  Optimizations.lambdabox_simplifications opts = ELboxOpts.no_lbox_opts /\
+  Optimizations.lift_constants opts = false.
 
 (** ** Following values through passes *)
 
@@ -1764,6 +1781,30 @@ Section Passes.
     exact (consts_to_values_step Σ0 v0 v hP).
   Qed.
 
+  Lemma sim_optional {env term eval} b tr (S : Transform.program env term -> term -> Prop) :
+    (b = true -> sim tr S S) -> sim (@ETransform.optional_self_transform env term eval b tr) S S.
+  Proof. destruct b; [intros h; exact (h eq_refl)|intros _; apply sim_skipped]. Qed.
+
+  Lemma sim_lbox_optimizations opts :
+    cse_only opts ->
+    sim (Optimizations.optimize_transforms (certirocq_optimizations opts))
+      (fun p v => st_unboxed v) (fun p v => st_unboxed v).
+  Proof.
+    destruct opts as [spec cse lbox lift ib il]. intros (h1 & h2 & h3). cbn in h1, h2, h3.
+    subst spec lbox lift.
+    rewrite /Optimizations.optimize_transforms. cbv zeta.
+    cbn [certirocq_optimizations Optimizations.specialize_instances Optimizations.common_subexpressions
+      Optimizations.lambdabox_simplifications Optimizations.lift_constants Optimizations.implement_boxes
+      Optimizations.implement_lazy_force ELboxOpts.no_lbox_opts ELboxOpts.lbox_iota ELboxOpts.lbox_case_id
+      ELboxOpts.any_lbox_opts ELboxOpts.without_case_id ELboxOpts.lbox_fix_eta ELboxOpts.lbox_case_fun
+      ELboxOpts.lbox_let_fun orb].
+    (* The skipped passes *)
+    repeat (eapply sim_compose; [|apply sim_skipped]).
+    eapply sim_compose; [apply sim_skipped|]. apply sim_optional => _.
+    (* The common subexpression elimination keeps the value *)
+    apply sim_obseq. intros p pr v v' _ hP _ obs. cbn in obs |- *. subst v'. exact hP.
+  Qed.
+
   Lemma sim_lazy efl h1 h2 h3 h4 h5 b :
     sim (@ImplementLazyForce.implement_lazy_force_transformation efl h1 h2 h3 h4 h5 b)
       (fun p v => st_unboxed v) (fun p v => st_box v).
@@ -1831,18 +1872,19 @@ Section Passes.
     apply sim_reorder.
   Qed.
 
-  Lemma sim_post econf :
-    enable_unsafe econf = no_unsafe_passes ->
-    sim (certirocq_post_metarocq_pipeline econf)
+  Lemma sim_post econf opts :
+    enable_unsafe econf = no_unsafe_passes -> cse_only opts ->
+    sim (certirocq_post_metarocq_pipeline econf opts)
       (fun p v => st_lazy p.1 v) (fun p v => st_fun v).
   Proof.
-    destruct econf as [unsafe ? ? ? ? ?]. intros hunsafe. cbn in hunsafe. subst unsafe.
+    destruct econf as [unsafe ? ? ? ? ?]. intros hunsafe hopts. cbn in hunsafe. subst unsafe.
     rewrite /certirocq_post_metarocq_pipeline. cbv zeta.
     cbn [Erasure.no_unsafe_passes Erasure.make_unsafe_passes Erasure.betared
       Erasure.inductives_extraction Erasure.enable_unsafe].
     eapply sim_compose; [|apply sim_box].
     eapply sim_compose; [|apply sim_lazy].
     eapply sim_compose; [|apply sim_consts].
+    eapply sim_compose; [|apply sim_lbox_optimizations; exact hopts].
     eapply sim_compose; [|apply sim_skipped].
     eapply sim_compose; [|apply sim_skipped].
     eapply sim_compose; [|apply sim_unbox].
@@ -1936,14 +1978,15 @@ Section Passes.
     apply sim_expand_lets.
   Qed.
 
-  Lemma sim_erasure_pipeline econf :
+  Lemma sim_erasure_pipeline econf opts :
     ∥ WcbvEval.value Σ0 v0 ∥ ->
     enable_typed_erasure econf = false -> enable_unsafe econf = no_unsafe_passes ->
-    sim (erasure_pipeline econf)
+    cse_only opts ->
+    sim (erasure_pipeline econf opts)
       (fun p v => p.1 = [] /\ p.2.1 = Σ0 /\ v = v0) (fun p v => st_fun v).
   Proof.
-    intros hv0 ht hu. rewrite /certirocq_erasure_pipeline ht.
-    eapply sim_compose; [|apply sim_post; exact hu].
+    intros hv0 ht hu hopts. rewrite /certirocq_erasure_pipeline ht.
+    eapply sim_compose; [|apply sim_post; [exact hu|exact hopts]].
     rewrite /Erasure.erasure_pipeline_mapping.
     eapply sim_compose; [|apply sim_lbox_eta_mapping; exact hv0].
     apply sim_template_to_pcuic.
@@ -1958,16 +2001,17 @@ Theorem erased_value (o : Options) (p : Ast.Env.program) hwt hmap v0 :
   enable_typed_erasure (erasure_config o) = false ->
   enable_unsafe (erasure_config o) = no_unsafe_passes ->
   Pipeline_utils.inductives_mapping o = [] ->
+  cse_only (lbox_optimizations o) ->
   eval_template_program_mapping (Pipeline_utils.inductives_mapping o, p) v0 ->
   exists v, eval_eprogram final_wcbv_flags (erased_program o p hwt hmap) v /\
     vrel p.1 (form_unboxed p.1) (headed head_fun) v0 v.
 Proof.
-  intros ht hu hm hev.
-  have pr := erasure_pipeline_pre (erasure_config o) _ p hmap hwt.
-  rewrite /erased_program (erase_program_run _ _ _ _ _ pr).
+  intros ht hu hm hopts hev.
+  have pr := erasure_pipeline_pre (erasure_config o) (lbox_optimizations o) _ p hmap hwt.
+  rewrite /erased_program (erase_program_run _ _ _ _ _ _ pr).
   move: pr hev. rewrite hm => pr hev.
   have hv0 : ∥ WcbvEval.value p.1 v0 ∥.
   { destruct hev as [ev]. sq. exact (WcbvEval.eval_to_value _ _ _ ev). }
-  exact (sim_erasure_pipeline p.1 v0 _ hv0 ht hu ([], p) pr v0 hev
+  exact (sim_erasure_pipeline p.1 v0 _ _ hv0 ht hu hopts ([], p) pr v0 hev
     (conj eq_refl (conj eq_refl eq_refl))).
 Qed.

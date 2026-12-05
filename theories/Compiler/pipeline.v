@@ -94,12 +94,13 @@ Section Pipeline.
     else failwith "The erased program is not well-formed: it uses features unsupported by CertiRocq (e.g. primitive arrays)".
 
   (* Erasure needs [hwt] and [hmap]. Extraction drops these proofs. *)
-  Program Definition erase_program (econf : Erasure.erasure_configuration) imap
+  Program Definition erase_program (econf : Erasure.erasure_configuration)
+          (opts : Optimizations.optimizations) imap
           (p : Ast.Env.program)
           (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
           (hmap : is_true (wf_template_inductives_mapping (fst p) imap))
     : EAst.global_declarations * EAst.term :=
-    run_erase_program (map (fun pr => (fst pr).(prim_name)) prims) econf (imap, p) _.
+    run_erase_program (map (fun pr => (fst pr).(prim_name)) prims) econf opts (imap, p) _.
   Next Obligation.
     apply certirocq_erasure_pipeline_pre. unfold run_erase_program_pre.
     destruct Erasure.enable_typed_erasure;
@@ -109,18 +110,19 @@ Section Pipeline.
     split; typeclasses eauto).
   Qed.
 
-  Definition compile_LambdaBoxEAst (econf : Erasure.erasure_configuration) imap
+  Definition compile_LambdaBoxEAst (econf : Erasure.erasure_configuration)
+    (opts : Optimizations.optimizations) imap
     (p : Ast.Env.program)
     (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
     (hmap : is_true (wf_template_inductives_mapping (fst p) imap))
     : pipelineM toplevel.LambdaBoxEAstTerm :=
     debug_msg "Erasing to LambdaBox (EAst)" ;;
-    LiftCertiRocqTrans "LambdaBoxEAst" (fun _ => erase_program econf imap p hwt hmap) p.
+    LiftCertiRocqTrans "LambdaBoxEAst" (fun _ => erase_program econf opts imap p hwt hmap) p.
 
   Definition CertiRocq_pipeline (o : Options) (p : Ast.Env.program)
     (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
     (hmap : is_true (wf_template_inductives_mapping (fst p) o.(inductives_mapping))) :=
-    p <- compile_LambdaBoxEAst o.(erasure_config) o.(inductives_mapping) p hwt hmap ;;
+    p <- compile_LambdaBoxEAst o.(erasure_config) o.(lbox_optimizations) o.(inductives_mapping) p hwt hmap ;;
     check_axioms p ;;
     (* Axioms are only allowed when they can be realized by registered primitives *)
     check_wellformed (certirocq_check_flags (match prims with [] => false | _ => true end)) p ;;
@@ -155,6 +157,7 @@ Definition pipeline_Wasm (o : Options) (p : Template.Ast.Env.program)
 
 Definition default_opts : Options :=
   {| erasure_config := Erasure.default_erasure_config;
+     lbox_optimizations := Optimizations.no_optimizations;
      inductives_mapping := [];
      direct := true;
      c_args := 5;
@@ -171,6 +174,7 @@ Definition default_opts : Options :=
 
 Definition make_opts
            (erasure_config : Erasure.erasure_configuration)
+           (lbox_optimizations : Optimizations.optimizations) (* λ□ optimisations *)
            (im : EProgram.inductives_mapping)
            (cps : bool)                              (* CPS or direct *)
            (args : nat)                              (* number of C args *)
@@ -183,6 +187,7 @@ Definition make_opts
            (unboxed : list (string * string))        (* constructors to unbox *)
   : Options :=
   {| erasure_config := erasure_config;
+     lbox_optimizations := lbox_optimizations;
      inductives_mapping := im;
      direct := negb cps;
      c_args := args;

@@ -50,6 +50,7 @@ From CertiRocq.LambdaBox_to_LambdaANF Require Import common fuel_sem anf_convert
 Require Import LambdaANF.term LambdaANF.state LambdaANF.eval LambdaANF.identifiers
   LambdaANF.term_util LambdaANF.rel_comp LambdaANF.bounds LambdaANF.apply_link.
 From CertiRocq Require Import metarocq_pipeline pipeline correctness.
+From CertiRocq.Compiler Require Export post_pipeline_fo.
 From CertiRocq.Compiler Require Export pipeline_defs.
 From MetaRocq.TemplatePCUIC Require TemplateToPCUIC.
 From MetaRocq.PCUIC Require PCUICTyping PCUICClassification PCUICFirstorder.
@@ -58,6 +59,7 @@ From MetaRocq.ErasurePlugin.transforms Require RebuildWfEnv CoInductiveToInducti
   ConstsToValues ImplementBox ImplementLazyForce.
 From MetaRocq.Template Require Typing.
 From MetaRocq.ErasurePlugin Require ErasureFirstorder.
+From MetaRocq.ErasurePlugin.transforms Require Optimizations OptimizationsFirstorder.
 From MetaRocq.ErasurePlugin Require Import CheckWellformed.
 From MetaRocq.Erasure Require StepIndex.Values StepIndex.EvalStepIndex StepIndex.EvalToEvalSI.
 From CertiRocq.LambdaBox_to_LambdaANF Require eval_SI_to_fuel_sem.
@@ -286,7 +288,7 @@ Qed.
 Lemma CertiRocq_pipeline_inv nid dbg p o hwt hmap w r w' :
   direct o = true ->
   runState (CertiRocq_pipeline nid [] dbg o p hwt hmap) o w = (compM.Ret r, w') ->
-  let p_er := erase_program [] (erasure_config o) (Pipeline_utils.inductives_mapping o) p hwt hmap in
+  let p_er := erase_program [] (erasure_config o) (lbox_optimizations o) (Pipeline_utils.inductives_mapping o) p hwt hmap in
   let ie := inductive_env_east p_er.1 in
   find_axioms [] [] p_er.1 = [] /\
   check_wf_eprogram (certirocq_check_flags false) p_er /\
@@ -301,7 +303,7 @@ Proof.
     compile_LambdaANF_ANF, compile_LambdaANF_debug, compile_LambdaANF,
     Pipeline_utils.LiftErrorCertiRocqTrans, Pipeline_utils.LiftErrorLogCertiRocqTrans,
     Pipeline_utils.timePhase_opt, AstCommon.timePhase in heq.
-  set (p_er := erase_program _ _ _ _ _ _) in *.
+  set (p_er := erase_program _ _ _ _ _ _ _) in *.
   set (ie := inductive_env_east p_er.1).
   cbv beta iota zeta delta [Monad.bind Monad.ret compM.MonadErrorT compM.MonadState compM.ask
     compM.get compM.put compM.failwith Pipeline_utils.ret compM.runState compM.compM compM.errorT
@@ -344,29 +346,30 @@ Qed.
 
 (** ** Erasure *)
 
-Notation erasure_pipeline econf := (@certirocq_erasure_pipeline fake_guard_impl econf).
+Notation erasure_pipeline econf opts := (@certirocq_erasure_pipeline fake_guard_impl econf opts).
 
-Lemma erase_program_run econf imap p hwt hmap
-  (pr : Transform.pre (erasure_pipeline econf) (imap, p)) :
-  erase_program [] econf imap p hwt hmap = Transform.transform (erasure_pipeline econf) (imap, p) pr.
+Lemma erase_program_run econf opts imap p hwt hmap
+  (pr : Transform.pre (erasure_pipeline econf opts) (imap, p)) :
+  erase_program [] econf opts imap p hwt hmap =
+    Transform.transform (erasure_pipeline econf opts) (imap, p) pr.
 Proof.
   unfold erase_program, run_erase_program, Transform.run, Transform.time. cbn [map].
   f_equal. apply proof_irrelevance.
 Qed.
 
-Lemma erasure_pipeline_post econf p :
-  Transform.post (erasure_pipeline econf) p ->
-  Transform.post (certirocq_post_metarocq_pipeline econf) p.
+Lemma erasure_pipeline_post econf opts p :
+  Transform.post (erasure_pipeline econf opts) p ->
+  Transform.post (certirocq_post_metarocq_pipeline econf opts) p.
 Proof.
   unfold certirocq_erasure_pipeline. now destruct enable_typed_erasure.
 Qed.
 
 (** The precondition of the erasure pipeline: the program is well-typed. Normalization is
     a standard assumption of MetaRocq ([PCUICSN.normalization]). *)
-Lemma erasure_pipeline_pre econf imap p :
+Lemma erasure_pipeline_pre econf opts imap p :
   wf_template_inductives_mapping p.1 imap ->
   ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥ ->
-  Transform.pre (erasure_pipeline econf) (imap, p).
+  Transform.pre (erasure_pipeline econf opts) (imap, p).
 Proof.
   intros hmap hwt. apply certirocq_erasure_pipeline_pre. unfold run_erase_program_pre.
   destruct enable_typed_erasure;
@@ -382,7 +385,7 @@ Qed.
 Definition erased_program (o : Options) (p : Ast.Env.program)
   (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
   (hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o)) : eprogram :=
-  erase_program [] (erasure_config o) (Pipeline_utils.inductives_mapping o) p hwt hmap.
+  erase_program [] (erasure_config o) (lbox_optimizations o) (Pipeline_utils.inductives_mapping o) p hwt hmap.
 
 (** [erased_program] without inductives mapping, for any guard ([erase_program_wt],
     [erased_wt]: see [pipeline_defs.v]) *)
@@ -390,18 +393,22 @@ Section ErasedWt.
 Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
 
 Lemma erased_wt_run o p hwt
-  (pr : Transform.pre (@certirocq_untyped_pipeline guard (erasure_config o)) ([], p)) :
-  erased_wt o p hwt = Transform.transform (@certirocq_untyped_pipeline guard (erasure_config o)) ([], p) pr.
+  (pr : Transform.pre (@certirocq_untyped_pipeline guard (erasure_config o)
+    Optimizations.no_optimizations) ([], p)) :
+  erased_wt o p hwt = Transform.transform (@certirocq_untyped_pipeline guard (erasure_config o)
+    Optimizations.no_optimizations) ([], p) pr.
 Proof.
   unfold erased_wt, erase_program_wt, Transform.run, Transform.time.
   f_equal. apply proof_irrelevance.
 Qed.
 
 Lemma erased_wt_post o p hwt :
-  Transform.post (certirocq_post_metarocq_pipeline (erasure_config o)) (erased_wt o p hwt).
+  Transform.post (certirocq_post_metarocq_pipeline (erasure_config o)
+    Optimizations.no_optimizations) (erased_wt o p hwt).
 Proof.
   unfold erased_wt, erase_program_wt, Transform.run, Transform.time.
-  exact (Transform.correctness (@certirocq_untyped_pipeline guard (erasure_config o)) _ _).
+  exact (Transform.correctness (@certirocq_untyped_pipeline guard (erasure_config o)
+    Optimizations.no_optimizations) _ _).
 Qed.
 End ErasedWt.
 
@@ -413,7 +420,7 @@ Definition erased_tag_map (o : Options) (p : Ast.Env.program) hwt hmap : conId_m
     and erased programs *)
 Definition erasure_obseq (o : Options) (p : Ast.Env.program) hwt hmap (v : Ast.term)
   (v' : EAst.term) :=
-  exists pr, Transform.obseq (erasure_pipeline (erasure_config o))
+  exists pr, Transform.obseq (erasure_pipeline (erasure_config o) (lbox_optimizations o))
     (Pipeline_utils.inductives_mapping o, p) pr (erased_program o p hwt hmap) v v'.
 
 Theorem CertiRocq_pipeline_correct (next_id : positive) (dbg : bool) (o : Options)
@@ -435,7 +442,7 @@ Theorem CertiRocq_pipeline_correct (next_id : positive) (dbg : bool) (o : Option
       obs_val (erased_tag_map o p hwt hmap) v_er v_tgt.
 Proof.
   intros hdirect hrun v hev.
-  have pre := erasure_pipeline_pre (erasure_config o) _ _ hmap hwt.
+  have pre := erasure_pipeline_pre (erasure_config o) (lbox_optimizations o) _ _ hmap hwt.
   (* Inversion of the pipeline *)
   move: (CertiRocq_pipeline_inv _ _ _ _ _ _ _ _ _ hdirect hrun).
   rewrite -/(erased_program o p hwt hmap).
@@ -443,12 +450,12 @@ Proof.
   intros (_ & hwf & e_anf & data & log & hcvt & hrun').
   apply check_wf_eprogram_spec in hwf. rewrite certirocq_check_flags_false in hwf.
   (* Erasure *)
-  have hpost : Transform.post (certirocq_post_metarocq_pipeline (erasure_config o)) p_er.
-  { apply erasure_pipeline_post. rewrite /p_er /erased_program (erase_program_run _ _ _ _ _ pre).
+  have hpost : Transform.post (certirocq_post_metarocq_pipeline (erasure_config o) (lbox_optimizations o)) p_er.
+  { apply erasure_pipeline_post. rewrite /p_er /erased_program (erase_program_run _ _ _ _ _ _ pre).
     apply Transform.correctness. }
-  destruct (Transform.preservation (erasure_pipeline (erasure_config o)) _ v pre hev)
+  destruct (Transform.preservation (erasure_pipeline (erasure_config o) (lbox_optimizations o)) _ v pre hev)
     as (v_er & hev_er & hobs).
-  rewrite -(erase_program_run _ _ _ hwt hmap pre) -/(erased_program o p hwt hmap) -/p_er
+  rewrite -(erase_program_run _ _ _ _ hwt hmap pre) -/(erased_program o p hwt hmap) -/p_er
     in hev_er hobs.
   exists v_er.
   (* From MetaRocq's semantics to fuel_sem *)
@@ -458,7 +465,7 @@ Proof.
   apply fuel_sem.eval_step in hev_src.
   (* ANF conversion *)
   destruct (metarocq_to_anf_correct fun_fun_tag kon_fun_tag default_ctor_tag default_ind_tag
-              next_id (erasure_config o) p_er hpost hwf _ _ hcvt) as [M href].
+              next_id (erasure_config o) (lbox_optimizations o) p_er hpost hwf _ _ hcvt) as [M href].
   destruct (href _ _ _ hev_src) as (v_anf & c_anf & hev_anf & _ & hv_anf).
   destruct (convert_top_anf_closed_unique_bindings _ _ _ _ p_er.1 p_er.2 _ _ hwf hcvt)
     as [hclosed huniq].
@@ -603,7 +610,7 @@ Qed.
 (** If all the checks and translations succeed, so does the pipeline *)
 Lemma CertiRocq_pipeline_succeeds nid dbg p o hwt hmap w :
   direct o = true ->
-  let p_er := erase_program [] (erasure_config o) (Pipeline_utils.inductives_mapping o) p hwt hmap in
+  let p_er := erase_program [] (erasure_config o) (lbox_optimizations o) (Pipeline_utils.inductives_mapping o) p hwt hmap in
   let ie := inductive_env_east p_er.1 in
   find_axioms [] [] p_er.1 = [] ->
   check_wf_eprogram (certirocq_check_flags false) p_er ->
@@ -650,13 +657,13 @@ Theorem CertiRocq_pipeline_total (next_id : positive) (dbg : bool) (o : Options)
   exists r w', runState (CertiRocq_pipeline next_id [] dbg o p hwt hmap) o w = (compM.Ret r, w').
 Proof.
   intros hdirect hwf.
-  have pre := erasure_pipeline_pre (erasure_config o) _ _ hmap hwt.
+  have pre := erasure_pipeline_pre (erasure_config o) (lbox_optimizations o) _ _ hmap hwt.
   set (p_er := erased_program o p hwt hmap) in *.
-  have hpost : Transform.post (certirocq_post_metarocq_pipeline (erasure_config o)) p_er.
-  { apply erasure_pipeline_post. rewrite /p_er /erased_program (erase_program_run _ _ _ _ _ pre).
+  have hpost : Transform.post (certirocq_post_metarocq_pipeline (erasure_config o) (lbox_optimizations o)) p_er.
+  { apply erasure_pipeline_post. rewrite /p_er /erased_program (erase_program_run _ _ _ _ _ _ pre).
     apply Transform.correctness. }
   destruct (metarocq_to_anf_total fun_fun_tag kon_fun_tag default_ctor_tag default_ind_tag
-              next_id (erasure_config o) p_er hpost hwf) as (e_anf & data & hcvt & _).
+              next_id (erasure_config o) (lbox_optimizations o) p_er hpost hwf) as (e_anf & data & hcvt & _).
   destruct (convert_top_anf_closed_unique_bindings _ _ _ _ p_er.1 p_er.2 _ _ hwf hcvt)
     as [hclosed huniq].
   destruct (run_anf_pipeline_total next_id (make_anf_options o) (anf_program_of e_anf data)
@@ -734,49 +741,11 @@ Proof.
     destruct hl as [|x l hx hl]; intros vs hvs; inversion hvs; subst; constructor; eauto.
 Qed.
 
-(** *** The post-erasure passes on first-order values *)
+(** *** The post-erasure passes on first-order values
 
-(** Without unsafe passes, [certirocq_post_metarocq_pipeline] maps a first-order value to its
-    unboxing. The environment [Σw] in which the value is first-order is arbitrary: the passes
-    only depend on the shape of the value. *)
-Lemma post_pipeline_firstorder econf (p : eprogram) pr p' Σw v v' :
-  enable_unsafe econf = no_unsafe_passes ->
-  firstorder_evalue_block Σw v ->
-  Transform.obseq (certirocq_post_metarocq_pipeline econf) p pr p' v v' ->
-  v' = unbox_fo (Transform.transform (certirocq_post_metarocq_pipeline econf) p pr).1 v.
-Proof.
-  destruct econf as [unsafe ? ? ? ? ?]. intros hunsafe htree. cbn in hunsafe. subst unsafe.
-  unfold certirocq_post_metarocq_pipeline in pr |- *.
-  intros obs.
-  repeat (apply obseq_compose_inv in obs as (? & obs & ?)).
-  cbn [Transform.obseq RebuildWfEnv.rebuild_wf_env_transform
-       CoInductiveToInductive.coinductive_to_inductive_transformation Unboxing.unbox_transformation
-       ETransform.optional_self_transform ConstsToValues.consts_to_values_transformation
-       ImplementLazyForce.implement_lazy_force_transformation
-       ImplementBox.implement_box_transformation Erasure.no_unsafe_passes Erasure.make_unsafe_passes
-       Erasure.inductives_extraction Erasure.betared Erasure.enable_unsafe] in *.
-  subst.
-  (* The value: only unboxing changes the tree *)
-  rewrite (unbox_tree _ _ _ htree).
-  match goal with |- context [unbox_fo ?Σu ?t] => have htree' := unbox_fo_tree _ Σu t htree end.
-  rewrite (consts_to_values_tree _ _ htree') (implement_lazy_force_tree _ _ htree')
-    (implement_box_tree _ _ htree').
-  (* The environment: the later passes do not change the constructors *)
-  apply: (unbox_fo_ext _ _ Σw) => // ind c.
-  cbn [Transform.transform Transform.compose Transform.run Transform.time fst
-       ImplementBox.implement_box_transformation ImplementLazyForce.implement_lazy_force_transformation
-       ConstsToValues.consts_to_values_transformation
-       Unboxing.unbox_transformation EImplementBox.implement_box_program
-       EImplementLazyForce.implement_lazy_force_program
-       EConstantsToValues.consts_to_values_program EUnboxing.unbox_program].
-  rewrite /EImplementBox.implement_box_env
-    (is_unboxable_ctor_map EImplementBox.implement_box_decl); [|by case].
-  rewrite /EImplementLazyForce.implement_lazy_force_env
-    (is_unboxable_ctor_map EImplementLazyForce.implement_lazy_force_decl); [|by case].
-  rewrite is_unboxable_ctor_consts_to_values.
-  rewrite /EUnboxing.unbox_env (is_unboxable_ctor_map (EUnboxing.unbox_decl _)); [|by case].
-  reflexivity.
-Qed.
+    [post_pipeline_firstorder] ([post_pipeline_fo.v]): without unsafe passes, and for any choice
+    of the λ□ optimisations, [certirocq_post_metarocq_pipeline] maps a first-order value to its
+    unboxing. *)
 
 (** *** MetaRocq's erasure pipeline on first-order values *)
 
@@ -821,18 +790,28 @@ Lemma erasure_obseq_firstorder (o : Options) (p : Ast.Env.program) hwt hmap i u 
       (Ast.mkApps (Ast.tInd i u) args) ∥ ->
   ErasureFirstorder.firstorder_ind p.1 (ErasureFirstorder.firstorder_env p.1) i ->
   eval_template_program_mapping (Pipeline_utils.inductives_mapping o, p) v ->
-  erasure_obseq o p hwt hmap v v_er ->
+  eval_eprogram final_wcbv_flags (erased_program o p hwt hmap) v_er ->
   let t := ErasureCorrectness.compile_value_box (pcuic_env p) (pcuic_term p v) [] in
   (exists Σw, firstorder_evalue_block Σw t) /\ v_er = unbox_fo (erased_program o p hwt hmap).1 t.
 Proof.
-  intros htyped hunsafe himap hax hty hfo hev [pr hobs] t.
-  rewrite /erased_program (erase_program_run _ _ _ _ _ pr) in hobs |- *.
-  move: pr hev hobs. rewrite himap /certirocq_erasure_pipeline htyped => pr hev hobs.
-  apply obseq_compose_inv in hobs as (v1 & hobs1 & hobs2).
+  intros htyped hunsafe himap hax hty hfo hev hev_er t.
+  have pr := erasure_pipeline_pre (erasure_config o) (lbox_optimizations o) _ p hmap hwt.
+  rewrite /erased_program (erase_program_run _ _ _ _ _ _ pr) in hev_er |- *.
+  move: pr hev hev_er. rewrite himap /certirocq_erasure_pipeline htyped => pr hev hev_er.
+  destruct (Transform.preservation (erasure_pipeline_mapping (erasure_config o)) _ v pr hev)
+    as (v1 & hev1 & hobs1).
   destruct (erasure_pipeline_mapping_firstorder _ _ _ _ _ _ _ _ hax hty hfo hev hobs1)
-    as (-> & htree & _).
+    as (-> & htree & hind).
   split; [by eexists; exact htree|].
-  exact (post_pipeline_firstorder _ _ _ _ _ _ _ hunsafe htree hobs2).
+  move: hev_er. cbn [Transform.transform Transform.compose]. unfold Transform.run, Transform.time.
+  move=> hev_er.
+  match type of hev_er with
+  | context [Transform.transform (certirocq_post_metarocq_pipeline _ _) _ ?pr2] =>
+    destruct (post_pipeline_firstorder _ (lbox_optimizations o) _ pr2 t hunsafe hev1 (conj htree hind))
+      as (v' & hev' & ->)
+  end.
+  destruct hev_er as [hev_er], hev' as [hev'].
+  exact (EWcbvEval.eval_deterministic hev_er hev').
 Qed.
 
 (** The first-order variant of [CertiRocq_pipeline_total_correct]: the LambdaANF program
@@ -869,9 +848,9 @@ Proof.
   destruct (CertiRocq_pipeline_total_correct next_id dbg o p w hwt hmap hdirect hwf)
     as (r & w' & hrun & hcorr).
   exists r, w'. split => // v hev.
-  destruct (hcorr v hev) as (v_er & v_tgt & c & t & hobs & _ & hev_tgt & hv).
+  destruct (hcorr v hev) as (v_er & v_tgt & c & t & _ & hev_er & hev_tgt & hv).
   destruct (erasure_obseq_firstorder o p hwt hmap i u args v v_er htyped hunsafe himap hax hty hfo
-              hev hobs)
+              hev hev_er)
     as [[Σw htree] ->].
   exists v_tgt, c, t. split => //.
   exact (obs_val_unbox_fo _ _ _ _ htree _ hv).

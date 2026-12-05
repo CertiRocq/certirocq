@@ -3,9 +3,17 @@ calls_O0
 calls_cps
 calls_cargs0
 calls_cargs2
+calls_lbox
+calls_lboxsome
+calls_lboxcps
 prims_default
 prims_O0
 prims_cps
+prims_lbox
+cse_default
+cse_lboxcse
+cse_lboxall
+cse_lboxcps
 unboxed_default
 unboxed_on
 unboxed_O0

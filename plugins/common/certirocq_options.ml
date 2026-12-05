@@ -15,6 +15,7 @@ type command_args =
  | ENTRY_POINT of string
  | OUTPUT of string
  | C_BACKEND
+ | LBOX_OPT of string
 
 type prim = ((Kernames.kername * Kernames.ident) * int * bool)
 
@@ -23,6 +24,18 @@ type inductives_mapping = inductive_mapping list
 
 type extract_inductive = { cstrs : Kernames.kername list; elim : Kernames.kername }
 type extract_inductives = (Kernames.kername * extract_inductive list) list
+
+(** MetaRocq's optional λ□ optimisations ([Optimizations.optimizations]), all off by default *)
+type lbox_optimizations =
+  { specialize_instances : bool;
+    common_subexpressions : bool;
+    lbox_iota : bool;
+    lbox_case_id : bool;
+    lbox_fix_eta : bool;
+    lbox_case_fun : bool;
+    lbox_let_fun : bool;
+    lift_constants : bool;
+  }
 
 type options =
   { typed_erasure : bool;
@@ -44,7 +57,67 @@ type options =
     inductives_mapping : inductives_mapping;
     extracted_inductives : extract_inductives;
     c_backend : bool; (* CompileIO: print C even with COMPCERT_BACKEND=1 *)
+    lbox_opts : lbox_optimizations;
   }
+
+let no_lbox_optimizations =
+  { specialize_instances = false;
+    common_subexpressions = false;
+    lbox_iota = false;
+    lbox_case_id = false;
+    lbox_fix_eta = false;
+    lbox_case_fun = false;
+    lbox_let_fun = false;
+    lift_constants = false;
+  }
+
+let all_lbox_optimizations =
+  { specialize_instances = true;
+    common_subexpressions = true;
+    lbox_iota = true;
+    lbox_case_id = true;
+    lbox_fix_eta = true;
+    lbox_case_fun = true;
+    lbox_let_fun = true;
+    lift_constants = true;
+  }
+
+let any_lbox_optimization o = o <> no_lbox_optimizations
+
+(* The λ□ optimisations, by name *)
+let lbox_opt_passes =
+  ["specialize"; "cse"; "iota"; "case_id"; "fix_eta"; "case_fun"; "let_fun"; "lift_constants"]
+
+let lbox_opt_names =
+  lbox_opt_passes @ ["all"] @ List.map (fun n -> "no" ^ n) lbox_opt_passes
+
+let set_lbox_pass (o : lbox_optimizations) (name : string) (b : bool) : lbox_optimizations option =
+  match name with
+  | "specialize" -> Some { o with specialize_instances = b }
+  | "cse" -> Some { o with common_subexpressions = b }
+  | "iota" -> Some { o with lbox_iota = b }
+  | "case_id" -> Some { o with lbox_case_id = b }
+  | "fix_eta" -> Some { o with lbox_fix_eta = b }
+  | "case_fun" -> Some { o with lbox_case_fun = b }
+  | "let_fun" -> Some { o with lbox_let_fun = b }
+  | "lift_constants" -> Some { o with lift_constants = b }
+  | _ -> None
+
+(* [--lbox-opt P] turns the optimisation P on, [--lbox-opt noP] off, [--lbox-opt all] all of
+   them on, in the order of the options: [--lbox-opt all --lbox-opt nocse] turns on all but
+   the common subexpression elimination *)
+let set_lbox_opt (o : lbox_optimizations) (name : string) : lbox_optimizations =
+  let set =
+    if name = "all" then Some all_lbox_optimizations
+    else if String.length name > 2 && String.sub name 0 2 = "no" then
+      set_lbox_pass o (String.sub name 2 (String.length name - 2)) false
+    else set_lbox_pass o name true
+  in
+  match set with
+  | Some o -> o
+  | None ->
+    CErrors.user_err Pp.(str "Unknown LambdaBox optimisation " ++ str name ++ str ", expected one of: " ++
+      prlist_with_sep (fun () -> str ", ") str lbox_opt_names ++ str ".")
 
 let check_build_dir d =
   if d = "" then "." else
@@ -77,6 +150,7 @@ let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : op
     inductives_mapping;
     extracted_inductives;
     c_backend = false;
+    lbox_opts = no_lbox_optimizations;
   }
 
 let make_options ~build_dir ~inductives_mapping ~extracted_inductives
@@ -100,6 +174,7 @@ let make_options ~build_dir ~inductives_mapping ~extracted_inductives
     | ENTRY_POINT s :: xs -> aux {o with toplevel_name = s} xs
     | OUTPUT s :: xs -> aux {o with filename = s} xs
     | C_BACKEND :: xs -> aux {o with c_backend = true} xs
+    | LBOX_OPT s :: xs -> aux {o with lbox_opts = set_lbox_opt o.lbox_opts s} xs
   in
   let opts =
     { (default_options ~build_dir ~inductives_mapping ~extracted_inductives ())

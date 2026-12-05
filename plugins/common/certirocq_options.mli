@@ -15,6 +15,7 @@ type command_args =
  | ENTRY_POINT of string
  | OUTPUT of string
  | C_BACKEND
+ | LBOX_OPT of string
 
 type prim = ((Kernames.kername * Kernames.ident) * int * bool)
 
@@ -23,6 +24,18 @@ type inductives_mapping = inductive_mapping list
 
 type extract_inductive = { cstrs : Kernames.kername list; elim : Kernames.kername }
 type extract_inductives = (Kernames.kername * extract_inductive list) list
+
+(** MetaRocq's optional λ□ optimisations ([Optimizations.optimizations]), all off by default *)
+type lbox_optimizations =
+  { specialize_instances : bool;
+    common_subexpressions : bool;
+    lbox_iota : bool;
+    lbox_case_id : bool;
+    lbox_fix_eta : bool;
+    lbox_case_fun : bool;
+    lbox_let_fun : bool;
+    lift_constants : bool;
+  }
 
 type options =
   { typed_erasure : bool;
@@ -44,7 +57,17 @@ type options =
     inductives_mapping : inductives_mapping;
     extracted_inductives : extract_inductives;
     c_backend : bool; (* CompileIO: print C even with COMPCERT_BACKEND=1 *)
+    lbox_opts : lbox_optimizations;
   }
+
+val no_lbox_optimizations : lbox_optimizations
+
+(** Whether some λ□ optimisation is enabled *)
+val any_lbox_optimization : lbox_optimizations -> bool
+
+(** The names accepted by [--lbox-opt]: each optimisation P, [all], and [noP] to turn P off
+    (the options apply in order: [--lbox-opt all --lbox-opt nocse]) *)
+val lbox_opt_names : string list
 
 val check_build_dir : string -> string
 
