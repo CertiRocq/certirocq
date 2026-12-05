@@ -1,0 +1,21 @@
+; The remapping of inductive types to constants defined in Gallina (CertiRocq Extract
+; Inductive To Constants), compiled and evaluated with CertiRocq Eval: compiling
+; remap.v runs the test.
+;
+; As in ../ffi, the rule uses the plugin from the build directory, without installing
+; it.
+(rule
+ (alias runtest)
+ (deps
+  (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  (glob_files %{workspace_root}/plugins/plugin/runtime/*)
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.plugin:../META}
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmi}
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmx}
+  %{lib:rocq-certirocq.plugin:certirocq_plugin__Certirocq.cmi}
+  %{lib:rocq-certirocq.plugin:certirocq_plugin__Certirocq.cmx}
+  remap.v)
+ (action
+  (system
+   "mkdir -p _build && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin remap.v")))

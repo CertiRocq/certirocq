@@ -93,3 +93,47 @@ To represent a constructor with one argument by its argument when that argument 
 No other constructor of the inductive may be unboxed or take no arguments.\n\
 \n\
 See https://github.com/CertiRocq/certirocq/wiki/The-CertiRocq-plugin for more detailed information."
+
+(** The constants that [CertiRocq Extract Inductive To Constants] maps constructors and
+    eliminators to are bound in front of the program to compile, as
+    [let _ := c1 in ... let _ := cn in p], when the remapping is enabled
+    (--allow-unsafe-erasure).
+
+    The remapping happens after erasure, which keeps only the declarations that the
+    program uses: without these bindings, constants that the program does not mention
+    are missing, and the remapping declares them as axioms. Moreover, the backend
+    requires each constant to be declared before it is used, while the remapping
+    replaces the constructors and the [match]es of the program by these constants
+    without moving declarations. Quotation declares the constants that a term uses
+    before the term, in the order in which it meets them: as the bindings come first,
+    the constants and what they use come before all the other declarations of the
+    program, and hence before the code that the remapping makes refer to them.
+
+    Constants without a body (axioms, constants implemented in C, given in [exclude])
+    are left out: the remapping declares them where the remapped inductive was
+    declared, if the program does not use them already. *)
+let bind_remapping_constants env sigma ~(exclude : Kernames.kername list)
+    (extr : Certirocq_options.extract_inductives) (c : EConstr.t) : Evd.evar_map * EConstr.t =
+  let to_constant (kn : Kernames.kername) : Names.Constant.t =
+    Names.Constant.make1
+      (Metarocq_template_plugin.Ast_denoter.BaseExtractionDenoter.unquote_kn (Obj.magic kn))
+  in
+  let exclude = List.map to_constant exclude in
+  let kns =
+    List.concat_map (fun (_, inds) ->
+      List.concat_map (fun { Certirocq_options.cstrs; elim } -> cstrs @ [elim]) inds) extr
+  in
+  let csts = List.fold_left (fun acc kn ->
+    let cst = to_constant kn in
+    if CList.mem_f Names.Constant.CanOrd.equal cst acc
+       || CList.mem_f Names.Constant.CanOrd.equal cst exclude
+       || not (Environ.mem_constant cst env)
+       || not (Declareops.constant_has_body (Environ.lookup_constant cst env))
+    then acc else cst :: acc) [] kns
+  in
+  (* [csts] is reversed: the first constant ends up in the outermost binding *)
+  List.fold_left (fun (sigma, body) cst ->
+    let sigma, f = Evd.fresh_global env sigma (Names.GlobRef.ConstRef cst) in
+    let ty = Retyping.get_type_of env sigma f in
+    sigma, EConstr.mkLetIn (EConstr.annotR Names.Anonymous, f, ty, EConstr.Vars.lift 1 body))
+    (sigma, c) csts

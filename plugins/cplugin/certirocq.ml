@@ -359,6 +359,14 @@ let quote_term ~opaque_access opts env sigma c =
   let debug = opts.debug in
   let bypass = opts.bypass_qed in
   debug_msg debug "Quoting";
+  (* With the remapping of inductives, the constants that it introduces come first (see
+     [Plugin_utils.bind_remapping_constants]) *)
+  let sigma, c =
+    if opts.unsafe_erasure then
+      let exclude = List.map (fun ((kn, _), _, _) -> kn) (get_global_prims () @ opts.prims) in
+      bind_remapping_constants env sigma ~exclude opts.extracted_inductives c
+    else sigma, c
+  in
   let time = Unix.gettimeofday() in
   let term = Metarocq_template_plugin.Ast_quoter.quote_term_rec ~bypass ~opaque_access env sigma (EConstr.to_constr sigma c) in
   let time = (Unix.gettimeofday() -. time) in
