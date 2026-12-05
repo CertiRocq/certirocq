@@ -308,7 +308,8 @@ let quote_lbox_optimizations (o : Certirocq_options.lbox_optimizations) : Optimi
     Optimizations.implement_boxes = false;
     Optimizations.implement_lazy_force = false }
 
-let make_pipeline_options (opts : options) =
+(* [~unboxing:false] ignores the [CertiRocq Unbox Constructors] registrations *)
+let make_pipeline_options ?(unboxing = true) (opts : options) =
   let erasure_config =
       Erasure0.({
         enable_typed_erasure = opts.typed_erasure;
@@ -332,6 +333,7 @@ let make_pipeline_options (opts : options) =
   let inductives_mapping = quote_inductives_mapping opts.inductives_mapping in
   (* Feedback.msg_debug Pp.(str"Prims: " ++ prlist_with_sep spc (fun ((x, y), wt) -> str (string_of_bytestring y)) prims); *)
   let unboxed =
+    if not unboxing then [] else
     List.map (fun (i, c) -> (bytestring_of_string i, bytestring_of_string c)) (get_global_unboxed ()) in
   let lbox_opts = quote_lbox_optimizations opts.lbox_opts in
   Pipeline.make_opts erasure_config lbox_opts inductives_mapping cps args anf_variant olevel timing timing_anf debug toplevel_name prims unboxed
@@ -1091,8 +1093,9 @@ let compile_io ~opaque_access (opts : options) (gr : Names.GlobRef.t) : unit =
   if Certirocq_options.any_lbox_optimization opts.lbox_opts then
     CErrors.user_err Pp.(str "CompileIO: the LambdaBox optimisations (--lbox-opt) are outside of the " ++
       str "theorem certirocq_fo_io.");
-  (* The global [CertiRocq Extract Inductives] registrations (e.g. bool of Loader.v) are
-     ignored: the theorem needs an empty inductives mapping. *)
+  (* The global [CertiRocq Extract Inductives] registrations (e.g. bool of Loader.v) and
+     [CertiRocq Unbox Constructors] registrations (e.g. IntLevels.Small of vochk.v) are
+     ignored: the theorem needs an empty inductives mapping and no unboxed constructors. *)
   let opts = { opts with typed_erasure = false; unsafe_erasure = false; inductives_mapping = [];
                          extracted_inductives = [] } in
   let debug = opts.debug in
@@ -1157,7 +1160,7 @@ let compile_io ~opaque_access (opts : options) (gr : Names.GlobRef.t) : unit =
     let c = EConstr.mkLambda (annot (Names.Name (Names.Id.of_string "x")), a, body) in
     let sigma, _ = Typing.type_of env sigma c in
     quote_term ~opaque_access opts env sigma c, fo_input_warnings env sigma a in
-  let options = make_pipeline_options opts in
+  let options = make_pipeline_options ~unboxing:false opts in
   match Pipeline_fo_plugin.compile_fo_io options (Obj.magic term) with
   | (CompM.Ret (nenv, prg), dbg) ->
     debug_msg debug (string_of_bytestring dbg);
