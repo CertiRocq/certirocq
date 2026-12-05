@@ -18,9 +18,11 @@ with lib;
 let
   # The theories, the optimized plugin and its runtime, and the vanilla plugin
   packages = concatStringsSep "," [ "rocq-certirocq" "rocq-certirocq-vanilla" ];
-  # With the bootstrapped compiler and checker, which are only built by the tests
+  # With the bootstrapped compiler and checker, which are only built by the tests, and
+  # the .vo reader (bootstrap/voreader)
   allPackages = concatStringsSep "," [
     "rocq-certirocq" "rocq-certirocq-vanilla" "rocq-certirocqc" "rocq-certirocqchk"
+    "rocq-voreader"
   ];
   # A dune command, printed in the log, with the progress of the builds, but each
   # command of the tests and of the bootstrap (to see what a long one is running)
@@ -87,10 +89,11 @@ in
   src = filtered;
 })).overrideAttrs (o: {
   # With the bootstrap, only the theories of the compiler, without its proofs (the
-  # CertiRocq job builds them), the plugins and the runtime
+  # CertiRocq job builds them), the plugins and the runtime, and the theories of the .vo
+  # reader with their proofs (they only depend on MetaRocq)
   buildPhase = ''
     runHook preBuild
-  '' + (if bootstrap then dune-rocq "build -p ${allPackages} @@compiler"
+  '' + (if bootstrap then dune-rocq "build -p ${allPackages} @@compiler @bootstrap/voreader/theories/all"
         else dune-rocq "build -p ${packages}") + ''
     runHook postBuild
   '';
