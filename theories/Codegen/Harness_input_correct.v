@@ -44,17 +44,17 @@ Proof.
   exists beh'. rewrite <- behavior_app_assoc. reflexivity.
 Qed.
 
-Lemma repr_val_word cenv ge F h m v w : repr_val cenv ge F h m v w -> is_word w.
+Lemma repr_val_word cenv unboxed ge F h m v w : repr_val cenv unboxed ge F h m v w -> is_word w.
 Proof. intros H. inversion H; exact I. Qed.
 
 Section Reader.
 
-  Context (p : Clight.program) (cenv : ctor_env) (gc_inv : heap -> mem -> block -> Z -> Prop).
+  Context (p : Clight.program) (cenv : ctor_env) (unboxed : M.t unit) (gc_inv : heap -> mem -> block -> Z -> Prop).
 
   Local Notation ge := (globalenv p).
   Local Notation L := (semantics2 p).
 
-  Context (Hspec : runtime_input_spec cenv ge gc_inv) (Hrt : runtime_ok ge)
+  Context (Hspec : runtime_input_spec cenv unboxed ge gc_inv) (Hrt : runtime_ok ge)
           (Hget : exists b, Genv.find_symbol ge getcharId = Some b /\
                             Genv.find_funct_ptr ge b
                             = Some (External getchar_ef getchar_params tint cc_default)).
@@ -66,14 +66,14 @@ Section Reader.
   (* The enclosing function, the continuation after the loop and the thread info *)
   Context (f : function) (K : cont) (ti : block) (tofs : Z).
 
-  Let Hcol : collector_ok cenv ge gc_inv (gc_oom ge) := rs_gc _ _ _ (rs_base _ _ _ Hspec).
+  Let Hcol : collector_ok cenv unboxed ge gc_inv (gc_oom ge) := rs_gc _ _ _ _ (rs_base _ _ _ _ Hspec).
   Let Hstructs : structs_ok ge := rt_structs _ Hrt.
 
   (* [acc] holds the reversed input read so far *)
   Definition rinv (acc : string) (le : temp_env) (h : heap) (m : mem) : Prop :=
     exists w, le ! tinfoId = Some (Vptr ti (Ptrofs.repr tofs)) /\ le ! hAccId = Some w /\
-              repr_val cenv ge (fun _ _ => False) h m (str_val tE tS tb acc) w /\
-              tinfo_ok cenv ge gc_inv h [] m ti tofs.
+              repr_val cenv unboxed ge (fun _ _ => False) h m (str_val tE tS tb acc) w /\
+              tinfo_ok cenv unboxed ge gc_inv h [] m ti tofs.
 
   Lemma rinv_set acc le h m x v :
     x <> tinfoId -> x <> hAccId -> rinv acc le h m -> rinv acc (PTree.set x v le) h m.
@@ -92,8 +92,8 @@ Section Reader.
   Proof.
     intros (w & Hti & Hacc & Hw & Hok).
     pose proof Hok as [Hwf Hsync].
-    pose proof (wf_free _ _ _ _ _ _ _ _ Hwf) as [Hfh [Hfr1 Hfr2] Hfs Hfa Hfp].
-    pose proof (wf_range _ _ _ _ _ _ _ _ Hwf) as (Ht0 & Htmax & Htal).
+    pose proof (wf_free _ _ _ _ _ _ _ _ _ Hwf) as [Hfh [Hfr1 Hfr2] Hfs Hfa Hfp].
+    pose proof (wf_range _ _ _ _ _ _ _ _ _ Hwf) as (Ht0 & Htmax & Htal).
     assert (Haddr : forall d, 0 <= d <= tinfo_size ->
                               Ptrofs.unsigned (Ptrofs.repr (tofs + d)) = tofs + d).
     { intros d Hd. apply Ptrofs.unsigned_repr. lia. }
@@ -115,7 +115,7 @@ Section Reader.
       - eapply eval_load.
         + apply eval_tinfo_limit; [exact Hstructs | exact Hti1].
         + reflexivity.
-        + rewrite Haddr by ofs_lia. exact (wf_limit _ _ _ _ _ _ _ _ Hwf).
+        + rewrite Haddr by ofs_lia. exact (wf_limit _ _ _ _ _ _ _ _ _ Hwf).
       - unfold le1. apply PTree.gss. }
     destruct (zlt ((free_end h - free_start h) / 8) 3) as [Hlt | Hge].
     2:{ (* there is room *)
@@ -131,7 +131,7 @@ Section Reader.
     set (a0 := tofs + args_ofs + 8 * Z.of_nat 0).
     destruct (Mem.valid_access_store m Mptr ti a0 w) as [m1 Hm1].
     { split.
-      - intros o Ho. apply (wf_perm _ _ _ _ _ _ _ _ Hwf). change (size_chunk Mptr) with 8 in Ho.
+      - intros o Ho. apply (wf_perm _ _ _ _ _ _ _ _ _ Hwf). change (size_chunk Mptr) with 8 in Ho.
         unfold a0 in Ho. ofs_lia.
       - unfold a0. change (align_chunk Mptr) with 8.
         apply Z.divide_add_r; [apply Z.divide_add_r; auto |];
@@ -146,11 +146,11 @@ Section Reader.
       - reflexivity.
       - eapply repr_val_word. exact Hw.
       - unfold a0 in Ha0, Hm1. rewrite Ha0. exact Hm1. }
-    destruct (tinfo_args_change _ _ _ _ Hcol h [] m m1 ti tofs Hok) as (Hok1 & Hk1 & _ & _).
+    destruct (tinfo_args_change _ _ _ _ _ Hcol h [] m m1 ti tofs Hok) as (Hok1 & Hk1 & _ & _).
     { eapply Mem.store_unchanged_on; [exact Hm1 |]. intros i Hi Hn. apply Hn.
       split; [reflexivity |]. change (size_chunk Mptr) with 8 in Hi. unfold a0 in Hi. ofs_lia. }
     { intros b. eapply store_keeps_perm. exact Hm1. }
-    pose proof (repr_val_kept _ _ _ _ _ _ _ _ _ Hk1 Hw) as Hw1.
+    pose proof (repr_val_kept _ _ _ _ _ _ _ _ _ _ Hk1 Hw) as Hw1.
     (* the collector *)
     destruct (rt_gc _ Hrt) as (bgc & fdgc & Hbgc & Hfgc & Htygc).
     assert (Hev_gc : eval_expr ge empty_env le1 m1 (Evar gcRootsId gc_roots_ty) (Vptr bgc Ptrofs.zero)).
@@ -166,7 +166,7 @@ Section Reader.
       constructor. }
     assert (Hfind_gc : Genv.find_funct ge (Vptr bgc Ptrofs.zero) = Some fdgc).
     { simpl. destruct (Ptrofs.eq_dec Ptrofs.zero Ptrofs.zero); [exact Hfgc | congruence]. }
-    destruct (gc_collect _ _ _ _ Hcol bgc fdgc ti tofs h [] m1 1 3 Hbgc Hfgc Hok1)
+    destruct (gc_collect _ _ _ _ _ Hcol bgc fdgc ti tofs h [] m1 1 3 Hbgc Hfgc Hok1)
       as [Habort | (wg & h' & m2 & Hcall & Hroom' & Hok' & Hroots' & Hch')].
     { unfold max_args. lia. }
     { unfold nursery_size. lia. }
@@ -232,8 +232,8 @@ Section Reader.
   Proof.
     intros (w & Hti & Hacc & Hw & Hok) Hch Hal Hroom.
     pose proof Hok as [Hwf Hsync].
-    pose proof (wf_free _ _ _ _ _ _ _ _ Hwf) as [Hfh [Hfr1 Hfr2] Hfs Hfa Hfp].
-    pose proof (wf_range _ _ _ _ _ _ _ _ Hwf) as (Ht0 & Htmax & Htal).
+    pose proof (wf_free _ _ _ _ _ _ _ _ _ Hwf) as [Hfh [Hfr1 Hfr2] Hfs Hfa Hfp].
+    pose proof (wf_range _ _ _ _ _ _ _ _ _ Hwf) as (Ht0 & Htmax & Htal).
     set (n := Byte.to_nat c) in *.
     assert (Hn : (n < 256)%nat) by (pose proof (Byte.to_nat_bounded c); unfold n; lia).
     set (bw := Vlong (Int64.repr (2 * Z.of_nat n + 1))).
@@ -248,12 +248,12 @@ Section Reader.
     { intros o Ho. eapply Mem.perm_store_1; [exact Hm0 |]. apply Hfp. simpl in Ho. lia. }
     { apply Z.divide_add_r; [exact Hfa | exists 1; reflexivity]. }
     set (vs := [str_byte tb c; str_val tE tS tb acc]).
-    assert (Hrs : Forall2 (repr_val cenv ge (fun _ _ => False) h m) vs ws).
+    assert (Hrs : Forall2 (repr_val cenv unboxed ge (fun _ _ => False) h m) vs ws).
     { constructor; [| constructor; [exact Hw | constructor]].
       unfold str_byte, bw. fold n.
       change (2 * Z.of_nat n + 1) with (constant_value (Z.of_nat n)).
       apply Repr_constant. apply Htb. exact Hn. }
-    destruct (new_block_repr _ _ _ _ Hcol (fun _ _ => False) h [] m m0 m' ti tofs tS vs ws 0
+    destruct (new_block_repr _ _ _ _ _ Hcol (fun _ _ => False) h [] m m0 m' ti tofs tS vs ws 0
                              Hwf HtS) as (Hnew & Hk & Hwf'); auto.
     { unfold max_block_ordinal. lia. }
     { discriminate. }
@@ -284,7 +284,7 @@ Section Reader.
     set (va := Vptr (free_block h) (Ptrofs.repr (free_start h + 8 * (2 + 1)))).
     destruct (Mem.valid_access_store m' Mptr ti (tofs + alloc_ofs) va) as [m'' Hm''].
     { split.
-      - intros o Ho. apply (wf_perm _ _ _ _ _ _ _ _ Hwf'). change (size_chunk Mptr) with 8 in Ho.
+      - intros o Ho. apply (wf_perm _ _ _ _ _ _ _ _ _ Hwf'). change (size_chunk Mptr) with 8 in Ho.
         ofs_lia.
       - change (align_chunk Mptr) with 8. unfold alloc_ofs. rewrite Z.add_0_r. exact Htal. }
     assert (Hrun_d : runs ge f empty_env (Sassign tinfo_alloc alloc) le_b m' le_b m'').
@@ -310,7 +310,7 @@ Section Reader.
       + apply PTree.gss.
       + eapply repr_val_unchanged; [| exact Hnew].
         eapply Mem.store_unchanged_on; [exact Hm'' |]. intros i _ [Hb _].
-        exact (wf_block _ _ _ _ _ _ _ _ Hwf Hb).
+        exact (wf_block _ _ _ _ _ _ _ _ _ Hwf Hb).
       + split.
         * eapply tinfo_wf_store_tinfo; [exact Hcol | exact Hwf' | exact Hm'' |]. left. change (size_chunk Mptr) with 8. ofs_lia.
         * rewrite (Mem.load_store_same _ _ _ _ _ _ Hm''). reflexivity.
@@ -342,7 +342,7 @@ Section Reader.
 
   Lemma getchar_exists k m : exists t s', Step L (Callstate getchar_fd [] k m) t s'.
   Proof.
-    destruct (rs_get _ _ _ Hspec m) as [r Hr].
+    destruct (rs_get _ _ _ _ Hspec m) as [r Hr].
     exists [getchar_event r], (Returnstate (Values.Vint r) k m).
     apply step_external_function. exact Hr.
   Qed.
@@ -353,7 +353,7 @@ Section Reader.
   Proof.
     intros H. inversion H; subst.
     match goal with Hx : external_call _ _ _ _ _ _ _ |- _ =>
-      destruct (rs_get_inv _ _ _ Hspec _ _ _ _ Hx) as (r & -> & -> & ->) end.
+      destruct (rs_get_inv _ _ _ _ Hspec _ _ _ _ Hx) as (r & -> & -> & ->) end.
     eauto.
   Qed.
 
@@ -579,7 +579,7 @@ End MainInput.
 (* Reads [s] and prints the result on [String.rev EmptyString s], unless out of memory. *)
 Theorem harness_input_behaves
         {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace} :
-  forall body_name nparam prims e cenv nenv names header prog p gc_inv tE tS tb x s out
+  forall body_name nparam prims e cenv unboxed nenv names header prog p gc_inv tE tS tb x s out
          (c : fuel) (t : trace),
     (0 < nparam)%nat ->
     unique_bindings e ->
@@ -588,9 +588,9 @@ Theorem harness_input_behaves
     closed_fundefs (functions e) ->
     (100 <= x)%positive ->
     ~ bound_var e x ->
-    compile body_name bodyId [x] nparam prims e cenv nenv = Ret (names, header, prog) ->
+    compile body_name bodyId [x] nparam prims e cenv unboxed nenv = Ret (names, header, prog) ->
     make_harness_input_program (prog_defs prog) = Ret p ->
-    runtime_input_spec cenv (globalenv p) gc_inv ->
+    runtime_input_spec cenv unboxed (globalenv p) gc_inv ->
     ctor_rep_of cenv tE = Ret (Constant 0) ->
     ctor_rep_of cenv tS = Ret (Block 0 2) ->
     (forall n, (n < 256)%nat -> ctor_rep_of cenv (tb n) = Ret (Constant (Z.of_nat n))) ->
@@ -604,13 +604,13 @@ Theorem harness_input_behaves
                                    Int.zero) \/
       oom_after (in_ints (string_bytes s)) beh.
 Proof.
-  intros body_name nparam prims e cenv nenv names header prog p gc_inv tE tS tb x s out c t
+  intros body_name nparam prims e cenv unboxed nenv names header prog p gc_inv tE tS tb x s out c t
          Hnp Hub Hid Hfree Hclf Hx Hxb Hcomp Hmk Hspec HtE HtS Htb Hstep Hne beh Hbeh Hreads.
   pose proof (semantics2_determinate p) as DET.
-  pose proof (rs_base _ _ _ Hspec) as Hbase.
+  pose proof (rs_base _ _ _ _ Hspec) as Hbase.
   destruct harness_input_defs_ok as [Hnre Hext].
   pose proof Hmk as Hmk'. unfold make_harness_input_program in Hmk'.
-  destruct (compile_extra_ok _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hmk' Hid Hub (bodyId_ok e Hid) Hnre Hext)
+  destruct (compile_extra_ok _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hmk' Hid Hub (bodyId_ok e Hid) Hnre Hext)
     as (Hpd & Hnr & Hrt & Hhas & Hnovar).
   pose proof (make_program_main _ _ _ _ Hmk') as Hmain.
   assert (Hhas' : has_functions (globalenv p) (prog_defs prog)).
@@ -635,8 +635,8 @@ Proof.
                            = Some (External getchar_ef getchar_params tint cc_default)).
   { apply Hharness. unfold harness_input_defs. apply in_or_app. right. simpl. tauto. }
   destruct (compile_import_correct_fo (fuel := fuel) (trace := trace) body_name bodyId nparam prims
-              e cenv nenv names header prog (globalenv p) gc_inv (gc_oom (globalenv p)) x
-              Hcomp Hrt Hhas' Hnp Hid Hub Hfree Hclf Hx Hxb (rs_gc _ _ _ Hbase) (rs_isptr _ _ _ Hbase))
+              e cenv unboxed nenv names header prog (globalenv p) gc_inv (gc_oom (globalenv p)) x
+              Hcomp Hrt Hhas' Hnp Hid Hub Hfree Hclf Hx Hxb (rs_gc _ _ _ _ Hbase) (rs_isptr _ _ _ _ Hbase))
     as (bb & fn & Hbb & Hfb & Hty & Hcorr).
   (* the initial state *)
   destruct (Genv.init_mem_exists p) as [m0 Hm0].
@@ -652,15 +652,15 @@ Proof.
     - rewrite <- (sd_initial_determ DET _ _ Hs0 Hinit). exact Hb0.
     - exfalso. exact (Hnone _ Hinit). }
   (* the reader *)
-  destruct (rs_init _ _ _ Hbase m0) as (tib & tofs & h & m1 & Hti & Htinfo).
+  destruct (rs_init _ _ _ _ Hbase m0) as (tib & tofs & h & m1 & Hti & Htinfo).
   pose proof (input_start_star p m0 tib tofs m1 bt Hbt Hft Hti) as Hstart.
-  assert (Hinv : rinv p cenv gc_inv tE tS tb tib tofs String.EmptyString
+  assert (Hinv : rinv p cenv unboxed gc_inv tE tS tb tib tofs String.EmptyString
                       (input_le1 (Vptr tib (Ptrofs.repr tofs))) h m1).
   { exists (Vlong (Int64.repr 1)). split; [reflexivity |]. split; [reflexivity |].
     split; [| exact Htinfo].
     change (Vlong (Int64.repr 1)) with (Vlong (Int64.repr (constant_value 0))).
     apply Repr_constant. exact HtE. }
-  destruct (reader_behaves p cenv gc_inv Hspec Hrt Hget tE tS tb HtS Htb main_input_fn
+  destruct (reader_behaves p cenv unboxed gc_inv Hspec Hrt Hget tE tS tb HtS Htb main_input_fn
               (Kseq input_rest Kstop) tib tofs s String.EmptyString _ h m1 beh Hinv)
     as [Hoom | (le' & h' & m' & beh' & Hinv' & -> & Hbeh')].
   { eapply (star_E0_behaves (semantics2 p) DET); [exact Hstart | exact Hbeh0]. }
@@ -668,7 +668,7 @@ Proof.
   { right. exact Hoom. }
   (* the body *)
   destruct Hinv' as (w & Htw & Haw & Hrw & Htok).
-  pose proof (input_call_star p le' m' tib tofs w bb fn Htw Haw (repr_val_word _ _ _ _ _ _ _ Hrw)
+  pose proof (input_call_star p le' m' tib tofs w bb fn Htw Haw (repr_val_word _ _ _ _ _ _ _ _ Hrw)
                               Hbb Hfb Hty) as Hcall.
   set (kb := input_kont le') in *.
   destruct (Hcorr _ _ c t Hstep 0%nat w tib tofs h' [] m' Htok Hrw) as [Habort | Hret].
@@ -704,11 +704,11 @@ Proof.
       eapply star_trans; [exact Hcall | | reflexivity].
       eapply star_trans; [eapply starN_star; exact HN | | reflexivity].
       eapply input_return_star; [exact Hbp | exact Hfp | | exact Htrue].
-      exact (repr_val_word _ _ _ _ _ _ _ (proj1 Hpost)). }
-    destruct (walker_behaves p cenv gc_inv Hbase) with (mf := main_input_fn)
+      exact (repr_val_word _ _ _ _ _ _ _ _ (proj1 Hpost)). }
+    destruct (walker_behaves p cenv unboxed gc_inv Hbase) with (mf := main_input_fn)
       (s := out) (beh := beh') (le := PTree.set hBoxedId Vtrue (PTree.set hStrId w' le'))
       (m := m'') (w := w')
-      (F := fun_rel cenv (globalenv p) nparam (fuel_ratio e) gc_inv (gc_oom (globalenv p)) 0%nat)
+      (F := fun_rel cenv unboxed (globalenv p) nparam (fuel_ratio e) gc_inv (gc_oom (globalenv p)) 0%nat)
       (h := h'') (tE := tE) (tS := tS) (tb := tb)
       as (rs & Hlen & ->); auto.
     + exists bp. split; [exact Hbp | exact Hfp].

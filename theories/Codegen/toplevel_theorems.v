@@ -17,7 +17,7 @@ Section Refinement.
 
   Context {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace}.
 
-  Context (cenv : ctor_env).
+  Context (cenv : ctor_env) (unboxed : M.t unit).
 
   (* The C program *)
   Context (p : Clight.program).
@@ -35,19 +35,19 @@ Section Refinement.
   (* Its collector, with the invariant [gc_inv], and its pointer test meet their
      specifications. A call of the collector returns with room, or it aborts the program. *)
   Context (gc_inv : heap -> mem -> block -> Z -> Prop)
-          (Hgc : collector_ok cenv ge gc_inv gc_aborted)
+          (Hgc : collector_ok cenv unboxed ge gc_inv gc_aborted)
           (Hptr : is_ptr_spec ge).
 
   (* The thread info at [tb, tofs] is set up in the memory [m] *)
   Context (tb : block) (tofs : Z) (h : heap) (fs : list frame) (m : mem)
-          (Htinfo : tinfo_ok cenv ge gc_inv h fs m tb tofs).
+          (Htinfo : tinfo_ok cenv unboxed ge gc_inv h fs m tb tofs).
 
   Local Notation tinfo := (Vptr tb (Ptrofs.repr tofs)).
 
   (* Value refinement: [w] is the layout of [v] in the memory [m']. Functions are not
      compared. *)
   Definition value_ref_C (v : val) (m' : mem) (w : Values.val) : Prop :=
-    exists h', repr_val cenv ge (fun _ _ => True) h' m' v w.
+    exists h', repr_val cenv unboxed ge (fun _ _ => True) h' m' v w.
 
   (* The function [id], called with [args] from the memory [m1], returns [w] and the memory
      [m']. [k] is what its caller does next. *)
@@ -119,13 +119,13 @@ Section Refinement.
     closed_exp e ->
     unique_bindings e ->
     (forall x, x \in bound_var e -> (100 <= x)%positive) ->
-    compile body_name bodyId [] nparam prims e cenv nenv = Ret (names, header, prog) ->
+    compile body_name bodyId [] nparam prims e cenv unboxed nenv = Ret (names, header, prog) ->
     make_program bodyId composites (prog_defs prog) = Ret p ->
     refines_C e.
   Proof.
     intros Hcl Hub Hid Hcomp Hmk.
     destruct (compile_correct (fuel := fuel) (trace := trace)
-                              _ _ _ _ _ _ _ _ _ _ _ gc_inv gc_aborted Hcomp Hmk Hid Hub Hcl
+                              _ _ _ _ _ _ _ _ _ _ _ _ gc_inv gc_aborted Hcomp Hmk Hid Hub Hcl
                               (bodyId_ok e Hid) Hgc Hptr)
       as (b & body & Hb & Hbody & _ & Hcorrect).
     intros v c t Hstep.
@@ -142,14 +142,14 @@ Section Refinement.
     closed_exp e ->
     unique_bindings e ->
     (forall x, x \in bound_var e -> (100 <= x)%positive) ->
-    compile body_name bodyId [] nparam prims e cenv nenv = Ret (names, header, prog) ->
+    compile body_name bodyId [] nparam prims e cenv unboxed nenv = Ret (names, header, prog) ->
     make_program bodyId composites (prog_defs prog) = Ret p ->
     diverge cenv (M.empty val) e ->
     diverges_C.
   Proof.
     intros Hcl Hub Hid Hcomp Hmk Hdiv n.
     destruct (compile_correct (fuel := fuel) (trace := trace)
-                              _ _ _ _ _ _ _ _ _ _ _ gc_inv gc_aborted Hcomp Hmk Hid Hub Hcl
+                              _ _ _ _ _ _ _ _ _ _ _ _ gc_inv gc_aborted Hcomp Hmk Hid Hub Hcl
                               (bodyId_ok e Hid) Hgc Hptr)
       as (b & body & Hb & Hbody & _ & Hcorrect).
     destruct (fuel_for_steps e n) as [c Hc]. destruct (Hdiv c) as [t Hstep].
@@ -221,8 +221,8 @@ Section Refinement.
     (100 <= x)%positive ->
     ~ x \in bound_var e2 ->
 
-    compile name1 id1 [] nparam prims1 e1 cenv nenv1 = Ret (names1, header1, prog1) ->
-    compile name2 id2 [x] nparam prims2 e2 cenv nenv2 = Ret (names2, header2, prog2) ->
+    compile name1 id1 [] nparam prims1 e1 cenv unboxed nenv1 = Ret (names1, header1, prog1) ->
+    compile name2 id2 [x] nparam prims2 e2 cenv unboxed nenv2 = Ret (names2, header2, prog2) ->
     (0 < nparam)%nat ->
     linked prog1 prog2 ->
 
@@ -230,12 +230,12 @@ Section Refinement.
   Proof.
     intros Hcl1 Hub1 Hid1 Hfv2 Hfuns2 Hub2 Hid2 Hx Hxb Hcomp1 Hcomp2 Hnparam
            (Hrt & Hhas1 & Hhas2).
-    destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp1 Hrt Hhas1)
+    destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp1 Hrt Hhas1)
       as (tmp1 & Htmp1 & _ & Hprog1).
-    destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp2 Hrt Hhas2)
+    destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp2 Hrt Hhas2)
       as (tmp2 & Htmp2 & Himp2 & Hprog2).
     destruct (link_correct (fuel := fuel) (trace := trace)
-                           nparam prims1 prims2 cenv tmp1 tmp2 ge gc_inv gc_aborted lf x e1 e2
+                           nparam prims1 prims2 cenv unboxed tmp1 tmp2 ge gc_inv gc_aborted lf x e1 e2
                            id1 id2
                            Hprog1 Hprog2 Htmp1 Htmp2 Hnparam Hid1 Hub1 Hcl1 Hid2 Hub2
                            Hfv2 Hfuns2)
@@ -269,8 +269,8 @@ Section Refinement.
     (100 <= x)%positive ->
     ~ x \in bound_var e2 ->
 
-    compile name1 id1 [] nparam prims1 e1 cenv nenv1 = Ret (names1, header1, prog1) ->
-    compile name2 id2 [x] nparam prims2 e2 cenv nenv2 = Ret (names2, header2, prog2) ->
+    compile name1 id1 [] nparam prims1 e1 cenv unboxed nenv1 = Ret (names1, header1, prog1) ->
+    compile name2 id2 [x] nparam prims2 e2 cenv unboxed nenv2 = Ret (names2, header2, prog2) ->
     (0 < nparam)%nat ->
     linked prog1 prog2 ->
 
@@ -279,12 +279,12 @@ Section Refinement.
   Proof.
     intros Hcl1 Hub1 Hid1 Hfv2 Hfuns2 Hub2 Hid2 Hx Hxb Hcomp1 Hcomp2 Hnparam
            (Hrt & Hhas1 & Hhas2) Hdiv n.
-    destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp1 Hrt Hhas1)
+    destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp1 Hrt Hhas1)
       as (tmp1 & Htmp1 & _ & Hprog1).
-    destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp2 Hrt Hhas2)
+    destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp2 Hrt Hhas2)
       as (tmp2 & Htmp2 & Himp2 & Hprog2).
     destruct (link_correct (fuel := fuel) (trace := trace)
-                           nparam prims1 prims2 cenv tmp1 tmp2 ge gc_inv gc_aborted lf x e1 e2
+                           nparam prims1 prims2 cenv unboxed tmp1 tmp2 ge gc_inv gc_aborted lf x e1 e2
                            id1 id2
                            Hprog1 Hprog2 Htmp1 Htmp2 Hnparam Hid1 Hub1 Hcl1 Hid2 Hub2
                            Hfv2 Hfuns2)

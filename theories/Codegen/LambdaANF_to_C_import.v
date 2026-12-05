@@ -24,8 +24,8 @@ Proof. intros H. unfold fun_ty. destruct nparam; [lia |]. reflexivity. Qed.
 (* [body_id] called with [w] for the import [x] behaves as [e] with [x] bound to [v]. *)
 Theorem compile_import_correct
         {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace} :
-  forall body_name body_id nparam prims e cenv nenv names header prog ge gc_inv aborted x,
-    compile body_name body_id [x] nparam prims e cenv nenv = Ret (names, header, prog) ->
+  forall body_name body_id nparam prims e cenv unboxed nenv names header prog ge gc_inv aborted x,
+    compile body_name body_id [x] nparam prims e cenv unboxed nenv = Ret (names, header, prog) ->
     runtime_ok ge ->
     has_functions ge (prog_defs prog) ->
     (* [x] is a C argument *)
@@ -38,7 +38,7 @@ Theorem compile_import_correct
     (100 <= x)%positive ->
     ~ bound_var e x ->
     (* the runtime *)
-    collector_ok cenv ge gc_inv aborted ->
+    collector_ok cenv unboxed ge gc_inv aborted ->
     is_ptr_spec ge ->
     exists b fn,
       Genv.find_symbol ge body_id = Some b /\
@@ -47,20 +47,20 @@ Theorem compile_import_correct
       forall v r (c : fuel) (t : trace),
         bstep_fuel cenv (M.set x v (M.empty val)) e c r t ->
         forall k w tb tofs h fs m,
-          tinfo_ok cenv ge gc_inv h fs m tb tofs ->
-          val_rel cenv ge nparam (fuel_ratio e) gc_inv aborted (k + to_nat c) h m v w ->
-          call_outcome cenv ge gc_inv aborted r (to_nat c / fuel_ratio e) (fun _ _ => False)
+          tinfo_ok cenv unboxed ge gc_inv h fs m tb tofs ->
+          val_rel cenv unboxed ge nparam (fuel_ratio e) gc_inv aborted (k + to_nat c) h m v w ->
+          call_outcome cenv unboxed ge gc_inv aborted r (to_nat c / fuel_ratio e) (fun _ _ => False)
                        (fun v' h' m' w' =>
-                          val_rel cenv ge nparam (fuel_ratio e) gc_inv aborted k h' m' v' w')
+                          val_rel cenv unboxed ge nparam (fuel_ratio e) gc_inv aborted k h' m' v' w')
                        0 tb tofs fs h m
                        (Internal fn) [Vptr tb (Ptrofs.repr tofs); w].
 Proof.
-  intros body_name body_id nparam prims e cenv nenv names header prog ge gc_inv aborted x
+  intros body_name body_id nparam prims e cenv unboxed nenv names header prog ge gc_inv aborted x
          Hcomp Hrt Hhas Hnparam Hids Hub Hfree Hfuns Hx Hxb Hgc Hisptr.
-  destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hrt Hhas)
+  destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hrt Hhas)
     as (tmp & Htmp & Hxtmp & Hprog).
   assert (Hxt : (x < tmp)%positive) by (apply Hxtmp; now left).
-  destruct (prog_body _ _ _ _ _ _ _ _ _ Hprog) as (b & fn & Hb & Hfn & _).
+  destruct (prog_body _ _ _ _ _ _ _ _ _ _ Hprog) as (b & fn & Hb & Hfn & _).
   assert (Hcall : forall v,
     exists b' fn',
       Genv.find_symbol ge body_id = Some b' /\
@@ -69,17 +69,17 @@ Proof.
       forall r (c : fuel) (t : trace),
         bstep_fuel cenv (M.set x v (M.empty val)) e c r t ->
         forall k ws tb tofs h fs m,
-          tinfo_ok cenv ge gc_inv h fs m tb tofs ->
-          Forall2 (val_rel cenv ge nparam (fuel_ratio e) gc_inv aborted (k + to_nat c) h m)
+          tinfo_ok cenv unboxed ge gc_inv h fs m tb tofs ->
+          Forall2 (val_rel cenv unboxed ge nparam (fuel_ratio e) gc_inv aborted (k + to_nat c) h m)
                   [v] ws ->
           args_in_tinfo nparam m tb tofs ws ->
-          call_outcome cenv ge gc_inv aborted r (to_nat c / fuel_ratio e) (fun _ _ => False)
+          call_outcome cenv unboxed ge gc_inv aborted r (to_nat c / fuel_ratio e) (fun _ _ => False)
                        (fun v h' m' w =>
-                          val_rel cenv ge nparam (fuel_ratio e) gc_inv aborted k h' m' v w)
+                          val_rel cenv unboxed ge nparam (fuel_ratio e) gc_inv aborted k h' m' v w)
                        0 tb tofs fs h m
                        (Internal fn') (Vptr tb (Ptrofs.repr tofs) :: firstn nparam ws)).
   { intros v.
-    apply (unit_correct nparam prims e cenv tmp ge gc_inv aborted body_id [x] (fuel_ratio e)
+    apply (unit_correct nparam prims e cenv unboxed tmp ge gc_inv aborted body_id [x] (fuel_ratio e)
                         (M.set x v (M.empty val)) [v] Hprog Htmp (Nat.le_refl _) Hids Hub);
       auto.
     - intros y Hy. apply Hfree in Hy. inv Hy. now left.
@@ -104,8 +104,8 @@ Qed.
 (* For a value without functions, laid out with [F] empty, the step index does not matter *)
 Corollary compile_import_correct_fo
           {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace} :
-  forall body_name body_id nparam prims e cenv nenv names header prog ge gc_inv aborted x,
-    compile body_name body_id [x] nparam prims e cenv nenv = Ret (names, header, prog) ->
+  forall body_name body_id nparam prims e cenv unboxed nenv names header prog ge gc_inv aborted x,
+    compile body_name body_id [x] nparam prims e cenv unboxed nenv = Ret (names, header, prog) ->
     runtime_ok ge ->
     has_functions ge (prog_defs prog) ->
     (0 < nparam)%nat ->
@@ -115,7 +115,7 @@ Corollary compile_import_correct_fo
     closed_fundefs (functions e) ->
     (100 <= x)%positive ->
     ~ bound_var e x ->
-    collector_ok cenv ge gc_inv aborted ->
+    collector_ok cenv unboxed ge gc_inv aborted ->
     is_ptr_spec ge ->
     exists b fn,
       Genv.find_symbol ge body_id = Some b /\
@@ -124,17 +124,17 @@ Corollary compile_import_correct_fo
       forall v r (c : fuel) (t : trace),
         bstep_fuel cenv (M.set x v (M.empty val)) e c r t ->
         forall k w tb tofs h fs m,
-          tinfo_ok cenv ge gc_inv h fs m tb tofs ->
-          repr_val cenv ge (fun _ _ => False) h m v w ->
-          call_outcome cenv ge gc_inv aborted r (to_nat c / fuel_ratio e) (fun _ _ => False)
+          tinfo_ok cenv unboxed ge gc_inv h fs m tb tofs ->
+          repr_val cenv unboxed ge (fun _ _ => False) h m v w ->
+          call_outcome cenv unboxed ge gc_inv aborted r (to_nat c / fuel_ratio e) (fun _ _ => False)
                        (fun v' h' m' w' =>
-                          val_rel cenv ge nparam (fuel_ratio e) gc_inv aborted k h' m' v' w')
+                          val_rel cenv unboxed ge nparam (fuel_ratio e) gc_inv aborted k h' m' v' w')
                        0 tb tofs fs h m
                        (Internal fn) [Vptr tb (Ptrofs.repr tofs); w].
 Proof.
-  intros body_name body_id nparam prims e cenv nenv names header prog ge gc_inv aborted x
+  intros body_name body_id nparam prims e cenv unboxed nenv names header prog ge gc_inv aborted x
          Hcomp Hrt Hhas Hnparam Hids Hub Hfree Hfuns Hx Hxb Hgc Hisptr.
-  destruct (compile_import_correct body_name body_id nparam prims e cenv nenv names header prog
+  destruct (compile_import_correct body_name body_id nparam prims e cenv unboxed nenv names header prog
                                    ge gc_inv aborted x Hcomp Hrt Hhas Hnparam Hids Hub Hfree
                                    Hfuns Hx Hxb Hgc Hisptr)
     as (b & fn & Hb & Hfn & Hty & Hc).
@@ -144,8 +144,8 @@ Proof.
   unfold val_rel. eapply repr_val_mono; [| apply heap_le_refl | exact Hv]. intros _ _ [].
 Qed.
 
-Lemma translate_fundefs_gfun' nparam prims cenv fenv tmp fds :
-  forall funs, translate_fundefs nparam prims cenv fenv tmp fds = Ret funs ->
+Lemma translate_fundefs_gfun' nparam prims cenv unboxed fenv tmp fds :
+  forall funs, translate_fundefs nparam prims cenv unboxed fenv tmp fds = Ret funs ->
   forall id g, In (id, g) funs -> exists f, g = Gfun f.
 Proof.
   induction fds as [f t ps e fds IH |]; simpl; intros funs Htr id g Hin.
@@ -155,9 +155,9 @@ Proof.
 Qed.
 
 (* The program of [compile] plus definitions [extra] (ids below 100, disjoint from the runtime). *)
-Lemma compile_extra_ok body_name body_id imports nparam prims e cenv nenv names header prog
+Lemma compile_extra_ok body_name body_id imports nparam prims e cenv unboxed nenv names header prog
       extra p :
-  compile body_name body_id imports nparam prims e cenv nenv = Ret (names, header, prog) ->
+  compile body_name body_id imports nparam prims e cenv unboxed nenv = Ret (names, header, prog) ->
   make_program body_id composites (prog_defs prog ++ extra) = Ret p ->
   (forall y, bound_var e y -> (100 <= y)%positive) ->
   unique_bindings e ->
@@ -173,11 +173,11 @@ Lemma compile_extra_ok body_name body_id imports nparam prims e cenv nenv names 
 Proof.
   intros Hcomp Hmk Hids Hub Hbid Hnre Hextra.
   unfold compile in Hcomp. rewrite ptr64 in Hcomp. cbv beta iota zeta in Hcomp.
-  bind_inv_as Hcomp defs Hdefs. bind_inv_as Hcomp prog' Hprog'. bind_inv_as Hcomp header' Hheader.
+  bind_inv_as Hcomp chk Hchk. bind_inv_as Hcomp defs Hdefs. bind_inv_as Hcomp prog' Hprog'. bind_inv_as Hcomp header' Hheader.
   apply Ret_inj in Hcomp. assert (Hprog_eq : prog' = prog) by congruence. subst prog'.
   destruct (make_program_inv _ _ _ _ Hprog') as [Hdefs_eq _]. rewrite Hdefs_eq.
   destruct (make_program_inv _ _ _ _ Hmk) as [Hpd _]. rewrite Hdefs_eq in Hpd.
-  destruct (translate_program_names _ _ _ _ _ _ _ _ Hdefs Hub Hids Hbid) as [Hnr Hincl].
+  destruct (translate_program_names _ _ _ _ _ _ _ _ _ Hdefs Hub Hids Hbid) as [Hnr Hincl].
   unfold translate_program in Hdefs.
   replace (match e with Efun fds main => (fds, main) | _ => (Fnil, e) end)
     with (functions e, main_exp e) in Hdefs by (destruct e; reflexivity).
@@ -199,5 +199,5 @@ Proof.
   intros id v Hin. rewrite <- Hdefs in Hin.
   destruct Hin as [Hin | [Hin | Hin]]; [discriminate | discriminate |].
   apply in_app_or in Hin. destruct Hin as [Hin | [Hin | []]]; [| discriminate].
-  destruct (translate_fundefs_gfun' _ _ _ _ _ _ _ Hfuns _ _ Hin). discriminate.
+  destruct (translate_fundefs_gfun' _ _ _ _ _ _ _ _ Hfuns _ _ Hin). discriminate.
 Qed.

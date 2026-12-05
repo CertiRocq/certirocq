@@ -216,4 +216,57 @@ CertiRocq Compile --output-suffix "_default" prims.
 CertiRocq Compile -O 0 --output-suffix "_O0" prims.
 CertiRocq Compile --cps --output-suffix "_cps" prims.
 
+(* Unboxed constructors: the argument of [Small], an integer, is its value, and so is the
+   argument of [W] when it is [None]. [Some _] and the functions under [F] are pointers,
+   so [W] and [F] stay boxed for them. The values are the same with and without
+   [CertiRocq Unbox Constructors]. *)
+Inductive level := Small (i : int) | Big (n m : nat).
+Inductive wrap := W (o : option nat) | Two (a b : nat).
+Inductive fn := F (f : nat -> nat) | G (n m : nat).
+
+Definition level_nat (l : level) : nat :=
+  match l with
+  | Small i => if PrimInt63.ltb i 10 then 1 else 2
+  | Big n m => n + m
+  end.
+
+Definition wrap_nat (w : wrap) : nat :=
+  match w with
+  | W None => 100
+  | W (Some n) => n
+  | Two a b => a * b
+  end.
+
+(* The field of [W] as a projection *)
+Definition wrap_opt (w : wrap) : option nat :=
+  match w with
+  | W o => o
+  | Two _ _ => None
+  end.
+
+Definition fn_nat (f : fn) : nat :=
+  match f with
+  | F f => f 10
+  | G n m => n + m
+  end.
+
+Definition unboxed : list nat :=
+  let ws := [W None; W (Some 7); Two 3 4] in
+  map level_nat [Small 3; Big 2 5; Small 42; Big 0 0] ++
+  map wrap_nat ws ++
+  map (fun w => match wrap_opt w with Some n => n | None => 1 end) ws ++
+  map fn_nat [F S; G 1 2].
+
+CertiRocq Compile --output-suffix "_default" unboxed.
+
+CertiRocq Unbox Constructors [ Small, W, F ].
+
+CertiRocq Compile --output-suffix "_on" unboxed.
+CertiRocq Compile -O 0 --output-suffix "_O0" unboxed.
+CertiRocq Compile --cps --output-suffix "_cps" unboxed.
+
+(* The other constructors of the type of an unboxed constructor take arguments *)
+CertiRocq Unbox Constructors [ Some ].
+Fail CertiRocq Compile --output-suffix "_fail" unboxed.
+
 CertiRocq Generate Glue --output "glue" [ nat, list ].

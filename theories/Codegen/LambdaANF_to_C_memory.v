@@ -78,24 +78,24 @@ Proof. intros [A1 O1] [A2 O2]. split; auto. Qed.
 
 Section Properties.
 
-  Context (cenv : ctor_env) (ge : genv) (nparam ratio : nat).
+  Context (cenv : ctor_env) (unboxed : M.t unit) (ge : genv) (nparam ratio : nat).
   Context (gc_inv : heap -> mem -> block -> Z -> Prop) (aborted : Clight.state -> Prop).
   Context {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace}.
 
-  Notation repr_val := (repr_val cenv ge).
-  Notation repr_fields := (repr_fields cenv ge).
-  Notation is_value := (is_value cenv ge).
-  Notation frame_ok := (frame_ok cenv ge).
-  Notation still_represented := (still_represented cenv ge).
-  Notation fun_rel := (fun_rel cenv ge nparam ratio gc_inv aborted).
-  Notation val_rel := (val_rel cenv ge nparam ratio gc_inv aborted).
-  Notation tinfo_wf := (tinfo_wf cenv ge gc_inv).
-  Notation tinfo_ok := (tinfo_ok cenv ge gc_inv).
-  Notation call_post := (call_post cenv ge gc_inv).
-  Notation call_returns := (call_returns cenv ge gc_inv).
-  Notation call_outcome := (call_outcome cenv ge gc_inv aborted).
+  Notation repr_val := (repr_val cenv unboxed ge).
+  Notation repr_fields := (repr_fields cenv unboxed ge).
+  Notation is_value := (is_value cenv unboxed ge).
+  Notation frame_ok := (frame_ok cenv unboxed ge).
+  Notation still_represented := (still_represented cenv unboxed ge).
+  Notation fun_rel := (fun_rel cenv unboxed ge nparam ratio gc_inv aborted).
+  Notation val_rel := (val_rel cenv unboxed ge nparam ratio gc_inv aborted).
+  Notation tinfo_wf := (tinfo_wf cenv unboxed ge gc_inv).
+  Notation tinfo_ok := (tinfo_ok cenv unboxed ge gc_inv).
+  Notation call_post := (call_post cenv unboxed ge gc_inv).
+  Notation call_returns := (call_returns cenv unboxed ge gc_inv).
+  Notation call_outcome := (call_outcome cenv unboxed ge gc_inv aborted).
 
-  Hypothesis Hcol : collector_ok cenv ge gc_inv aborted.
+  Hypothesis Hcol : collector_ok cenv unboxed ge gc_inv aborted.
 
   (** * Values *)
 
@@ -109,11 +109,12 @@ Section Properties.
     forall v w, repr_val F h m v w -> repr_val F' h' m v w.
   Proof.
     intros HF [HA HO].
-    apply (repr_val_mut cenv ge F h m
+    apply (repr_val_mut cenv unboxed ge F h m
              (fun v w => repr_val F' h' m v w)
              (fun vs b o => repr_fields F' h' m vs b o)); intros.
     - now constructor.
     - econstructor; eauto.
+    - eapply Repr_unboxed; eauto.
     - econstructor; eauto.
     - now constructor.
     - eapply Repr_raw; eauto.
@@ -127,7 +128,7 @@ Section Properties.
     forall v w, repr_val F h m v w -> repr_val F h m' v w.
   Proof.
     intros Hun.
-    apply (repr_val_mut cenv ge F h m
+    apply (repr_val_mut cenv unboxed ge F h m
              (fun v w => repr_val F h m' v w)
              (fun vs b o => (forall i, o <= i < o + 8 * Z.of_nat (length vs) -> allocated h b i) ->
                             repr_fields F h m' vs b o)); intros.
@@ -136,6 +137,7 @@ Section Properties.
       + eapply Mem.load_unchanged_on; eauto.
         intros i Hi. apply H3. change (size_chunk Mptr) with 8 in Hi. lia.
       + apply H6. intros i Hi. apply H3. lia.
+    - eapply Repr_unboxed; eauto.
     - econstructor; eauto.
     - now constructor.
     - eapply Repr_raw; eauto.
@@ -402,7 +404,7 @@ Section Properties.
       intros b o [Ha | (fr' & [Heq | []] & Hb & Ho)] _; [left; now apply allocated_owned |].
       subst fr'. right. right. left. exists fr. auto.
     - intros b Hb. eapply Mem.valid_block_unchanged_on; eauto.
-    - eapply (gc_stable _ _ _ _ Hcol); eauto.
+    - eapply (gc_stable _ _ _ _ _ Hcol); eauto.
       eapply Mem.unchanged_on_implies; eauto. intros. now left.
   Qed.
 
@@ -417,7 +419,7 @@ Section Properties.
                 tofs + fp_ofs <= o < tofs + tinfo_size)).
   Proof.
     intros Hwf Hdep.
-    pose proof (wf_frames _ _ _ _ _ _ _ _ Hwf) as Hfs. rewrite Forall_forall in Hfs.
+    pose proof (wf_frames _ _ _ _ _ _ _ _ _ Hwf) as Hfs. rewrite Forall_forall in Hfs.
     destruct Hdep as [[Hown | [Hb Ho]] | [(fr & Hin & Hb & Ho) | [(fr & Hin & Hb & Ho) | [Hb Ho]]]].
     - now left.
     - right. right. split; [exact Hb | ofs_lia].
@@ -445,7 +447,7 @@ Section Properties.
     (forall i, o <= i < o + size_chunk chunk -> ~ gc_owned h tb tofs b i) ->
     gc_inv h m' tb tofs.
   Proof.
-    intros Hgc Hst Hout. eapply (gc_stable _ _ _ _ Hcol); eauto.
+    intros Hgc Hst Hout. eapply (gc_stable _ _ _ _ _ Hcol); eauto.
     eapply Mem.store_unchanged_on; eauto.
   Qed.
 
@@ -499,7 +501,7 @@ Section Properties.
     tinfo_wf h fs m' tb tofs.
   Proof.
     intros Hwf Hfree Hh Hti Hfr.
-    pose proof (free_heap _ _ (wf_free _ _ _ _ _ _ _ _ Hwf)) as Hhf.
+    pose proof (free_heap _ _ (wf_free _ _ _ _ _ _ _ _ _ Hwf)) as Hhf.
     eapply tinfo_wf_unchanged; eauto.
     - eapply Mem.free_unchanged_on; eauto. intros i Hi Hd.
       destruct (tinfo_dep_inv _ _ _ _ _ _ _ Hwf Hd) as [[Hh' _] | [(_ & _ & fr & Hin & Hb) | [Hb _]]];
@@ -575,8 +577,8 @@ Section Properties.
       change (size_chunk Mptr) with 8 in Hi. ofs_lia. }
     assert (fp0 = fp) by congruence. subst fp0.
     assert (Hnt : forall fr', In fr' (fr :: fs) -> frame_block fr' <> tb /\ roots_block fr' <> tb).
-    { intros fr' [Heq | Hin]; [subst; apply (frame_tinfo _ _ _ _ _ _ Hfr) |].
-      rewrite Forall_forall in Hfs. apply (frame_tinfo _ _ _ _ _ _ (Hfs _ Hin)). }
+    { intros fr' [Heq | Hin]; [subst; apply (frame_tinfo _ _ _ _ _ _ _ Hfr) |].
+      rewrite Forall_forall in Hfs. apply (frame_tinfo _ _ _ _ _ _ _ (Hfs _ Hin)). }
     assert (Hother : forall b o, b <> tb -> Mem.load Mptr m' b o = Mem.load Mptr m b o).
     { intros. eapply Mem.load_store_other; eauto. }
     constructor; auto.
@@ -610,7 +612,7 @@ Section Properties.
     assert (prev0 = prev) by congruence. subst prev0.
     inversion Hfs as [| ? ? Hfr Hfs']; subst.
     assert (Hnt : forall fr', In fr' fs -> frame_block fr' <> tb /\ roots_block fr' <> tb).
-    { intros fr' Hin. rewrite Forall_forall in Hfs'. apply (frame_tinfo _ _ _ _ _ _ (Hfs' _ Hin)). }
+    { intros fr' Hin. rewrite Forall_forall in Hfs'. apply (frame_tinfo _ _ _ _ _ _ _ (Hfs' _ Hin)). }
     constructor; auto.
     - intros o Ho. eapply Mem.perm_store_1; eauto.
     - rewrite <- Hlimit. eapply Mem.load_store_other; eauto.
@@ -640,8 +642,8 @@ Section Properties.
     { intros b Hb. eapply Mem.store_valid_block_1; eauto. }
     inversion Hframes as [| ? prev ? Hnext Hroot Hprev Hfrs]; subst.
     inversion Hfs as [| ? ? Hfr Hfs']; subst.
-    destruct (frame_tinfo _ _ _ _ _ _ Hfr) as [Hfb Hrb].
-    destruct (frame_heap _ _ _ _ _ _ Hfr) as [Hfh Hrh].
+    destruct (frame_tinfo _ _ _ _ _ _ _ Hfr) as [Hfb Hrb].
+    destruct (frame_heap _ _ _ _ _ _ _ Hfr) as [Hfh Hrh].
     assert (Hgc' : gc_inv h m' tb tofs).
     { eapply gc_inv_store; eauto. intros i Hi [[Hh _] | [Heq _]]; contradiction. }
     constructor; auto.
@@ -680,10 +682,10 @@ Section Properties.
     assert (Hvalid' : forall b, heap_blocks h b -> Mem.valid_block m' b).
     { intros b Hb. eapply Mem.valid_block_unchanged_on; eauto. }
     inversion Hfs as [| ? ? Hfr Hfs']; subst.
-    destruct (frame_tinfo _ _ _ _ _ _ Hfr) as [Hfb Hrb].
-    destruct (frame_heap _ _ _ _ _ _ Hfr) as [Hfh Hrh].
+    destruct (frame_tinfo _ _ _ _ _ _ _ Hfr) as [Hfb Hrb].
+    destruct (frame_heap _ _ _ _ _ _ _ Hfr) as [Hfh Hrh].
     assert (Hgc' : gc_inv h m' tb tofs).
-    { eapply (gc_stable _ _ _ _ Hcol); eauto. eapply Mem.unchanged_on_implies; eauto.
+    { eapply (gc_stable _ _ _ _ _ Hcol); eauto. eapply Mem.unchanged_on_implies; eauto.
       intros b o [[Hh _] | [Heq _]] _; simpl; intros Hb; rewrite Hb in *; contradiction. }
     constructor; auto.
     - intros o Ho. apply Hkp. auto.
@@ -786,7 +788,7 @@ Section Properties.
     tinfo_wf (alloc_block h (Z.of_nat (length vs))) fs m' tb tofs.
   Proof.
     intros Hwf Hrep Hord Hnil Hvs Hroom Hst Hws.
-    pose proof (wf_free _ _ _ _ _ _ _ _ Hwf) as [Hheap [Hs He] Hsize Hal Hp].
+    pose proof (wf_free _ _ _ _ _ _ _ _ _ Hwf) as [Hheap [Hs He] Hsize Hal Hp].
     pose proof (Forall2_length Hvs) as Hlen.
     (* the memory changes in the new block only *)
     assert (Hun : Mem.unchanged_on
@@ -845,8 +847,8 @@ Section Properties.
         eapply is_value_kept; [| exact Hval].
         split; [apply Mem.unchanged_on_refl | apply heap_le_alloc_block; lia].
       + (* the collector's invariant *)
-        rewrite Hlen. apply (gc_alloc _ _ _ _ Hcol h m m0 m' tb tofs ord ws).
-        * exact (wf_gc _ _ _ _ _ _ _ _ Hwf).
+        rewrite Hlen. apply (gc_alloc _ _ _ _ _ Hcol h m m0 m' tb tofs ord ws).
+        * exact (wf_gc _ _ _ _ _ _ _ _ _ Hwf).
         * exact Hord.
         * intros Hw. apply Hnil. destruct vs; [reflexivity |]. rewrite Hw in Hlen. discriminate.
         * apply Forall_forall. intros w Hin. destruct (In_nth_error _ _ Hin) as [j Hj].
@@ -879,7 +881,7 @@ Section Properties.
     tinfo_wf (alloc_block h (Z.of_nat (length ws))) fs m' tb tofs.
   Proof.
     intros Hwf Hp Hord Hnil Hroom Hun Hkp Hhdr Hws.
-    pose proof (wf_free _ _ _ _ _ _ _ _ Hwf) as [Hheap [Hs He] Hsize Hal Hpm].
+    pose proof (wf_free _ _ _ _ _ _ _ _ _ Hwf) as [Hheap [Hs He] Hsize Hal Hpm].
     assert (Hk : data_kept h m (alloc_block h (Z.of_nat (length ws))) m').
     { split; [| apply heap_le_alloc_block; lia].
       eapply Mem.unchanged_on_implies; [exact Hun |].
@@ -918,8 +920,8 @@ Section Properties.
         eapply is_value_kept; [| exact Hval].
         split; [apply Mem.unchanged_on_refl | apply heap_le_alloc_block; lia].
       + (* the collector's invariant *)
-        apply (gc_alloc_raw _ _ _ _ Hcol h m m' tb tofs ord (Z.of_nat (length ws))).
-        * exact (wf_gc _ _ _ _ _ _ _ _ Hwf).
+        apply (gc_alloc_raw _ _ _ _ _ Hcol h m m' tb tofs ord (Z.of_nat (length ws))).
+        * exact (wf_gc _ _ _ _ _ _ _ _ _ Hwf).
         * exact Hord.
         * destruct ws; [contradiction | simpl; lia].
         * exact Hroom.
@@ -963,8 +965,8 @@ Section Properties.
     - intros b o [[_ (j & Hj & _)] | (fr & j & Hin & Hj & -> & ->)]; [lia |].
       apply still_represented_kept; auto. intros w Hw.
       eapply Mem.load_unchanged_on; [exact Hun | | exact Hw]. intros o' _ [Heq _].
-      pose proof (wf_frames _ _ _ _ _ _ _ _ Hwf) as Hfs. rewrite Forall_forall in Hfs.
-      destruct (frame_tinfo _ _ _ _ _ _ (Hfs fr Hin)) as [_ Hrt]. contradiction.
+      pose proof (wf_frames _ _ _ _ _ _ _ _ _ Hwf) as Hfs. rewrite Forall_forall in Hfs.
+      destruct (frame_tinfo _ _ _ _ _ _ _ (Hfs fr Hin)) as [_ Hrt]. contradiction.
     - split; [| split].
       + eapply Mem.unchanged_on_implies; [exact Hun |].
         intros b o (_ & Hnt & _) _ [-> Ho]. apply Hnt. split; auto. ofs_lia.

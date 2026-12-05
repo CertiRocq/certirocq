@@ -43,6 +43,9 @@ Record Options :=
     prims    : primitives;
     (* List of constants that are realized in the target code.
      * kername: constant name, string: name of target primitive *)
+    unboxed_ctors : list (string * string);
+    (* The constructors to unbox in C, by the names of their inductive and their own,
+     * set by [CertiRocq Unbox Constructors] in the plugin *)
   }.
 
 

@@ -58,12 +58,12 @@ Proof. reflexivity. Qed.
 
 Section Walker.
 
-  Context (p : Clight.program) (cenv : ctor_env) (gc_inv : heap -> mem -> block -> Z -> Prop).
+  Context (p : Clight.program) (cenv : ctor_env) (unboxed : M.t unit) (gc_inv : heap -> mem -> block -> Z -> Prop).
 
   Local Notation ge := (globalenv p).
   Local Notation L := (semantics2 p).
 
-  Context (Hspec : runtime_spec cenv ge gc_inv)
+  Context (Hspec : runtime_spec cenv unboxed ge gc_inv)
           (Hisptr : exists b, Genv.find_symbol ge isPtrId = Some b /\
                               Genv.find_funct_ptr ge b
                               = Some (External is_ptr_ef is_ptr_params tbool cc_default))
@@ -181,13 +181,13 @@ Section Walker.
 
   (* A nonempty string is a block: [certirocq_is_ptr] says true *)
   Lemma str_cons_isptr F h m w b s :
-    repr_val cenv ge F h m (str_val tE tS tb (String.String b s)) w ->
+    repr_val cenv unboxed ge F h m (str_val tE tS tb (String.String b s)) w ->
     external_call is_ptr_ef ge [w] m E0 Vtrue m.
   Proof.
     intros Hrep.
-    simpl in Hrep. inversion Hrep as [| ? ? ord bl ofs Hrt _ _ Hbound _ Hhd Hfields | | |];
+    simpl in Hrep. inversion Hrep as [| ? ? ord bl ofs Hrt _ _ Hbound _ Hhd Hfields | | | |];
       subst. rewrite HtS in Hrt. inversion Hrt; subst ord. clear Hrt.
-    apply (proj1 (rs_isptr _ _ _ Hspec)).
+    apply (proj1 (rs_isptr _ _ _ _ Hspec)).
     apply Mem.load_valid_access in Hhd. destruct Hhd as [_ Hal].
     unfold Mptr in Hal. rewrite ptr64 in Hal. simpl in Hal.
     replace (Ptrofs.unsigned ofs) with ((Ptrofs.unsigned ofs - 8) + 2 * 4) by lia.
@@ -198,7 +198,7 @@ Section Walker.
   Lemma walker_behaves s :
     forall F h m w le,
       le ! hStrId = Some w ->
-      repr_val cenv ge F h m (str_val tE tS tb s) w ->
+      repr_val cenv unboxed ge F h m (str_val tE tS tb s) w ->
       forall beh, state_behaves L (loop_state_in mf le m) beh ->
       exists rs, length rs = length (string_bytes s) /\
                  beh = Terminates (putchar_trace (string_bytes s) rs) Int.zero.
@@ -209,11 +209,11 @@ Section Walker.
       match goal with H : Ret (Constant 0) = Ret (Constant _) |- _ => inversion H; subst end.
       change (constant_value 0) with 1 in *.
       assert (Hcall : external_call is_ptr_ef ge [Vlong (Int64.repr 1)] m E0 Vfalse m)
-        by (apply (proj2 (rs_isptr _ _ _ Hspec)); reflexivity).
+        by (apply (proj2 (rs_isptr _ _ _ _ Hspec)); reflexivity).
       exists []. split; [reflexivity |].
       eapply (star_E0_final_behaves L DET); [| constructor | exact Hbeh].
       eapply star_trans; [eapply loop_test_star; eauto | apply loop_exit_star | reflexivity].
-    - simpl in Hrep. inversion Hrep as [| ? ? ord bl ofs Hrt _ _ Hbound _ Hhd Hfields | | |];
+    - simpl in Hrep. inversion Hrep as [| ? ? ord bl ofs Hrt _ _ Hbound _ Hhd Hfields | | | |];
         subst. rewrite HtS in Hrt. inversion Hrt; subst ord. clear Hrt.
       inversion Hfields as [| ? ? ? ? w0 Hl0 Hr0 Hfields1]; subst.
       inversion Hfields1 as [| ? ? ? ? w1 Hl1 Hr1 _]; subst.
@@ -230,7 +230,7 @@ Section Walker.
         apply Z.divide_add_r; [| exists 4; lia].
         eapply Z.divide_trans; [| exact Hal]. exists 4; lia. }
       assert (Hcall : external_call is_ptr_ef ge [Vptr bl ofs] m E0 Vtrue m)
-        by (apply (proj1 (rs_isptr _ _ _ Hspec)); exact Heven).
+        by (apply (proj1 (rs_isptr _ _ _ _ Hspec)); exact Heven).
       set (le' := PTree.set hBoxedId Vtrue le).
       assert (Hs : eval_expr ge empty_env le' m (Etempvar hStrId tvalue) (Vptr bl ofs)).
       { constructor. unfold le'. rewrite PTree.gso by discriminate. exact Hw. }
@@ -258,11 +258,11 @@ Section Walker.
         as (t & s' & beh' & (r & -> & ->) & -> & Hbeh').
       + eapply star_trans; [eapply loop_test_star; eauto; reflexivity |
                             apply loop_print_star; exact Hb | reflexivity].
-      + destruct (rs_put _ _ _ Hspec (Z.of_nat n) m) as [r Hr].
+      + destruct (rs_put _ _ _ _ Hspec (Z.of_nat n) m) as [r Hr].
         do 2 eexists. apply step_external_function. exact Hr.
       + intros t s' Hst. inversion Hst; subst.
         match goal with H : external_call _ _ _ _ _ _ _ |- _ =>
-          destruct (rs_put_inv _ _ _ Hspec _ _ _ _ _ H) as (r & -> & -> & ->) end.
+          destruct (rs_put_inv _ _ _ _ Hspec _ _ _ _ _ H) as (r & -> & -> & ->) end.
         exists r. auto.
       + exact Hbeh.
       + eapply (star_E0_behaves L DET) in Hbeh'; [| apply loop_back_star; exact Hf1].
@@ -292,8 +292,8 @@ Proof.
   exact (G _ eq_refl).
 Qed.
 
-Lemma translate_fundefs_gfun nparam prims cenv fenv tmp fds :
-  forall funs, translate_fundefs nparam prims cenv fenv tmp fds = Ret funs ->
+Lemma translate_fundefs_gfun nparam prims cenv unboxed fenv tmp fds :
+  forall funs, translate_fundefs nparam prims cenv unboxed fenv tmp fds = Ret funs ->
   forall id g, In (id, g) funs -> exists f, g = Gfun f.
 Proof.
   induction fds as [f t ps e fds IH |]; simpl; intros funs Htr id g Hin.
@@ -308,8 +308,8 @@ Proof. simpl. intros H. repeat (destruct H as [<- | H]; [reflexivity |]). destru
 
 (* The definitions of [compile] have distinct names, which are not those of the harness,
    the runtime among them, and no variables *)
-Lemma compile_defs body_name nparam prims e cenv nenv names header prog :
-  compile body_name bodyId [] nparam prims e cenv nenv = Ret (names, header, prog) ->
+Lemma compile_defs body_name nparam prims e cenv unboxed nenv names header prog :
+  compile body_name bodyId [] nparam prims e cenv unboxed nenv = Ret (names, header, prog) ->
   (forall x, bound_var e x -> (100 <= x)%positive) ->
   unique_bindings e ->
   list_norepet (map fst (prog_defs prog ++ harness_defs)) /\
@@ -318,10 +318,10 @@ Lemma compile_defs body_name nparam prims e cenv nenv names header prog :
 Proof.
   intros Hcomp Hid Hub.
   unfold compile in Hcomp. rewrite ptr64 in Hcomp. cbv beta iota zeta in Hcomp.
-  bind_inv_as Hcomp defs Hdefs. bind_inv_as Hcomp prog' Hprog'. bind_inv_as Hcomp header' Hheader.
+  bind_inv_as Hcomp chk Hchk. bind_inv_as Hcomp defs Hdefs. bind_inv_as Hcomp prog' Hprog'. bind_inv_as Hcomp header' Hheader.
   apply Ret_inj in Hcomp. assert (Hprog_eq : prog' = prog) by congruence. subst prog'.
   destruct (make_program_inv _ _ _ _ Hprog') as [Hdefs_eq _]. rewrite Hdefs_eq.
-  destruct (translate_program_names _ _ _ _ _ _ _ _ Hdefs Hub Hid (bodyId_ok e Hid))
+  destruct (translate_program_names _ _ _ _ _ _ _ _ _ Hdefs Hub Hid (bodyId_ok e Hid))
     as [Hnr Hincl].
   unfold translate_program in Hdefs.
   replace (match e with Efun fds main => (fds, main) | _ => (Fnil, e) end)
@@ -345,7 +345,7 @@ Proof.
   - intros id v Hin. apply in_app_or in Hin. destruct Hin as [Hin | Hin].
     + destruct Hin as [Hin | [Hin | Hin]]; [discriminate | discriminate |].
       apply in_app_or in Hin. destruct Hin as [Hin | Hin].
-      * destruct (translate_fundefs_gfun _ _ _ _ _ _ _ Hfuns _ _ Hin). discriminate.
+      * destruct (translate_fundefs_gfun _ _ _ _ _ _ _ _ Hfuns _ _ Hin). discriminate.
       * destruct Hin as [Hin | []]. discriminate.
     + simpl in Hin. repeat (destruct Hin as [Hin | Hin]; [discriminate Hin |]). destruct Hin.
 Qed.
@@ -359,7 +359,7 @@ Definition body_kont (le : temp_env) : cont :=
 
 Section Main.
 
-  Context (p : Clight.program) (cenv : ctor_env) (gc_inv : heap -> mem -> block -> Z -> Prop).
+  Context (p : Clight.program) (cenv : ctor_env) (unboxed : M.t unit) (gc_inv : heap -> mem -> block -> Z -> Prop).
 
   Local Notation ge := (globalenv p).
   Local Notation L := (semantics2 p).
@@ -413,14 +413,14 @@ End Main.
    runs out of memory *)
 Theorem harness_behaves
         {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace} :
-  forall body_name nparam prims e cenv nenv names header prog p gc_inv tE tS tb s
+  forall body_name nparam prims e cenv unboxed nenv names header prog p gc_inv tE tS tb s
          (c : fuel) (t : trace),
     closed_exp e ->
     unique_bindings e ->
     (forall x, bound_var e x -> (100 <= x)%positive) ->
-    compile body_name bodyId [] nparam prims e cenv nenv = Ret (names, header, prog) ->
+    compile body_name bodyId [] nparam prims e cenv unboxed nenv = Ret (names, header, prog) ->
     make_harness_program (prog_defs prog) = Ret p ->
-    runtime_spec cenv (globalenv p) gc_inv ->
+    runtime_spec cenv unboxed (globalenv p) gc_inv ->
     ctor_rep_of cenv tE = Ret (Constant 0) ->
     ctor_rep_of cenv tS = Ret (Block 0 2) ->
     (forall n, (n < 256)%nat -> ctor_rep_of cenv (tb n) = Ret (Constant (Z.of_nat n))) ->
@@ -430,10 +430,10 @@ Theorem harness_behaves
                   beh = Terminates (putchar_trace (string_bytes s) rs) Int.zero) \/
       (exists ev, oom_event ev /\ behavior_prefix [ev] beh).
 Proof.
-  intros body_name nparam prims e cenv nenv names header prog p gc_inv tE tS tb s c t
+  intros body_name nparam prims e cenv unboxed nenv names header prog p gc_inv tE tS tb s c t
          Hcl Hub Hid Hcomp Hmk Hspec HtE HtS Htb Hstep beh Hbeh.
   pose proof (semantics2_determinate p) as DET.
-  destruct (compile_defs _ _ _ _ _ _ _ _ _ Hcomp Hid Hub) as (Hnr & Hincl & Hnovar).
+  destruct (compile_defs _ _ _ _ _ _ _ _ _ _ Hcomp Hid Hub) as (Hnr & Hincl & Hnovar).
   pose proof Hmk as Hmk'. unfold make_harness_program in Hmk'.
   destruct (make_program_inv _ _ _ _ Hmk') as [Hpd _].
   pose proof (make_program_main _ _ _ _ Hmk') as Hmain.
@@ -455,10 +455,10 @@ Proof.
   destruct (Hharness putcharId (External putchar_ef putchar_params tint cc_default))
     as (bpc & Hbpc & Hfpc).
   { simpl. tauto. }
-  destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hrt Hhas') as (tmp & Htmp & _ & Hprog).
-  destruct (program_correct (fuel := fuel) (trace := trace) nparam prims e cenv tmp (globalenv p)
+  destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hrt Hhas') as (tmp & Htmp & _ & Hprog).
+  destruct (program_correct (fuel := fuel) (trace := trace) nparam prims e cenv unboxed tmp (globalenv p)
                             gc_inv (gc_oom (globalenv p)) bodyId Hprog Htmp Hid Hub Hcl
-                            (rs_gc _ _ _ Hspec) (rs_isptr _ _ _ Hspec))
+                            (rs_gc _ _ _ _ Hspec) (rs_isptr _ _ _ _ Hspec))
     as (bb & fn & Hbb & Hfb & Hty & Hcorr).
   (* the initial state *)
   destruct (Genv.init_mem_exists p) as [m0 Hm0].
@@ -471,7 +471,7 @@ Proof.
     - rewrite <- (sd_initial_determ DET _ _ Hs0 Hinit). exact Hb0.
     - exfalso. exact (Hnone _ Hinit). }
   (* up to the call of the body *)
-  destruct (rs_init _ _ _ Hspec m0) as (tib & tofs & h & m1 & Hti & Htinfo).
+  destruct (rs_init _ _ _ _ Hspec m0) as (tib & tofs & h & m1 & Hti & Htinfo).
   pose proof (main_start_star p m0 tib tofs m1 bt bb fn Hbt Hft Hti Hbb Hfb Hty) as Hstart.
   set (kb := body_kont (main_le1 (Vptr tib (Ptrofs.repr tofs)))) in *.
   destruct (Hcorr _ c t Hstep 0%nat tib tofs h [] m1 Htinfo) as [Habort | Hret].
@@ -497,7 +497,7 @@ Proof.
     { eapply (star_E0_behaves (semantics2 p) DET); [| exact Hbeh0].
       eapply star_trans; [exact Hstart | |reflexivity].
       eapply star_trans; [eapply starN_star; exact HN | apply body_return_star | reflexivity]. }
-    eapply (walker_behaves p cenv gc_inv Hspec) with (mf := main_fn); eauto.
+    eapply (walker_behaves p cenv unboxed gc_inv Hspec) with (mf := main_fn); eauto.
     + destruct Hrt as [_ _ Hisptr]. exact Hisptr.
     + apply PTree.gss.
     + exact (proj1 Hpost).

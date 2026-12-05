@@ -101,7 +101,7 @@ Definition compile_fo_io_after (r : LambdaANF_FullTerm)
   let '(_, prims, _, _, _, nenv, _, _, _) := r in
   if Nat.eqb (c_args o) 0 then failwith "CompileIO needs at least one C argument (--c-args)"
   else
-  match LambdaANF_to_C.compile (body_name o) bodyId [next_id] (c_args o) prims (anf_exp r) (anf_cenv r) nenv with
+  match LambdaANF_to_C.compile (body_name o) bodyId [next_id] (c_args o) prims (anf_exp r) (anf_cenv r) (Maps.PTree.empty unit) nenv with
   | compM.Ret (names, _, prog) =>
     match make_harness_input_program (Ctypes.prog_defs prog) with
     | compM.Ret pc => ret (add_names (helper_names ++ harness_names ++ harness_input_names) names, pc)
@@ -118,10 +118,14 @@ Definition fo_io_hyp_checks (p : Ast.Env.program) : pipelineM unit :=
   else match inductives_mapping o with
   | _ :: _ => failwith "CompileIO: needs an empty inductives mapping"
   | [] =>
+    match unboxed_ctors o with
+    | _ :: _ => failwith "CompileIO: does not support unboxed constructors"
+    | [] =>
     if negb (axiom_free_b p.1) then failwith "CompileIO: the program depends on axioms"
     else if negb (expanded_check p) then
       failwith "CompileIO: the main term is not eta-expanded"
     else ret tt
+    end
   end.
 
 Section GuardPlugin.
