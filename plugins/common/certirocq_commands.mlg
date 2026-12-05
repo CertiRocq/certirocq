@@ -89,6 +89,16 @@ let help_msg = make_help_msg ~supports_wasm:true
 let help_msg = make_help_msg ~supports_wasm:false
 #endif
 
+(* The names of the inductive and of the constructor [gr] *)
+let constructor_names_of_qualid ~loc (gr : Libnames.qualid) : string * string =
+  match globref_of_qualid ~loc gr with
+  | GlobRef.ConstructRef ((mind, i), j) ->
+    let mib = Environ.lookup_mind mind (Global.env ()) in
+    let oib = mib.Declarations.mind_packets.(i) in
+    (Id.to_string oib.Declarations.mind_typename,
+     Id.to_string oib.Declarations.mind_consnames.(j - 1))
+  | _ -> CErrors.user_err ~loc Pp.(Libnames.pr_qualid gr ++ str " is not a constructor.")
+
 }
 
 ARGUMENT EXTEND cargs
@@ -134,6 +144,10 @@ VERNAC ARGUMENT EXTEND cinclude
 | [ "Absolute" string(str) ] -> { FromAbsolutePath str }
 END
 
+VERNAC ARGUMENT EXTEND certirocq_unboxed_constructor
+| [ reference(gr) ] -> { constructor_names_of_qualid ~loc gr }
+END
+
 VERNAC ARGUMENT EXTEND certirocq_register_extract_inductive
 | [ reference(gr) "=>" string(ty) "[" natural_list(cstrs) "]" ] ->
   { ((inductive_of_qualid ~loc gr), (ty, cstrs)) }
@@ -159,6 +173,9 @@ VERNAC COMMAND EXTEND CertiRocq_Register CLASSIFIED AS SIDEFF
 }
 | [ "CertiRocq" "Extract" "Inductive" "To" "Constants" "[" certirocq_register_extract_inductives_to_constants_list_sep(inds, ",") "]" ] -> {
     Certirocq.register_constant_inductives inds
+}
+| [ "CertiRocq" "Unbox" "Constructors" "[" certirocq_unboxed_constructor_list_sep(cs, ",") "]" ] -> {
+    Certirocq.register_unboxed cs
 }
 | [ "CertiRocq" "Extract" "Inline" "[" extract_inline_list_sep(csts, ",") "]" ] -> {
     Certirocq.register_inlines csts

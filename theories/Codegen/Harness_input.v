@@ -163,9 +163,9 @@ Definition reads (l : list int) (beh : program_behavior) : Prop :=
 (** * The runtime *)
 
 (* [runtime_spec] and [getchar], returning any [r]. *)
-Record runtime_input_spec (cenv : term.ctor_env) (ge : genv)
+Record runtime_input_spec (cenv : term.ctor_env) (unboxed : term.M.t unit) (ge : genv)
        (gc_inv : heap -> mem -> block -> Z -> Prop) : Prop :=
-  { rs_base : runtime_spec cenv ge gc_inv;
+  { rs_base : runtime_spec cenv unboxed ge gc_inv;
     rs_get : forall m, exists r, external_call getchar_ef ge [] m [getchar_event r] (Vint r) m;
     rs_get_inv : forall m t v m',
         external_call getchar_ef ge [] m t v m' ->

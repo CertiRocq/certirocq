@@ -362,10 +362,10 @@ Theorem certirocq_fo_iop_clight (next_id : positive) (o : Options) (p : Ast.Env.
   runState (CertiRocq_pipeline_fo next_id A B p hwt_p) o st = (compM.Ret r, st') ->
   forall body_name nparam prims nenv names header prog pc gc_inv,
   (0 < nparam)%nat ->
-  compile body_name bodyId [next_id] nparam prims (anf_exp r) (anf_cenv r) nenv =
+  compile body_name bodyId [next_id] nparam prims (anf_exp r) (anf_cenv r) (M.empty unit) nenv =
     compM.Ret (names, header, prog) ->
   make_harness_input_program (Ctypes.prog_defs prog) = compM.Ret pc ->
-  runtime_input_spec (anf_cenv r) (globalenv pc) gc_inv ->
+  runtime_input_spec (anf_cenv r) (M.empty unit) (globalenv pc) gc_inv ->
   (* [p.2 a] evaluates to [w] in the PCUIC translation *)
   eval_app_fo_pcuic p a w ->
   let Σ' := (erased_wt o p hwt_p).1 in
@@ -415,7 +415,7 @@ Proof.
   { apply print_wf_nonempty. apply: (fo_sorted_gen_wf_fo _ _ _ _ hnames hdecl hout).
     exact: fo_sorted_gen_not_box hB herr hout. }
   exact (harness_input_behaves (fuel := nat) (trace := nat * nat) body_name nparam prims
-           (anf_exp r) (anf_cenv r) nenv names header prog pc gc_inv tE tS _ next_id s out c tr
+           (anf_exp r) (anf_cenv r) (M.empty unit) nenv names header prog pc gc_inv tE tS _ next_id s out c tr
            hnp hub hid' hofe hclf hid hnb hC hmk hspec (sl_empty _ _ _ _ hsl)
            (sl_cons _ _ _ _ hsl) (sl_byte _ _ _ _ hsl) hbs hne beh hbeh hreads).
 Qed.
@@ -446,11 +446,11 @@ Theorem certirocq_fo_iop (next_id : positive) (o : Options) (p : Ast.Env.program
   runState (CertiRocq_pipeline_fo next_id A B p hwt_p) o st = (compM.Ret r, st') ->
   forall body_name nparam prims nenv names header prog pc tp gc_inv,
   (0 < nparam)%nat ->
-  compile body_name bodyId [next_id] nparam prims (anf_exp r) (anf_cenv r) nenv =
+  compile body_name bodyId [next_id] nparam prims (anf_exp r) (anf_cenv r) (M.empty unit) nenv =
     compM.Ret (names, header, prog) ->
   make_harness_input_program (Ctypes.prog_defs prog) = compM.Ret pc ->
   transf_clight2_program pc = OK tp ->
-  runtime_input_spec (anf_cenv r) (globalenv pc) gc_inv ->
+  runtime_input_spec (anf_cenv r) (M.empty unit) (globalenv pc) gc_inv ->
   (* [p.2 a] evaluates to [w] in the PCUIC translation *)
   eval_app_fo_pcuic p a w ->
   let Σ' := (erased_wt o p hwt_p).1 in
@@ -498,11 +498,11 @@ Theorem certirocq_fo_io (next_id : positive) (o : Options) (p : Ast.Env.program)
   runState (CertiRocq_pipeline_fo next_id A B p hwt_p) o w = (compM.Ret r, w') ->
   forall body_name nparam prims nenv names header prog pc tp gc_inv,
   (0 < nparam)%nat ->
-  compile body_name bodyId [next_id] nparam prims (anf_exp r) (anf_cenv r) nenv =
+  compile body_name bodyId [next_id] nparam prims (anf_exp r) (anf_cenv r) (M.empty unit) nenv =
     compM.Ret (names, header, prog) ->
   make_harness_input_program (Ctypes.prog_defs prog) = compM.Ret pc ->
   transf_clight2_program pc = OK tp ->
-  runtime_input_spec (anf_cenv r) (globalenv pc) gc_inv ->
+  runtime_input_spec (anf_cenv r) (M.empty unit) (globalenv pc) gc_inv ->
   (* [p.2 a] evaluates to [v] *)
   Erasure.eval_template_program_mapping
     (Pipeline_utils.inductives_mapping o, (p.1, Ast.tApp p.2 [a])) v ->

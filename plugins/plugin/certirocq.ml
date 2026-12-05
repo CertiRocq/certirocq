@@ -135,6 +135,23 @@ let register_inductives (inds : inductives_mapping) : unit =
 
 let get_global_inductives_mapping () = !global_inductive_registers
 
+(* Unbox Constructors: the names of each inductive and constructor *)
+
+let global_unboxed_registers =
+  Summary.ref ([] : (string * string) list) ~name:"CertiRocq Unboxed Constructors Registration"
+
+let global_unboxed_registers_input =
+  let open Libobject in
+  declare_object
+    (global_object_nodischarge "certirocq-unboxed-constructors-registration"
+    ~cache:(fun cs -> global_unboxed_registers := cs @ !global_unboxed_registers)
+    ~subst:None)
+
+let register_unboxed (cs : (string * string) list) : unit =
+  Lib.add_leaf (global_unboxed_registers_input cs)
+
+let get_global_unboxed () = !global_unboxed_registers
+
 (* Extract Inline *)
 
 let global_inlining_registers =
@@ -300,7 +317,9 @@ let make_pipeline_options (opts : options) =
   let prims = quote_prims prims in
   let inductives_mapping = quote_inductives_mapping opts.inductives_mapping in
   (* Feedback.msg_debug Pp.(str"Prims: " ++ prlist_with_sep spc (fun ((x, y), wt) -> str (string_of_bytestring y)) prims); *)
-  Pipeline.make_opts erasure_config inductives_mapping cps args anf_variant olevel timing timing_anf debug toplevel_name prims
+  let unboxed =
+    List.map (fun (i, c) -> (bytestring_of_string i, bytestring_of_string c)) (get_global_unboxed ()) in
+  Pipeline.make_opts erasure_config inductives_mapping cps args anf_variant olevel timing timing_anf debug toplevel_name prims unboxed
 
 (** Main Compilation Functions *)
 

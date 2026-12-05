@@ -27,8 +27,10 @@ Import ListNotations.
 (* What the C code generator ran on, when it succeeds on the LambdaANF program [r] *)
 Lemma compile_Clight_inv prims (r : LambdaANF_FullTerm) (o : Options) w w' names header prog :
   runState (compile_Clight prims r) o w = (compM.Ret (names, header, prog), w') ->
-  exists penv nenv names0,
-    LambdaANF_to_C.compile (body_name o) bodyId [] (c_args o) penv (anf_exp r) (anf_cenv r) nenv
+  exists penv nenv names0 unboxed,
+    unboxed_tags (unboxed_ctors o) (anf_cenv r) = compM.Ret unboxed /\
+    LambdaANF_to_C.compile (body_name o) bodyId [] (c_args o) penv (anf_exp r) (anf_cenv r)
+                           unboxed nenv
     = compM.Ret (names0, header, prog).
 Proof.
   destruct r as [[[[[[[[pr penv] cenv] ctag] itag] nenv] fenv] rho] e].
@@ -39,9 +41,10 @@ Proof.
     Pipeline_utils.debug_msg Pipeline_utils.get_options].
   destruct w.
   destruct (debug o), (Pipeline_utils.time o); cbv beta iota zeta;
-    (destruct (LambdaANF_to_C.compile _ _ _ _ _ _ _ _)
-       as [msg | [[names0 header0] prog0]] eqn:hcomp; [discriminate |]);
-    intros [= _ <- <- _]; exists penv, nenv, names0; exact hcomp.
+    destruct (unboxed_tags _ _) as [msg | unb]; try discriminate;
+    destruct (LambdaANF_to_C.compile _ _ _ _ _ _ _ _ _)
+      as [msg | [[names0 header0] prog0]] eqn:hcomp; try discriminate;
+    intros [= _ <- <- _]; exists penv, nenv, names0, unb; exact (conj eq_refl hcomp).
 Qed.
 
 Section EndToEnd.
@@ -52,6 +55,9 @@ Section EndToEnd.
           (hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o)).
   Context (r : LambdaANF_FullTerm).
 
+  (* The constructors that the C code generator unboxes *)
+  Context (unb : M.t unit) (hunb : unboxed_tags (unboxed_ctors o) (anf_cenv r) = compM.Ret unb).
+
   (* The C program *)
   Context (pc : Clight.program).
 
@@ -60,12 +66,12 @@ Section EndToEnd.
   (* Its collector, with the invariant [gc_inv], and its pointer test meet their
      specifications. A call of the collector returns with room, or it aborts the program. *)
   Context (gc_inv : heap -> mem -> block -> Z -> Prop)
-          (Hgc : collector_ok (anf_cenv r) ge gc_inv (gc_aborted pc))
+          (Hgc : collector_ok (anf_cenv r) unb ge gc_inv (gc_aborted pc))
           (Hptr : is_ptr_spec ge).
 
   (* The thread info at [tb, tofs] is set up in the memory [m] *)
   Context (tb : block) (tofs : Z) (h : heap) (fs : list frame) (m : mem)
-          (Htinfo : tinfo_ok (anf_cenv r) ge gc_inv h fs m tb tofs).
+          (Htinfo : tinfo_ok (anf_cenv r) unb ge gc_inv h fs m tb tofs).
 
   Local Notation tinfo := (Vptr tb (Ptrofs.repr tofs)).
 
@@ -73,7 +79,7 @@ Section EndToEnd.
   Definition body_evaluates (v : term.val) : Prop :=
     exists (w : Values.val) (m' : mem),
       call_evaluates pc bodyId [tinfo] m w m' /\
-      value_ref_C (anf_cenv r) pc v m' w.
+      value_ref_C (anf_cenv r) unb pc v m' w.
 
   (* The collector aborts the program during the call of [body] *)
   Definition collector_aborts : Prop := collector_aborts_in pc bodyId [tinfo] m.
@@ -95,10 +101,11 @@ Section EndToEnd.
     destruct (CertiRocq_pipeline_scoping _ _ _ _ _ _ _ _ _ hdirect hrun)
       as (henv & hcl & hub & habove).
     rewrite henv in hev.
-    destruct (compile_Clight_inv _ _ _ _ _ _ _ _ hC) as (penv & nenv & names0 & hcomp).
+    destruct (compile_Clight_inv _ _ _ _ _ _ _ _ hC) as (penv & nenv & names0 & unb' & hunb' & hcomp).
+    rewrite hunb in hunb'. injection hunb' as <-.
     assert (hids : forall x, Ensembles.In var (bound_var (anf_exp r)) x -> (100 <= x)%positive).
     { intros x hx. apply habove in hx. lia. }
-    exact (compile_top_correct (fuel := nat) (trace := nat * nat) (anf_cenv r) pc gc_inv Hgc Hptr
+    exact (compile_top_correct (fuel := nat) (trace := nat * nat) (anf_cenv r) unb pc gc_inv Hgc Hptr
              tb tofs h fs m Htinfo _ _ _ _ _ _ _ _ hcl hub hids hcomp hmk v c t hev).
   Qed.
 
@@ -227,7 +234,9 @@ Definition verified_options (o : Options) : Prop :=
   Pipeline_utils.inductives_mapping o = [] /\
   (* The untyped erasure, without the unsafe passes *)
   enable_typed_erasure (erasure_config o) = false /\
-  enable_unsafe (erasure_config o) = no_unsafe_passes.
+  enable_unsafe (erasure_config o) = no_unsafe_passes /\
+  (* No [Unbox Constructors]: their layout is not that of OCaml *)
+  unboxed_ctors o = [].
 
 (* The C program that CertiRocq produces for [p], with the structs of [gc_stack.h], which the
    printed program includes *)
@@ -271,9 +280,9 @@ Proof.
   - rewrite hcc. exact hrun.
 Qed.
 
-Lemma repr_fields_words cenv ge F h m vs b o :
-  repr_fields cenv ge F h m vs b o ->
-  exists ws, Forall2 (repr_val cenv ge F h m) vs ws /\
+Lemma repr_fields_words cenv unboxed ge F h m vs b o :
+  repr_fields cenv unboxed ge F h m vs b o ->
+  exists ws, Forall2 (repr_val cenv unboxed ge F h m) vs ws /\
     forall i w, nth_error ws i = Some w -> Mem.load Mptr m b (o + 8 * Z.of_nat i) = Some w.
 Proof.
   induction 1 as [b o|v vs b o w hload hv hfs IH].
@@ -324,18 +333,22 @@ Lemma ityp_arities_ibody (b : EAst.one_inductive_body) :
   ityp_arities (AstCommon.ibody_ityp b) = map EAst.cstr_nargs (EAst.ind_ctors b).
 Proof. rewrite /ityp_arities /AstCommon.ibody_ityp /= map_map. reflexivity. Qed.
 
-Lemma repr_val_constr_inv cenv ge F h m tag vs w :
-  repr_val cenv ge F h m (Vconstr tag vs) w ->
+Lemma repr_val_constr_inv cenv unboxed ge F h m tag vs w :
+  repr_val cenv unboxed ge F h m (Vconstr tag vs) w ->
   (exists ord, vs = [] /\ ctor_rep_of cenv tag = compM.Ret (Constant ord) /\
      w = Vlong (Int64.repr (constant_value ord))) \/
   (exists ord b ofs, ctor_rep_of cenv tag = compM.Ret (Block ord (length vs)) /\ w = Vptr b ofs /\
      Mem.load Mptr m b (Ptrofs.unsigned ofs - 8) =
        Some (Vlong (Int64.repr (block_header ord (Z.of_nat (length vs))))) /\
-     repr_fields cenv ge F h m vs b (Ptrofs.unsigned ofs)).
+     repr_fields cenv unboxed ge F h m vs b (Ptrofs.unsigned ofs)) \/
+  (exists ord v n, vs = [v] /\ ctor_rep_of cenv tag = compM.Ret (Block ord 1) /\
+     is_unboxed unboxed tag = true /\ w = Vlong n /\ repr_val cenv unboxed ge F h m v w).
 Proof.
   intros hr. inversion hr; subst.
   - left. eexists. split; [reflexivity|]. split; [eassumption|reflexivity].
-  - right. do 3 eexists. split; [eassumption|]. split; [reflexivity|]. split; eassumption.
+  - right. left. do 3 eexists. split; [eassumption|]. split; [reflexivity|]. split; eassumption.
+  - right. right. do 3 eexists. split; [reflexivity|]. split; [eassumption|].
+    split; [eassumption|]. split; [reflexivity|eassumption].
 Qed.
 
 Lemma ctor_rep_of_info cenv tag info r :
@@ -406,13 +419,14 @@ Proof.
     intros [= <- _]. split; [lia|]. now apply Z.leb_le.
 Qed.
 
-Lemma repr_val_closure cenv ge F h m clo rho fds f vs w :
+Lemma repr_val_closure cenv unboxed ge F h m clo rho fds f vs w :
   #|vs| = 1 \/ #|vs| = 2 ->
-  repr_val cenv ge F h m (Vconstr clo (Vfun rho fds f :: vs)) w -> closure_layout ge m w.
+  repr_val cenv unboxed ge F h m (Vconstr clo (Vfun rho fds f :: vs)) w -> closure_layout ge m w.
 Proof.
-  intros hlen hr. inversion hr as [|? ? ord b ofs hrep _ _ _ _ hheader hfields| | |]; subst.
+  intros hlen hr. inversion hr as [|? ? ord b ofs hrep _ _ _ _ hheader hfields| | | |]; subst;
+    [| destruct hlen as [hl|hl]; discriminate hl].
   inversion hfields as [|? ? ? ? w1 hl1 hr1 _]; subst.
-  inversion hr1 as [| |? ? ? fb fd hfd _| |]; subst.
+  inversion hr1 as [| | |? ? ? fb fd hfd _| |]; subst.
   have hord := ctor_rep_of_block_ordinal _ _ _ _ hrep. rewrite /max_block_ordinal in hord.
   exists b, ofs, (Z.of_nat #|Vfun rho fds f :: vs|), ord, fb, fd.
   split; [reflexivity|]. split; [cbn [length]; lia|]. split; [lia|].
@@ -420,10 +434,10 @@ Proof.
   rewrite hheader. reflexivity.
 Qed.
 
-Lemma repr_val_prim cenv ge F h m p w :
-  repr_val cenv ge F h m (Vprim p) w -> prim_layout m p w.
+Lemma repr_val_prim cenv unboxed ge F h m p w :
+  repr_val cenv unboxed ge F h m (Vprim p) w -> prim_layout m p w.
 Proof.
-  intros hr. inversion hr as [| | |? n hn|? ord ws b ofs hb _ _ _ _ hheader hwords]; subst.
+  intros hr. inversion hr as [| | | |? n hn|? ord ws b ofs hb _ _ _ _ hheader hwords]; subst.
   - left. exists n. split; [exact hn|reflexivity].
   - right. exists ord, ws, b, ofs. split; [exact hb|]. split; [reflexivity|].
     split; [|exact hwords].
@@ -439,13 +453,13 @@ Lemma vrel_layout {efl : EEnvFlags} (p : Ast.Env.program) Σe cenv ge h m :
   forall v t, vrel p.1 (form_unboxed p.1) (headed head_fun) v t ->
   forall v_tgt w,
     obs_val (top_tgm default_ctor_tag default_ind_tag (inductive_env_east Σe)) t v_tgt ->
-    repr_val cenv ge (fun _ _ => True) h m v_tgt w ->
+    repr_val cenv (M.empty unit) ge (fun _ _ => True) h m v_tgt w ->
     layout p.1 ge m v w.
 Proof.
   intros hshape hwfg hext.
   apply (vrel_ind' p.1 (form_unboxed p.1) (headed head_fun) (fun v t => forall v_tgt w,
     obs_val (top_tgm default_ctor_tag default_ind_tag (inductive_env_east Σe)) t v_tgt ->
-    repr_val cenv ge (fun _ _ => True) h m v_tgt w -> layout p.1 ge m v w)).
+    repr_val cenv (M.empty unit) ge (fun _ _ => True) h m v_tgt w -> layout p.1 ge m v w)).
   - (* A constructor of a data type *)
     intros ind c u params args ts t hd ha hargs IH hf v_tgt w hobs hrepr.
     have hlen := Forall2_length hargs.
@@ -473,8 +487,10 @@ Proof.
       have harities : ctor_arities p.1 ind = map EAst.cstr_nargs (EAst.ind_ctors b).
       { rewrite (ctor_arities_erased _ _ _ _ hshape hlook) hb. reflexivity. }
       rewrite harities in ha. rewrite ha in hk. injection hk as <-.
-      destruct (repr_val_constr_inv _ _ _ _ _ _ _ _ hrepr)
-        as [(ord & -> & hrep & ->) | (ord & b0 & ofs & hrep & -> & hheader & hfields)].
+      destruct (repr_val_constr_inv _ _ _ _ _ _ _ _ _ hrepr)
+        as [(ord & -> & hrep & ->) | [(ord & b0 & ofs & hrep & -> & hheader & hfields) |
+                                       (? & ? & ? & _ & _ & hunb & _)]];
+        [| | discriminate hunb].
       * (* Without arguments *)
         destruct (ctor_rep_of_info _ _ _ _ hinfo hrep) as [[ha0 [= ->]] | [_ ?]]; [|discriminate].
         destruct args; [|cbn in hlen, hlenv; lia]. rewrite app_nil_r.
@@ -488,7 +504,7 @@ Proof.
           [discriminate|].
         have hne' : #|args| <> 0.
         { intros h0. apply hne. rewrite harity h0. reflexivity. }
-        destruct (repr_fields_words _ _ _ _ _ _ _ _ hfields) as (ws & hws & hloads).
+        destruct (repr_fields_words _ _ _ _ _ _ _ _ _ hfields) as (ws & hws & hloads).
         apply layout_block with (ws := ws).
         -- exact hd.
         -- exact hn1.
@@ -511,12 +527,12 @@ Proof.
   - (* A primitive integer, float or string *)
     intros v p0 hp v_tgt w hobs hrepr.
     rewrite (obs_val_prim_inv _ _ p0 _ hobs eq_refl) in hrepr.
-    exact (layout_prim _ _ _ _ _ _ hp (repr_val_prim _ _ _ _ _ _ _ hrepr)).
+    exact (layout_prim _ _ _ _ _ _ hp (repr_val_prim _ _ _ _ _ _ _ _ hrepr)).
   - (* Any other value *)
     intros v t hnd hnp ho v_tgt w hobs hrepr.
     destruct (obs_val_headed_fun _ _ _ hobs ho) as (clo & rho & fds & f & vs & -> & hlen).
     exact (layout_closure _ _ _ _ _ hnd hnp
-             (repr_val_closure _ _ _ _ _ _ _ _ _ _ _ hlen hrepr)).
+             (repr_val_closure _ _ _ _ _ _ _ _ _ _ _ _ hlen hrepr)).
 Qed.
 
 (** ** The theorem *)
@@ -534,9 +550,9 @@ Theorem CertiRocq_C_correct (o : Options) (p : Ast.Env.program) (pc : Clight.pro
   C_program o p hwt hmap = Some pc ->
   (* The collector and the pointer test of the runtime meet their specifications, and the
      thread info at [tb, tofs] is set up in the memory [m] *)
-  (forall cenv, collector_ok cenv (globalenv pc) gc_inv (gc_aborted pc)) ->
+  (forall cenv, collector_ok cenv (M.empty unit) (globalenv pc) gc_inv (gc_aborted pc)) ->
   is_ptr_spec (globalenv pc) ->
-  (forall cenv, tinfo_ok cenv (globalenv pc) gc_inv h [] m tb tofs) ->
+  (forall cenv, tinfo_ok cenv (M.empty unit) (globalenv pc) gc_inv h [] m tb tofs) ->
   (* [p] evaluates to [v] *)
   TemplateProgram.eval_template_program p v ->
   (* [body] returns the layout of [v], or the collector aborts the program *)
@@ -544,7 +560,7 @@ Theorem CertiRocq_C_correct (o : Options) (p : Ast.Env.program) (pc : Clight.pro
                 layout p.1 (globalenv pc) m' v w) \/
   collector_aborts_in pc bodyId [Vptr tb (Ptrofs.repr tofs)] m.
 Proof.
-  intros [hdirect [hprims [himap [htyped hunsafe]]]] hC hgc hptr htinfo hev.
+  intros [hdirect [hprims [himap [htyped [hunsafe hunbox]]]]] hC hgc hptr htinfo hev.
   move: hC. rewrite /C_program.
   destruct (pipeline.compile o p hwt hmap) as [[msg|[[names header] prog]] log] eqn:hcomp;
     [intros [=]|].
@@ -554,7 +570,9 @@ Proof.
   destruct (compile_inv _ _ _ _ _ _ _ _ hprims hcomp) as (w & r & w' & w'' & hrun & hcl).
   have hwf := CertiRocq_pipeline_wf _ _ _ _ _ _ _ _ _ hdirect hrun.
   have hcenv := CertiRocq_pipeline_cenv _ _ _ _ _ _ _ _ _ hdirect hrun.
-  destruct (CertiRocq_pipeline_C_correct next_id false o p hwt hmap r pc' gc_inv
+  have hunb : unboxed_tags (unboxed_ctors o) (anf_cenv r) = compM.Ret (M.empty unit)
+    by rewrite hunbox.
+  destruct (CertiRocq_pipeline_C_correct next_id false o p hwt hmap r (M.empty unit) hunb pc' gc_inv
               (hgc (anf_cenv r)) hptr tb tofs h [] m (htinfo (anf_cenv r)) w w' w'' names header
               prog hdirect (Pos.le_refl _) hrun hcl hmk v hev)
     as (v_er & v_tgt & _ & hev_er & hobs & [(w0 & m' & hcall & h' & hrepr) | habort]).

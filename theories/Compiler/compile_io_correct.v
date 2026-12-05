@@ -103,14 +103,14 @@ Qed.
 
 Lemma fo_io_hyp_checks_inv p o w u w' :
   compM.runState (fo_io_hyp_checks p) o w = (compM.Ret u, w') ->
-  options_check (erasure_config o) /\ inductives_mapping o = [] /\
+  options_check (erasure_config o) /\ inductives_mapping o = [] /\ unboxed_ctors o = [] /\
   axiom_free_b p.1 /\ expanded_check p.
 Proof.
   rewrite /fo_io_hyp_checks.
   cbv beta iota zeta delta [Monad.bind Monad.ret compM.MonadErrorT compM.MonadState compM.ask
     compM.get compM.put compM.failwith Pipeline_utils.ret compM.runState compM.compM compM.errorT
     get_options failwith].
-  case: options_check => //=. case: inductives_mapping => //=.
+  case: options_check => //=. case: inductives_mapping => //=. case: unboxed_ctors => //=.
   case: axiom_free_b => //=. by case: expanded_check.
 Qed.
 
@@ -118,7 +118,7 @@ Lemma compile_fo_io_after_inv r o w nenv pc w' :
   compM.runState (compile_fo_io_after r) o w = (compM.Ret (nenv, pc), w') ->
   exists prims nenv0 names header prog,
     (0 < c_args o)%nat /\
-    LambdaANF_to_C.compile (body_name o) bodyId [next_id] (c_args o) prims (anf_exp r) (anf_cenv r) nenv0 =
+    LambdaANF_to_C.compile (body_name o) bodyId [next_id] (c_args o) prims (anf_exp r) (anf_cenv r) (Maps.PTree.empty unit) nenv0 =
       compM.Ret (names, header, prog) /\
     make_harness_input_program (Ctypes.prog_defs prog) = compM.Ret pc.
 Proof.
@@ -152,7 +152,7 @@ Proof.
   case har: fo_arrow_types => [[A B]|]; last by cbn.
   rewrite (runState_bind (fo_io_hyp_checks p)).
   case hh: (compM.runState (fo_io_hyp_checks p) _ _) => [[e|u] w1] //=.
-  have [hopt [hmap [hax hexp]]] := fo_io_hyp_checks_inv _ _ _ _ _ hh.
+  have [hopt [hmap [hunbox [hax hexp]]]] := fo_io_hyp_checks_inv _ _ _ _ _ hh.
   rewrite (runState_bind (CertiRocq_pipeline_fo next_id A B p hwt)).
   destruct (compM.runState (CertiRocq_pipeline_fo next_id A B p hwt) o w1) as [[e|r] w3] eqn:hr;
     cbv beta iota zeta; first by move=> h; discriminate h.
@@ -171,7 +171,7 @@ Theorem certirocq_compile_io_clightp (o : Options) (p : Ast.Env.program)
   let Σ := p.1 in let f := p.2 in
   fst (compile_fo_io_wt o p hwt_p) = compM.Ret (nenv, pc) ->
   exists A B, fo_arrow_types p = Some (A, B) /\
-  exists cenv, forall gc_inv, runtime_input_spec cenv (globalenv pc) gc_inv ->
+  exists cenv, forall gc_inv, runtime_input_spec cenv (Maps.PTree.empty unit) (globalenv pc) gc_inv ->
   forall a (v : PCUICAst.term),
   ∥ empty_ext Σ ;;; [] |- a : A ∥ ->
   ∥ WcbvEval.eval Σ a a ∥ ->
@@ -229,7 +229,7 @@ Theorem certirocq_compile_io_correctp (o : Options) (p : Ast.Env.program)
   fst (compile_fo_io_wt o p hwt_p) = compM.Ret (nenv, pc) ->
   transf_clight2_program pc = OK tp ->
   exists A B, fo_arrow_types p = Some (A, B) /\
-  exists cenv, forall gc_inv, runtime_input_spec cenv (globalenv pc) gc_inv ->
+  exists cenv, forall gc_inv, runtime_input_spec cenv (Maps.PTree.empty unit) (globalenv pc) gc_inv ->
   forall a (v : PCUICAst.term),
   ∥ empty_ext Σ ;;; [] |- a : A ∥ ->
   ∥ WcbvEval.eval Σ a a ∥ ->
@@ -265,7 +265,7 @@ Theorem certirocq_compile_io_clight (o : Options) (p : Ast.Env.program)
   (* CompileIO determined [f : A -> B] ([A], [B] first-order, constants unfolded) *)
   exists A B, fo_arrow_types p = Some (A, B) /\
   (* for any implementation of the runtime (GC, getchar, putchar) meeting its specification *)
-  exists cenv, forall gc_inv, runtime_input_spec cenv (globalenv pc) gc_inv ->
+  exists cenv, forall gc_inv, runtime_input_spec cenv (Maps.PTree.empty unit) (globalenv pc) gc_inv ->
   (* for every input [a] and result [v] *)
   forall a v,
   (* [a] has type [A] *)
@@ -318,7 +318,7 @@ Theorem certirocq_compile_io_correct (o : Options) (p : Ast.Env.program)
   (* CompileIO determined [f : A -> B] ([A], [B] first-order, constants unfolded) *)
   exists A B, fo_arrow_types p = Some (A, B) /\
   (* for any implementation of the runtime (GC, getchar, putchar) meeting its specification *)
-  exists cenv, forall gc_inv, runtime_input_spec cenv (globalenv pc) gc_inv ->
+  exists cenv, forall gc_inv, runtime_input_spec cenv (Maps.PTree.empty unit) (globalenv pc) gc_inv ->
   (* for every input [a] and result [v] *)
   forall a v,
   (* [a] has type [A] *)
@@ -384,7 +384,7 @@ Theorem certirocq_compile_io_clight_total (o : Options) (p : Ast.Env.program)
   (* CompileIO determined [f : A -> B] ([A], [B] first-order, constants unfolded) *)
   exists A B, fo_arrow_types p = Some (A, B) /\
   (* for any implementation of the runtime (GC, getchar, putchar) meeting its specification *)
-  exists cenv, forall gc_inv, runtime_input_spec cenv (globalenv pc) gc_inv ->
+  exists cenv, forall gc_inv, runtime_input_spec cenv (Maps.PTree.empty unit) (globalenv pc) gc_inv ->
   (* for every input [a] *)
   forall a,
   (* [a] has type [A] *)
@@ -434,7 +434,7 @@ Theorem certirocq_compile_io_correct_total (o : Options) (p : Ast.Env.program)
   (* CompileIO determined [f : A -> B] ([A], [B] first-order, constants unfolded) *)
   exists A B, fo_arrow_types p = Some (A, B) /\
   (* for any implementation of the runtime (GC, getchar, putchar) meeting its specification *)
-  exists cenv, forall gc_inv, runtime_input_spec cenv (globalenv pc) gc_inv ->
+  exists cenv, forall gc_inv, runtime_input_spec cenv (Maps.PTree.empty unit) (globalenv pc) gc_inv ->
   (* for every input [a] *)
   forall a,
   (* [a] has type [A] *)

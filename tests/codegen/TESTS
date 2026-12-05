@@ -6,3 +6,7 @@ calls_cargs2
 prims_default
 prims_O0
 prims_cps
+unboxed_default
+unboxed_on
+unboxed_O0
+unboxed_cps

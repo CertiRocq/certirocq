@@ -165,7 +165,7 @@ Qed.
 
 Section Program.
 
-  Context (nparam : nat) (prims : M.t primitive) (cenv : ctor_env) (tmp : positive).
+  Context (nparam : nat) (prims : M.t primitive) (cenv : ctor_env) (unboxed : M.t unit) (tmp : positive).
 
   (* What the proof uses of the global environment [ge] of the C program: the runtime, the
      functions of the source program, and the function [body_id] of its main expression *)
@@ -186,14 +186,14 @@ Section Program.
           exists b fn,
             Genv.find_symbol ge f = Some b /\
             Genv.find_funct_ptr ge b = Some (Internal fn) /\
-            translate_function nparam prims cenv (fun_arities fds) tmp (Some f) ps e = Ret fn;
+            translate_function nparam prims cenv unboxed (fun_arities fds) tmp (Some f) ps e = Ret fn;
       prog_body : exists b fn,
           Genv.find_symbol ge body_id = Some b /\
           Genv.find_funct_ptr ge b = Some (Internal fn) /\
-          translate_function nparam prims cenv (fun_arities fds) tmp None imports main = Ret fn }.
+          translate_function nparam prims cenv unboxed (fun_arities fds) tmp None imports main = Ret fn }.
 
   Lemma translate_fundefs_names fenv : forall fds funs,
-      translate_fundefs nparam prims cenv fenv tmp fds = Ret funs ->
+      translate_fundefs nparam prims cenv unboxed fenv tmp fds = Ret funs ->
       map fst funs = all_fun_name fds.
   Proof.
     induction fds as [f t ps e fds IH |]; cbn [translate_fundefs all_fun_name]; intros funs H.
@@ -202,9 +202,9 @@ Section Program.
   Qed.
 
   Lemma translate_fundefs_find fenv : forall fds funs f t ps e,
-      translate_fundefs nparam prims cenv fenv tmp fds = Ret funs ->
+      translate_fundefs nparam prims cenv unboxed fenv tmp fds = Ret funs ->
       find_def f fds = Some (t, ps, e) ->
-      exists fn, translate_function nparam prims cenv fenv tmp (Some f) ps e = Ret fn /\
+      exists fn, translate_function nparam prims cenv unboxed fenv tmp (Some f) ps e = Ret fn /\
                  In (f, Gfun (Internal fn)) funs.
   Proof.
     induction fds as [f0 t0 ps0 e0 fds IH |]; cbn [translate_fundefs find_def];
@@ -271,7 +271,7 @@ Section Program.
   (* The definitions that [translate_program] builds have distinct names, and the
      functions of the runtime are among them *)
   Lemma translate_program_names body_id imports e defs :
-    translate_program nparam prims cenv tmp body_id imports e = Ret defs ->
+    translate_program nparam prims cenv unboxed tmp body_id imports e = Ret defs ->
     unique_bindings e ->
     (forall x, bound_var e x -> (100 <= x)%positive) ->
     body_id_ok e body_id ->
@@ -311,7 +311,7 @@ Section Program.
   (* What the proof uses of a global environment that has the runtime and the functions
      that [translate_program] builds *)
   Lemma translate_program_ok ge body_id imports e defs :
-    translate_program nparam prims cenv tmp body_id imports e = Ret defs ->
+    translate_program nparam prims cenv unboxed tmp body_id imports e = Ret defs ->
     runtime_ok ge ->
     has_functions ge defs ->
     program_ok ge body_id imports (functions e) (main_exp e).
@@ -357,6 +357,41 @@ Proof.
     apply Z.leb_le in Ho. inv H. right. auto.
 Qed.
 
+Lemma odd_unsigned_repr z : Z.odd (Int64.unsigned (Int64.repr z)) = Z.odd z.
+Proof.
+  rewrite Int64.unsigned_repr_eq.
+  rewrite (Z.div_mod z Int64.modulus) at 2 by (change Int64.modulus with 18446744073709551616%Z; lia).
+  rewrite Z.odd_add, Z.odd_mul.
+  replace (Z.odd Int64.modulus) with false by reflexivity. reflexivity.
+Qed.
+
+(* The word of a value is odd when it is not a pointer: constants, primitive integers and
+   unboxed constructors are odd, so [certirocq_is_ptr] tells them from blocks *)
+Lemma repr_val_long_odd cenv unboxed ge F h m v n :
+  repr_val cenv unboxed ge F h m v (Vlong n) -> Z.odd (Int64.unsigned n) = true.
+Proof.
+  intros H. remember (Vlong n) as w eqn:Hw. revert n Hw.
+  induction H; intros n0 Hw; inversion Hw; subst; auto.
+  - rewrite odd_unsigned_repr. unfold constant_value.
+    rewrite Z.add_comm, Z.odd_add_mul_2. reflexivity.
+  - destruct p as [[] x]; simpl in H; inversion H; subst.
+    unfold int_value. rewrite odd_unsigned_repr, Z.add_comm, Z.odd_add_mul_2. reflexivity.
+Qed.
+
+(* A pointer to a value is aligned *)
+Lemma repr_val_ptr_even cenv unboxed ge F h m v b ofs :
+  repr_val cenv unboxed ge F h m v (Vptr b ofs) -> (2 | Ptrofs.unsigned ofs).
+Proof.
+  intros H. inversion H; subst.
+  - match goal with Hl : Mem.load _ _ _ _ = Some _ |- _ =>
+      destruct (Mem.load_valid_access _ _ _ _ _ Hl) as [_ [q Hq]] end.
+    change (align_chunk Mptr) with 8 in Hq. exists (4 * (q + 1)). lia.
+  - rewrite Ptrofs.unsigned_zero. apply Z.divide_0_r.
+  - match goal with Hl : Mem.load _ _ _ (Ptrofs.unsigned _ - 8) = Some _ |- _ =>
+      destruct (Mem.load_valid_access _ _ _ _ _ Hl) as [_ [q Hq]] end.
+    change (align_chunk Mptr) with 8 in Hq. exists (4 * (q + 1)). lia.
+Qed.
+
 (* The block of a float or a string: the collector does not look inside it, and it has the
    words that the generator counts *)
 Lemma prim_block_inv p ord ws :
@@ -381,22 +416,22 @@ Qed.
 Section Correct.
 
   Context {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace}.
-  Context (nparam ratio : nat) (prims : M.t primitive) (cenv : ctor_env) (tmp : positive).
+  Context (nparam ratio : nat) (prims : M.t primitive) (cenv : ctor_env) (unboxed : M.t unit) (tmp : positive).
   Context (fds : fundefs) (main : exp) (rho0 : eval.env) (ge : genv).
   Context (body_id : ident) (imports : list var).
   Context (gc_inv : heap -> mem -> block -> Z -> Prop) (aborted : Clight.state -> Prop).
 
   Let fenv := fun_arities fds.
 
-  Notation val_rel := (val_rel cenv ge nparam ratio gc_inv aborted).
-  Notation fun_rel := (fun_rel cenv ge nparam ratio gc_inv aborted).
+  Notation val_rel := (val_rel cenv unboxed ge nparam ratio gc_inv aborted).
+  Notation fun_rel := (fun_rel cenv unboxed ge nparam ratio gc_inv aborted).
   Notation aborts := (aborts ge aborted).
   Notation stmt_aborts := (stmt_aborts ge aborted).
-  Notation repr_val := (repr_val cenv ge).
-  Notation tinfo_wf := (tinfo_wf cenv ge gc_inv).
-  Notation tinfo_ok := (tinfo_ok cenv ge gc_inv).
-  Notation is_value := (is_value cenv ge).
-  Notation still_represented := (still_represented cenv ge).
+  Notation repr_val := (repr_val cenv unboxed ge).
+  Notation tinfo_wf := (tinfo_wf cenv unboxed ge gc_inv).
+  Notation tinfo_ok := (tinfo_ok cenv unboxed ge gc_inv).
+  Notation is_value := (is_value cenv unboxed ge).
+  Notation still_represented := (still_represented cenv unboxed ge).
 
   (* What the proof uses of a function body [e] with the parameters [ps] *)
   Record body_ok (ps : list var) (e : exp) : Prop :=
@@ -409,8 +444,8 @@ Section Correct.
       bo_depth : (depth e < ratio)%nat;
       bo_arity : Z.of_nat (length ps) <= max_args }.
 
-  Hypothesis Hprog : program_ok nparam prims cenv tmp ge body_id imports fds main.
-  Hypothesis Hgc : collector_ok cenv ge gc_inv aborted.
+  Hypothesis Hprog : program_ok nparam prims cenv unboxed tmp ge body_id imports fds main.
+  Hypothesis Hgc : collector_ok cenv unboxed ge gc_inv aborted.
   Hypothesis Hisptr : is_ptr_spec ge.
   Hypothesis Hbodies : forall f t ps e, find_def f fds = Some (t, ps, e) -> body_ok ps e.
   Hypothesis Hmain : body_ok imports main.
@@ -512,7 +547,7 @@ Section Correct.
       Genv.find_funct_ptr ge b = Some fd ->
       fun_rel j (Vfun rho0 fds f) fd.
 
-  Let Hstructs := prog_structs _ _ _ _ _ _ _ _ _ Hprog.
+  Let Hstructs := prog_structs _ _ _ _ _ _ _ _ _ _ Hprog.
 
   (* The name of a function stands for a pointer to its C function *)
   Lemma fun_word i f :
@@ -523,7 +558,7 @@ Section Correct.
   Proof.
     intros Hi Hfn. unfold fenv in Hfn. rewrite fun_arities_find in Hfn.
     destruct (find_def f fds) as [[[t xs] e] |] eqn:Hfind; [| congruence].
-    destruct (prog_funs _ _ _ _ _ _ _ _ _ Hprog _ _ _ _ Hfind) as (b & fn & Hb & Hfp & _).
+    destruct (prog_funs _ _ _ _ _ _ _ _ _ _ Hprog _ _ _ _ Hfind) as (b & fn & Hb & Hfp & _).
     exists b, (Internal fn). repeat split; auto. eapply Hrel; eauto.
   Qed.
 
@@ -564,7 +599,7 @@ Section Correct.
     Hypothesis Henter :
       enter prims fenv (Z.of_nat nroots) init_state body = Ret (s_check, st1).
     Hypothesis Htrans :
-      trans nparam prims cenv fenv self (Z.of_nat nroots) tmps st1 body = Ret s_body.
+      trans nparam prims cenv unboxed fenv self (Z.of_nat nroots) tmps st1 body = Ret s_body.
     Hypothesis Hbody : body_ok params body.
     Hypothesis Hself : forall g ps,
         self = Some (g, ps) ->
@@ -768,9 +803,9 @@ Section Correct.
     Qed.
 
     Lemma fs0_frame_ok i st rho h m fr :
-      mem_inv i st rho h m -> In fr fs0 -> frame_ok cenv ge h m tb fr.
+      mem_inv i st rho h m -> In fr fs0 -> frame_ok cenv unboxed ge h m tb fr.
     Proof.
-      intros Hm Hin. pose proof (wf_frames _ _ _ _ _ _ _ _ (mi_wf _ _ _ _ _ Hm)) as Hfs.
+      intros Hm Hin. pose proof (wf_frames _ _ _ _ _ _ _ _ _ (mi_wf _ _ _ _ _ Hm)) as Hfs.
       rewrite Forall_forall in Hfs. apply Hfs. unfold cur_frames.
       destruct (st_linked st); [now right | auto].
     Qed.
@@ -926,7 +961,7 @@ Section Correct.
       data_kept h m h m' /\ step_ok h m h m'.
     Proof.
       intros Hm Hst Hb.
-      pose proof (wf_block _ _ _ _ _ _ _ _ (mi_wf _ _ _ _ _ Hm)) as Htb.
+      pose proof (wf_block _ _ _ _ _ _ _ _ _ (mi_wf _ _ _ _ _ Hm)) as Htb.
       assert (Hk : data_kept h m h m').
       { eapply store_data_kept; eauto. intros j Hj Ha.
         destruct Hb as [[_ Hna] | [Hown' | [-> _]]].
@@ -938,8 +973,8 @@ Section Correct.
         apply still_represented_kept; auto. intros w Hw. rewrite <- Hw.
         eapply Mem.load_store_other; eauto. left.
         pose proof (fs0_frame_ok _ _ _ _ _ _ Hm Hin) as Hfr.
-        destruct (frame_heap _ _ _ _ _ _ Hfr) as [_ Hrh].
-        destruct (frame_tinfo _ _ _ _ _ _ Hfr) as [_ Hrt].
+        destruct (frame_heap _ _ _ _ _ _ _ Hfr) as [_ Hrh].
+        destruct (frame_tinfo _ _ _ _ _ _ _ Hfr) as [_ Hrt].
         destruct Hb as [[Hh _] | [[Hn [-> | ->]] | [-> _]]].
         + intros Heq. rewrite Heq in Hrh. contradiction.
         + destruct (Hown Hn) as (_ & _ & _ & Hnf & _). apply not_eq_sym. apply (Hnf fr Hin).
@@ -967,7 +1002,7 @@ Section Correct.
       data_kept h m h m' /\ step_ok h m h m'.
     Proof.
       intros Hm Hun Hkp HR.
-      pose proof (wf_block _ _ _ _ _ _ _ _ (mi_wf _ _ _ _ _ Hm)) as Htb.
+      pose proof (wf_block _ _ _ _ _ _ _ _ _ (mi_wf _ _ _ _ _ Hm)) as Htb.
       assert (Hk : data_kept h m h m').
       { split; auto. eapply Mem.unchanged_on_implies; eauto.
         intros b o Ha _ Hr. destruct (HR b o Hr) as [[_ Hna] | [Hown' | [-> _]]].
@@ -979,8 +1014,8 @@ Section Correct.
         apply still_represented_kept; auto. intros w Hw.
         eapply Mem.load_unchanged_on; eauto. intros o _ Hr.
         pose proof (fs0_frame_ok _ _ _ _ _ _ Hm Hin) as Hfr.
-        destruct (frame_heap _ _ _ _ _ _ Hfr) as [_ Hrh].
-        destruct (frame_tinfo _ _ _ _ _ _ Hfr) as [_ Hrt].
+        destruct (frame_heap _ _ _ _ _ _ _ Hfr) as [_ Hrh].
+        destruct (frame_tinfo _ _ _ _ _ _ _ Hfr) as [_ Hrt].
         destruct (HR _ _ Hr) as [[Hh _] | [[Hn [Heq | Heq]] | [Heq _]]].
         + contradiction.
         + destruct (Hown Hn) as (_ & _ & _ & Hnf & _). destruct (Hnf fr Hin). congruence.
@@ -1093,10 +1128,10 @@ Section Correct.
       0 <= delta -> delta + 8 <= tinfo_size -> (8 | delta) ->
       exists m', Mem.store Mptr m tb (tofs + delta) v = Some m'.
     Proof.
-      intros Hwf H0 H1 H2. destruct (wf_range _ _ _ _ _ _ _ _ Hwf) as (Hlo & Hhi & Hal).
+      intros Hwf H0 H1 H2. destruct (wf_range _ _ _ _ _ _ _ _ _ Hwf) as (Hlo & Hhi & Hal).
       destruct (Mem.valid_access_store m Mptr tb (tofs + delta) v) as [m' Hm']; eauto.
       split.
-      - intros o Ho. apply (wf_perm _ _ _ _ _ _ _ _ Hwf). change (size_chunk Mptr) with 8 in Ho. lia.
+      - intros o Ho. apply (wf_perm _ _ _ _ _ _ _ _ _ Hwf). change (size_chunk Mptr) with 8 in Ho. lia.
       - apply Z.divide_add_r; auto.
     Qed.
 
@@ -1104,7 +1139,7 @@ Section Correct.
       tinfo_wf h fs m tb tofs -> 0 <= delta <= tinfo_size ->
       Ptrofs.unsigned (Ptrofs.repr (tofs + delta)) = tofs + delta.
     Proof.
-      intros Hwf Hd. destruct (wf_range _ _ _ _ _ _ _ _ Hwf) as (Hlo & Hhi & Hal).
+      intros Hwf Hd. destruct (wf_range _ _ _ _ _ _ _ _ _ Hwf) as (Hlo & Hhi & Hal).
       apply Ptrofs.unsigned_repr. lia.
     Qed.
 
@@ -1168,7 +1203,7 @@ Section Correct.
       unfold leave, unlink. pose proof (mi_wf _ _ _ _ _ Hm1) as Hwf.
       unfold cur_frames in Hwf. destruct (st_linked st) eqn:Hl.
       - pose proof (so_frame _ Hs Hl) as Hn.
-        destruct (wf_fp _ _ _ _ _ _ _ _ Hwf) as (fp & Hfp & Hfr).
+        destruct (wf_fp _ _ _ _ _ _ _ _ _ Hwf) as (fp & Hfp & Hfr).
         inversion Hfr as [| ? prev ? Hnext Hroot Hprev Hfrs]; subst. simpl in Hprev.
         destruct (tinfo_field_store h _ m1 fp_ofs prev Hwf) as [m2 Hm2]; try ofs_lia.
         { exists 1027. reflexivity. }
@@ -1313,8 +1348,8 @@ Section Correct.
       { destruct (st_dirty st) eqn:E; auto. rewrite (so_dirty _ Hs E) in Hroom. discriminate. }
       pose proof (mi_sync _ _ _ _ _ Hm Hd) as Hsync.
       pose proof (mi_wf _ _ _ _ _ Hm) as Hwf.
-      pose proof (wf_free _ _ _ _ _ _ _ _ Hwf) as [Hfh [Hfr1 Hfr2] Hfs Hfa Hfp].
-      pose proof (wf_range _ _ _ _ _ _ _ _ Hwf) as (Ht0 & Htmax & Htal).
+      pose proof (wf_free _ _ _ _ _ _ _ _ _ Hwf) as [Hfh [Hfr1 Hfr2] Hfs Hfa Hfp].
+      pose proof (wf_range _ _ _ _ _ _ _ _ _ Hwf) as (Ht0 & Htmax & Htal).
       pose proof (ti_tinfo _ _ _ _ _ _ _ Htm) as Hti.
       assert (Hn : 0 <= Z.of_nat n <= nursery_size) by lia.
       assert (Hvar_ne : forall x, occurs_free e x -> x <> allocId /\ x <> tinfoId).
@@ -1337,7 +1372,7 @@ Section Correct.
         - eapply eval_load.
           + apply eval_tinfo_limit; [exact Hstructs | exact Hti1].
           + reflexivity.
-          + erewrite tinfo_address by (eauto; ofs_lia). exact (wf_limit _ _ _ _ _ _ _ _ Hwf).
+          + erewrite tinfo_address by (eauto; ofs_lia). exact (wf_limit _ _ _ _ _ _ _ _ _ Hwf).
         - unfold le1. apply PTree.gss. }
       assert (Htm1 : tmp_inv i st rho e le1 h m).
       { eapply tmp_inv_temps; eauto.
@@ -1371,7 +1406,7 @@ Section Correct.
       { apply Forall_forall. intros w Hw. destruct (In_nth_error _ _ Hw) as [j Hj].
         destruct (Forall2_nth_r _ _ _ Hrs _ _ Hj) as (v & _ & Hr). eapply val_rel_word; eauto. }
       destruct (store_words_exists ws m tb (tofs + args_ofs + 8 * Z.of_nat 0)) as [m1 Hm1].
-      { intros o Ho. apply (wf_perm _ _ _ _ _ _ _ _ Hwf). clear - Ho Hsaved Hlen_ws. ofs_lia. }
+      { intros o Ho. apply (wf_perm _ _ _ _ _ _ _ _ _ Hwf). clear - Ho Hsaved Hlen_ws. ofs_lia. }
       { apply Z.divide_add_r; [apply Z.divide_add_r; auto |]; [exists 3; reflexivity | exists 0; reflexivity]. }
       assert (Hrun_save : runs ge fn lenv (save_args 0 saved) le1 m le1 m1).
       { eapply runs_save_args; eauto; lia. }
@@ -1386,7 +1421,7 @@ Section Correct.
       { intros b o [-> Ho]. right. right. split; auto. clear - Ho Hsaved Hlen_ws. ofs_lia. }
       assert (Hwf1 : tinfo_wf h (cur_frames st) m1 tb tofs).
       { eapply tinfo_wf_region; eauto. intros b o [-> Ho] Hdep.
-        destruct (tinfo_dep_inv _ _ _ _ _ _ _ _ _ _ Hwf Hdep) as [[Hh _] | [(_ & Hne & _) | [_ Hr]]].
+        destruct (tinfo_dep_inv _ _ _ _ _ _ _ _ _ _ _ Hwf Hdep) as [[Hh _] | [(_ & Hne & _) | [_ Hr]]].
         - eapply wf_block; eauto.
         - congruence.
         - clear - Ho Hr Hsaved Hlen_ws. ofs_lia. }
@@ -1407,8 +1442,8 @@ Section Correct.
         eapply store_words_load; eauto.
         rewrite Forall_forall in Hwords. specialize (Hwords w (nth_error_In _ _ Hj)).
         destruct w; try contradiction; reflexivity. }
-      destruct (prog_gc _ _ _ _ _ _ _ _ _ Hprog) as (bgc & fdgc & Hbgc & Hfgc & Htygc).
-      destruct (gc_collect _ _ _ _ Hgc bgc fdgc tb tofs h (cur_frames st) m1
+      destruct (prog_gc _ _ _ _ _ _ _ _ _ _ Hprog) as (bgc & fdgc & Hbgc & Hfgc & Htygc).
+      destruct (gc_collect _ _ _ _ _ Hgc bgc fdgc tb tofs h (cur_frames st) m1
                            (Z.of_nat (length saved)) (Z.of_nat n) Hbgc Hfgc)
         as [Habort | (wg & h' & m2 & Hcall & Hroom' & Hok' & Hroots' & Hch')].
       { split; auto. }
@@ -1587,7 +1622,7 @@ Section Correct.
     Lemma own_frame_ok i k slots rho h m :
       locals_ok h m -> nroots <> 0%nat -> (k <= nroots)%nat -> length slots = k ->
       slots_hold i slots rho h m ->
-      frame_ok cenv ge h m tb (own k).
+      frame_ok cenv unboxed ge h m tb (own k).
     Proof.
       intros Hl Hn Hk Hlen Hsl. destruct (Hown Hn) as (Hfr & Hft & Hrt & _).
       constructor; simpl.
@@ -1840,8 +1875,8 @@ Section Correct.
       remember (root_layout st live) as slots eqn:Hslots.
       pose proof (mi_wf _ _ _ _ _ Hm) as Hwf.
       pose proof (mi_locals _ _ _ _ _ Hm) as Hloc.
-      pose proof (wf_range _ _ _ _ _ _ _ _ Hwf) as (Ht0 & Htmax & Htal).
-      pose proof (wf_block _ _ _ _ _ _ _ _ Hwf) as Htb.
+      pose proof (wf_range _ _ _ _ _ _ _ _ _ Hwf) as (Ht0 & Htmax & Htal).
+      pose proof (wf_block _ _ _ _ _ _ _ _ _ Hwf) as Htb.
       assert (Hstok : forall l, (l = true -> nroots <> 0%nat) -> (l = false -> slots = []) ->
                                 st_ok (mkState l slots slots false false)).
       { intros l Hl1 Hl2. constructor; simpl; auto.
@@ -1887,7 +1922,7 @@ Section Correct.
                  data_kept h m h m' /\ step_ok h m h m' /\ locals_ok h m').
       { intros m' Hun Hkp. split; [| split; [| split]].
         - eapply Mem.load_unchanged_on_1; eauto.
-          + eapply Mem.perm_valid_block. apply (wf_perm _ _ _ _ _ _ _ _ Hwf tofs). ofs_lia.
+          + eapply Mem.perm_valid_block. apply (wf_perm _ _ _ _ _ _ _ _ _ Hwf tofs). ofs_lia.
           + intros o Ho [[_ [Hb | Hb]] | [_ Hr]]; try congruence.
             change (size_chunk Mptr) with 8 in Ho. ofs_lia.
         - eapply step_ok_region; eauto. intros b o [Ho | [-> Hr]]; [auto |].
@@ -1944,7 +1979,7 @@ Section Correct.
           * eapply runs_seq; [exact Hrun1 |].
             eapply runs_seq; [eapply set_next_run; eauto | apply runs_skip].
           * simpl. unfold cur_frames. simpl.
-            apply (tinfo_wf_set_next cenv ge gc_inv aborted Hgc h fs0 m1 m2 tb tofs
+            apply (tinfo_wf_set_next cenv unboxed ge gc_inv aborted Hgc h fs0 m1 m2 tb tofs
                                      (own (length (st_slots st)))
                                      (Z.of_nat (length slots))); auto.
             eapply own_frame_ok; eauto. lia.
@@ -1958,7 +1993,7 @@ Section Correct.
         { eapply tinfo_wf_region with (R := fun b o => b = rb); eauto.
           - eapply Mem.unchanged_on_implies; [exact Hun1 |]. intros b o Hb _ [Heq _]. congruence.
           - intros b o -> Hdep.
-            destruct (tinfo_dep_inv _ _ _ _ _ _ _ _ _ _ Hwf Hdep)
+            destruct (tinfo_dep_inv _ _ _ _ _ _ _ _ _ _ _ Hwf Hdep)
               as [[Hh _] | [(_ & _ & fr & Hin & Hb) | [Hb _]]]; auto.
             destruct (Hnr fr Hin). destruct Hb; auto. }
         rewrite Honil in Hs_eq, Hrun1.
@@ -1975,7 +2010,7 @@ Section Correct.
           split; [reflexivity |]. split; [reflexivity |]. split; [reflexivity | exact Hin_iff].
         + (* the frame is registered now *)
           cbn [orb andb negb length Nat.ltb Nat.leb Nat.eqb] in Hs_eq, Hst_eq. subst s stp.
-          destruct (wf_fp _ _ _ _ _ _ _ _ Hwf1) as (fp0 & Hfp0 & Hfrs0).
+          destruct (wf_fp _ _ _ _ _ _ _ _ _ Hwf1) as (fp0 & Hfp0 & Hfrs0).
           destruct (frame_field_store h m1 next_ofs
                       (Vptr rb (Ptrofs.repr (8 * Z.of_nat (S k')))) Hloc1 Hn)
             as [m2 Hm2]; [now left |].
@@ -1985,9 +2020,9 @@ Section Correct.
           assert (Hloc3 : locals_ok h m3) by (eapply locals_ok_store; [exact Hloc2 | exact Hm3]).
           destruct (frame_field_store h m3 prev_ofs fp0 Hloc3 Hn) as [m4 Hm4]; [right; now right |].
           assert (Hwf4 : tinfo_wf h fs0 m4 tb tofs).
-          { eapply (tinfo_wf_store_other _ _ _ _ Hgc); [| exact Hm4 | auto | auto | auto].
-            eapply (tinfo_wf_store_other _ _ _ _ Hgc); [| exact Hm3 | auto | auto | auto].
-            eapply (tinfo_wf_store_other _ _ _ _ Hgc); [| exact Hm2 | auto | auto | auto].
+          { eapply (tinfo_wf_store_other _ _ _ _ _ Hgc); [| exact Hm4 | auto | auto | auto].
+            eapply (tinfo_wf_store_other _ _ _ _ _ Hgc); [| exact Hm3 | auto | auto | auto].
+            eapply (tinfo_wf_store_other _ _ _ _ _ Hgc); [| exact Hm2 | auto | auto | auto].
             exact Hwf1. }
           destruct (tinfo_field_store h fs0 m4 fp_ofs (Vptr fb Ptrofs.zero) Hwf4) as [m5 Hm5];
             try ofs_lia. { exists 1027. reflexivity. }
@@ -2021,7 +2056,7 @@ Section Correct.
             -- exact (ti_tinfo _ _ _ _ _ _ _ Htm).
             -- eapply frames_word; eauto.
           * simpl. unfold cur_frames. simpl. rewrite Hk.
-            apply (tinfo_wf_link cenv ge gc_inv aborted Hgc h fs0 m4 m5 tb tofs (own (S k'))
+            apply (tinfo_wf_link cenv unboxed ge gc_inv aborted Hgc h fs0 m4 m5 tb tofs (own (S k'))
                                  fp0); auto.
             -- rewrite <- Hfp3. eapply Mem.load_store_other; [exact Hm4 | now left].
             -- simpl. erewrite Mem.load_store_other; [| exact Hm4 |].
@@ -2214,7 +2249,7 @@ Section Correct.
     Proof.
       intros Hi Hc Hti Hle Hvf Hrf Hys Hrs Hfind Hset Hbstep.
       pose proof Hti as [Hwf Hal].
-      pose proof (wf_range _ _ _ _ _ _ _ _ Hwf) as (Ht0 & Htmax & Htal).
+      pose proof (wf_range _ _ _ _ _ _ _ _ _ Hwf) as (Ht0 & Htmax & Htal).
       pose proof (Forall2_length _ _ _ Hys) as Hlen_ys.
       pose proof (Forall2_length _ _ _ Hrs) as Hlen_vs.
       pose proof (set_lists_length_eq _ _ _ _ Hset) as Hlen_xs.
@@ -2226,9 +2261,9 @@ Section Correct.
       apply Z.ltb_ge in Hmax.
       bind_inv Hc. apply Ret_inj in Hc. subst c. rename x into callee. rename E into Hcallee.
       (* the function *)
-      inversion Hrf as [| | ? ? ? b fd Hfp Hfr | |]; subst.
+      inversion Hrf as [| | | ? ? ? b fd Hfp Hfr | |]; subst.
       destruct i as [| i']; [lia |].
-      destruct (proj1 (fun_rel_S cenv ge nparam ratio gc_inv aborted i' rho' fl f' fd) Hfr)
+      destruct (proj1 (fun_rel_S cenv unboxed ge nparam ratio gc_inv aborted i' rho' fl f' fd) Hfr)
         as (t0 & xs0 & e0 & Hfind0 & Hty & Hcall).
       assert (Hxs0 : xs0 = xs) by congruence. assert (He0 : e0 = e_body) by congruence.
       subst xs0 e0. clear Hfind0.
@@ -2257,7 +2292,7 @@ Section Correct.
           exists m. split; [reflexivity | apply runs_skip].
         - destruct (store_words_exists (skipn nparam ws) m tb
                                        (tofs + args_ofs + 8 * Z.of_nat nparam)) as [m1 Hm1].
-          + intros o Ho. apply (wf_perm _ _ _ _ _ _ _ _ Hwf). rewrite length_skipn in Ho.
+          + intros o Ho. apply (wf_perm _ _ _ _ _ _ _ _ _ Hwf). rewrite length_skipn in Ho.
             clear - Ho Hmax Hlen_ys Hlong. ofs_lia.
           + apply Z.divide_add_r; [apply Z.divide_add_r; auto |];
               [exists 3; reflexivity | apply Z.divide_factor_l].
@@ -2271,13 +2306,13 @@ Section Correct.
             * rewrite length_skipn. lia.
             * exact Hm1. }
       destruct Hargs as (m1 & Hm1 & Hrun1).
-      destruct (tinfo_args_change cenv ge gc_inv aborted Hgc h fs m m1 tb tofs Hti)
+      destruct (tinfo_args_change cenv unboxed ge gc_inv aborted Hgc h fs m m1 tb tofs Hti)
         as (Hti1 & Hk1 & Hroots1 & Hch1).
       { eapply Mem.unchanged_on_implies; [apply (store_words_unchanged _ _ _ _ _ Hm1) |].
         intros b0 o Hnr _ [Hb Ho]. apply Hnr. split; auto. rewrite length_skipn in Ho.
         clear - Ho Hmax Hlen_ys. ofs_lia. }
       { intros b0. eapply store_words_perm; eauto. }
-      assert (Hout : call_outcome cenv ge gc_inv aborted rc (S (to_nat cin / ratio))
+      assert (Hout : call_outcome cenv unboxed ge gc_inv aborted rc (S (to_nat cin / ratio))
                                   (fun _ _ => False)
                                   (fun v' h' m' w' => val_rel (i' - to_nat cin) h' m' v' w')
                                   0 tb tofs fs h m1
@@ -2562,7 +2597,7 @@ Section Correct.
       : Prop :=
       forall i st s le h m,
         (to_nat c + d <= i)%nat -> (i < K)%nat ->
-        trans nparam prims cenv fenv self (Z.of_nat nroots) tmps st e = Ret s ->
+        trans nparam prims cenv unboxed fenv self (Z.of_nat nroots) tmps st e = Ret s ->
         inv i st rho e le h m -> uses_ok st e -> exp_ok st e ->
         outcome r (to_nat c + d) (depth e) (i - to_nat c - d) s le h m.
 
@@ -2625,6 +2660,39 @@ Section Correct.
       uses_ok st e -> st_stale st' = st_stale st -> uses_ok st' e.
     Proof. intros H Heq x Hx. rewrite Heq. apply H. exact Hx. Qed.
 
+    (* [certirocq_is_ptr] tells the pointers from the integers *)
+    Lemma runs_is_ptr le m (y : var) w b :
+      var_val ge le fenv y w ->
+      match w with
+      | Vptr _ ofs => (2 | Ptrofs.unsigned ofs) /\ b = true
+      | Vlong n => Z.odd (Int64.unsigned n) = true /\ b = false
+      | _ => False
+      end ->
+      runs ge fn lenv (Scall (Some boxedId) (Evar isPtrId is_ptr_ty) [var_expr nparam fenv y])
+           le m (PTree.set boxedId (Val.of_bool b) le) m.
+    Proof.
+      intros Hy Hw.
+      destruct (prog_is_ptr _ _ _ _ _ _ _ _ _ _ Hprog) as (bp & Hbp & Hfp).
+      destruct Hisptr as [Hptr Hint].
+      change (PTree.set boxedId (Val.of_bool b) le)
+        with (set_opttemp (Some boxedId) (Val.of_bool b) le).
+      eapply runs_call with (vf := Vptr bp Ptrofs.zero) (vargs := [w]).
+      - reflexivity.
+      - eapply eval_Elvalue.
+        + apply eval_Evar_global; [apply lenv_other; discriminate | exact Hbp].
+        + apply deref_loc_reference. reflexivity.
+      - econstructor; [| | constructor].
+        + apply eval_var_expr; [exact Hy | destruct w; try contradiction; exact I |].
+          intros Hfy. apply lenv_fun. exact Hfy.
+        + rewrite typeof_var_expr. destruct w; try contradiction; reflexivity.
+      - rewrite Genv.find_funct_find_funct_ptr. exact Hfp.
+      - reflexivity.
+      - intros k1 _. apply star_one. apply step_external_function.
+        destruct w; try contradiction; destruct Hw as [Hw ->].
+        + apply Hint. exact Hw.
+        + apply Hptr. exact Hw.
+    Qed.
+
     Lemma constr_correct rho (x : var) t (ys : list var) e vs (c : fuel) r :
       get_list ys rho = Some vs ->
       exp_correct (M.set x (Vconstr t vs) rho) e c r 0 ->
@@ -2667,6 +2735,96 @@ Section Correct.
         bind_inv_as Htr s' Htr'. apply Ret_inj in Htr. subst s.
         pose proof (get_list_length_eq _ _ _ Hvs) as Hlen.
         assert (Hnv : n = length vs) by (rewrite <- Hn; exact Hlen). clear Hn. subst n.
+        assert (Hfree100 : forall z, occurs_free (Econstr x t ys e) z -> z <> boxedId).
+        { intros z Hz Heq. apply (eo_free _ _ Hexp) in Hz. subst z. unfold boxedId in Hz. lia. }
+        (* an unboxed constructor tests its argument: an integer is its value, a pointer is
+           put in a block *)
+        destruct (vars_words i st rho (Econstr x t ys e) le h m ys Hi Htm)
+          as (vs' & ws & Hvs' & Hws & Hrs).
+        { intros z Hz. split; [now constructor |]. apply Huse. simpl. apply union_list_spec.
+          now right. }
+        assert (vs' = vs) by congruence. subst vs'.
+        assert (Hpre :
+          (exists v1 n0, vs = [v1] /\ is_unboxed unboxed t = true /\ val_rel i h m v1 (Vlong n0) /\
+             runs ge fn lenv (new_ctor nparam unboxed fenv x t ord (length vs) ys) le m
+                  (PTree.set x (Vlong n0) (PTree.set boxedId Vfalse le)) m) \/
+          (exists le0, (forall z, z <> boxedId -> le0 ! z = le ! z) /\
+             forall le' m',
+               runs ge fn lenv
+                    (seq (new_block x (block_header ord (Z.of_nat (length vs)))
+                                    (Z.of_nat (length vs)))
+                         (store_fields x 0 (map (var_expr nparam fenv) ys))) le0 m le' m' ->
+               runs ge fn lenv (new_ctor nparam unboxed fenv x t ord (length vs) ys)
+                    le m le' m')).
+        { assert (Hdef : exists le0, (forall z, z <> boxedId -> le0 ! z = le ! z) /\
+             forall le' m',
+               runs ge fn lenv
+                    (seq (new_block x (block_header ord (Z.of_nat (length vs)))
+                                    (Z.of_nat (length vs)))
+                         (store_fields x 0 (map (var_expr nparam fenv) ys))) le0 m le' m' ->
+               runs ge fn lenv
+                    (seq (new_block x (block_header ord (Z.of_nat (length vs)))
+                                    (Z.of_nat (length vs)))
+                         (store_fields x 0 (map (var_expr nparam fenv) ys))) le m le' m').
+          { exists le. split; auto. }
+          unfold new_ctor.
+          destruct ys as [| y [| y' ys']]; [right; exact Hdef | | right; exact Hdef].
+          destruct (is_unboxed unboxed t) eqn:Hu; [| right; exact Hdef].
+          inversion Hws as [| ? w ? ? Hyw Hws0]; subst. inversion Hws0; subst.
+          inversion Hrs as [| v1 ? ? ? Hr1 Hrs0]; subst. inversion Hrs0; subst.
+          assert (Hyb : y <> boxedId) by (apply Hfree100; constructor; now left).
+          pose proof (val_rel_word _ _ _ _ _ Hr1) as Hw.
+          destruct w; try contradiction.
+          - left. exists v1, i0. split; [reflexivity |]. split; [reflexivity |].
+            split; [exact Hr1 |].
+            eapply runs_seq.
+            + apply runs_is_ptr with (w := Vlong i0) (b := false); [exact Hyw |].
+              split; [eapply repr_val_long_odd; exact Hr1 | reflexivity].
+            + eapply runs_ifthenelse; [apply eval_Etempvar; apply PTree.gss | reflexivity |].
+              apply runs_set. apply eval_var_expr; [apply var_val_set; auto | exact I |].
+              intros Hfy. apply lenv_fun. exact Hfy.
+          - right. exists (PTree.set boxedId Vtrue le).
+            split; [intros z Hz; apply PTree.gso; exact Hz |].
+            intros le' m' Hb. eapply runs_seq.
+            + apply runs_is_ptr with (w := Vptr b i0) (b := true); [exact Hyw |].
+              split; [eapply repr_val_ptr_even; exact Hr1 | reflexivity].
+            + eapply runs_ifthenelse; [apply eval_Etempvar; apply PTree.gss | reflexivity |].
+              exact Hb. }
+        destruct Hpre as [(v1 & n0 & -> & Hu & Hr1 & Hrun) | (le0 & Hle0 & Hpre)].
+        { (* an unboxed constructor of an integer: no allocation *)
+          set (le1 := PTree.set x (Vlong n0) (PTree.set boxedId Vfalse le)).
+          assert (Hr : val_rel i h m (Vconstr t [v1]) (Vlong n0)).
+          { eapply Repr_unboxed; [exact Hrep | exact Hu | exact Hr1]. }
+          assert (Htm0 : tmp_inv i (LambdaANF_to_C.allocated st) rho (Econstr x t ys e)
+                                 (PTree.set boxedId Vfalse le) h m).
+          { apply (tmp_inv_temps i _ rho _ le);
+              [destruct Htm as [T1 T2 T3 T4]; constructor; assumption | | |].
+            - apply PTree.gso. discriminate.
+            - intros _. apply PTree.gso. discriminate.
+            - intros z Hz _ _. apply PTree.gso. apply Hfree100. exact Hz. }
+          eapply outcome_after with (s1 := s') (le1 := le1) (h1 := h) (m1 := m);
+            [intros k; apply seq_star; exact Hrun | apply step_ok_refl | | |
+             apply (IH i (LambdaANF_to_C.allocated st) s' le1 h m); auto].
+          - cbn [depth]. lia.
+          - lia.
+          - lia.
+          - split; [| split].
+            + apply mem_inv_set; [| exact Hxs].
+              eapply mem_inv_state; [exact Hm | reflexivity | reflexivity |].
+              intros Hd. simpl in Hd. discriminate.
+            + destruct Hs as [S1 S2 S3 S4 S5 S6]. constructor; auto.
+            + apply (tmp_inv_set i _ rho (Econstr x t ys e) e _ h m x _ _ Htm0 Hr Hx1 Hx2 Hxf).
+              * intros z Hz. destruct (Pos.eq_dec z x) as [-> | Hne]; [now left | right].
+                apply Free_Econstr2; [congruence | exact Hz].
+              * destruct ys; simpl; lia.
+          - eapply exp_ok_slots; [exact Hexp' |]. intros z Hz. now left. }
+        (* a new block, from [le0] *)
+        assert (Htm0 : tmp_inv i st rho (Econstr x t ys e) le0 h m).
+        { apply (tmp_inv_temps i _ rho _ le); [exact Htm | | |].
+          - apply Hle0. discriminate.
+          - intros _. apply Hle0. discriminate.
+          - intros z Hz _ _. apply Hle0. apply Hfree100. exact Hz. }
+        clear Htm Hws Hrs ws Hinv. rename Htm0 into Htm.
         destruct (ctor_rep_of_inv _ _ _ Hrep)
           as (info & Hinfo & [(_ & _ & Hkind) | (Har & Hord_le & Hkind)]); [discriminate |].
         assert (Hord_eq : ord = Z.of_N (ctor_ordinal info)) by congruence.
@@ -2679,10 +2837,12 @@ Section Correct.
           - cbn [alloc_need]. f_equal. f_equal. exact Hlen. }
         destruct (ti_room _ _ _ _ _ _ _ Htm Hroom) as [Hal Hspace]. rewrite Hneed in Hspace.
         pose proof (mi_wf _ _ _ _ _ Hm) as Hwf.
-        pose proof (wf_free _ _ _ _ _ _ _ _ Hwf) as [Hfh [Hfr1 Hfr2] Hfs Hfa Hfp].
+        pose proof (wf_free _ _ _ _ _ _ _ _ _ Hwf) as [Hfh [Hfr1 Hfr2] Hfs Hfa Hfp].
         (* the words of the fields *)
-        destruct (vars_words i st rho (Econstr x t ys e) le h m ys Hi Htm) as (vs' & ws & Hvs' & Hws & Hrs).
-        { intros z Hz. split; [now constructor |]. apply Huse. simpl. apply union_list_spec. now right. }
+        destruct (vars_words i st rho (Econstr x t ys e) le0 h m ys Hi Htm)
+          as (vs' & ws & Hvs'' & Hws & Hrs).
+        { intros z Hz. split; [now constructor |]. apply Huse. simpl. apply union_list_spec.
+          now right. }
         assert (vs' = vs) by congruence. subst vs'.
         pose proof (Forall2_length _ _ _ Hrs) as Hlen_ws.
         assert (Hwords : Forall is_word ws).
@@ -2699,7 +2859,7 @@ Section Correct.
         subst hdr.
         assert (Hord_r : 0 <= ord <= max_block_ordinal) by (rewrite Hord_eq; lia).
         assert (Hvs_nil : vs <> []) by (intros ->; apply Hnz; reflexivity).
-        destruct (new_block_repr cenv ge gc_inv aborted Hgc (fun_rel i) h (cur_frames st) m m0 m'
+        destruct (new_block_repr cenv unboxed ge gc_inv aborted Hgc (fun_rel i) h (cur_frames st) m m0 m'
                                  tb tofs
                                  t vs ws ord Hwf Hrep Hord_r Hvs_nil Hrs)
           as (Hnew & Hk & Hwf'); auto.
@@ -2709,7 +2869,7 @@ Section Correct.
         set (le1 := PTree.set allocId
                       (Vptr (free_block h)
                             (Ptrofs.repr (free_start h + 8 * (Z.of_nat (length vs) + 1))))
-                      (PTree.set x wx le)).
+                      (PTree.set x wx le0)).
         assert (Hun : Mem.unchanged_on
                         (fun b o => ~ (b = free_block h /\ free_start h <= o)) m m').
         { eapply Mem.unchanged_on_trans.
@@ -2724,7 +2884,7 @@ Section Correct.
         { apply Ptrofs.unsigned_repr. lia. }
         assert (Hrun1 : runs ge fn lenv
                           (new_block x (block_header ord (Z.of_nat (length vs)))
-                                     (Z.of_nat (length vs))) le m le1 m0).
+                                     (Z.of_nat (length vs))) le0 m le1 m0).
         { apply runs_new_block; auto; lia. }
         assert (Hrun2 : runs ge fn lenv (store_fields x 0 (map (var_expr nparam fenv) ys))
                              le1 m0 le1 m').
@@ -2785,8 +2945,7 @@ Section Correct.
         assert (Hs1 : st_ok (LambdaANF_to_C.allocated st)).
         { destruct Hs as [S1 S2 S3 S4 S5 S6]. constructor; auto. }
         eapply outcome_after with (s1 := s') (le1 := le1) (h1 := h') (m1 := m');
-          [intros k; eapply star_trans;
-           [apply seq_star; exact Hrun1 | apply seq_star; exact Hrun2 | reflexivity]
+          [intros k; apply seq_star; apply Hpre; eapply runs_seq; [exact Hrun1 | exact Hrun2]
           | | | | apply (IH i (LambdaANF_to_C.allocated st) s' le1 h' m'); auto].
         + eapply step_ok_trans; [| apply step_ok_alloc; lia].
           eapply (step_ok_region i st rho h m m'
@@ -2929,12 +3088,12 @@ Section Correct.
         { cbn [alloc_need]. rewrite Hwords. reflexivity. }
         destruct (ti_room _ _ _ _ _ _ _ Htm Hroom) as [Hal Hspace]. rewrite Hneed in Hspace.
         pose proof (mi_wf _ _ _ _ _ Hm) as Hwf.
-        pose proof (wf_free _ _ _ _ _ _ _ _ Hwf) as Hfree.
+        pose proof (wf_free _ _ _ _ _ _ _ _ _ Hwf) as Hfree.
         pose proof Hfree as [Hfh [Hfr1 Hfr2] Hfs Hfa Hfp].
         destruct (prim_block_run x p ord ws le h m Hp Hx2 Hal Hfree)
           as (m' & Hrun & Hun & Hkp & Hhdr & Hws).
         { lia. }
-        destruct (new_raw_block_repr cenv ge gc_inv aborted Hgc (fun_rel i) h (cur_frames st) m m'
+        destruct (new_raw_block_repr cenv unboxed ge gc_inv aborted Hgc (fun_rel i) h (cur_frames st) m m'
                                      tb tofs
                                      p ord ws Hwf Hp Hord Hnil)
           as (Hnew & Hk & Hwf'); auto.
@@ -3041,25 +3200,66 @@ Section Correct.
       apply nthN_nth_error in Hn.
       assert (Hlt : (N.to_nat n < length vs)%nat).
       { apply nth_error_Some. intros Hnone. rewrite Hnone in Hn. discriminate. }
-      inversion Hry as [? ? Hrep | ? ? ord b ofs Hrep Hobj Hlo Hhi Hreg Hhdr Hfields | | |]; subst.
-      { simpl in Hlt. lia. }
-      destruct (repr_fields_nth _ _ _ _ _ _ _ _ Hfields _ _ Hn) as (w0 & Hw0 & Hr0).
-      assert (Heval : eval_expr ge lenv le m (field (var_expr nparam fenv y) (Z.of_N n)) w0).
-      { eapply eval_load.
-        - apply eval_field.
-          + apply eval_var_expr; [exact Hwy | exact I |]. intros Hfy. apply lenv_fun. exact Hfy.
-          + rewrite typeof_var_expr. reflexivity.
-        - reflexivity.
-        - rewrite field_address by lia. rewrite <- Hw0. f_equal. lia. }
-      eapply outcome_after with (s1 := s') (le1 := PTree.set x w0 le) (h1 := h) (m1 := m);
-        [intros k; apply seq_star; apply runs_set; exact Heval | apply step_ok_refl | | |
-         apply (IH i st s' (PTree.set x w0 le) h m); auto].
+      assert (Hyb : y <> boxedId).
+      { intros ->. assert (Hfy : occurs_free (Eproj x t n boxedId e) boxedId) by constructor.
+        apply (eo_free _ _ Hexp) in Hfy. unfold boxedId in Hfy. lia. }
+      (* the code reads the field, or takes the integer of an unboxed constructor *)
+      assert (Hpre : exists le0 w0,
+                 (forall z, z <> boxedId -> le0 ! z = le ! z) /\
+                 runs ge fn lenv (proj nparam unboxed fenv x t n y) le m (PTree.set x w0 le0) m /\
+                 val_rel i h m v0 w0).
+      { inversion Hry
+          as [| ? ? ord b ofs Hrep Hobj Hlo Hhi Hreg Hhdr Hfields | ? v ord n0 Hrep Hu Hrv | | |];
+          subst; try (simpl in Hlt; lia).
+        - (* a block *)
+          destruct (repr_fields_nth _ _ _ _ _ _ _ _ _ Hfields _ _ Hn) as (w0 & Hw0 & Hr0).
+          assert (Heval : forall le0, var_val ge le0 fenv y (Vptr b ofs) ->
+                            eval_expr ge lenv le0 m (field (var_expr nparam fenv y) (Z.of_N n)) w0).
+          { intros le0 Hy0. eapply eval_load.
+            - apply eval_field.
+              + apply eval_var_expr; [exact Hy0 | exact I |]. intros Hfy. apply lenv_fun. exact Hfy.
+              + rewrite typeof_var_expr. reflexivity.
+            - reflexivity.
+            - rewrite field_address by lia. rewrite <- Hw0. f_equal. lia. }
+          unfold proj. destruct (is_unboxed unboxed t) eqn:Hu.
+          + exists (PTree.set boxedId Vtrue le), w0.
+            split; [intros z Hz; apply PTree.gso; exact Hz |]. split; [| exact Hr0].
+            eapply runs_seq.
+            * apply runs_is_ptr with (w := Vptr b ofs) (b := true); [exact Hwy |].
+              split; [eapply repr_val_ptr_even; exact Hry | reflexivity].
+            * eapply runs_ifthenelse; [apply eval_Etempvar; apply PTree.gss | reflexivity |].
+              apply runs_set. apply Heval. apply var_val_set; auto.
+          + exists le, w0. split; [auto |]. split; [| exact Hr0].
+            apply runs_set. apply Heval. exact Hwy.
+        - (* an unboxed constructor of an integer *)
+          assert (Hv : v0 = v).
+          { destruct (N.to_nat n) as [| k]; [| destruct k; discriminate]. simpl in Hn. congruence. }
+          subst v0.
+          unfold proj. rewrite Hu.
+          exists (PTree.set boxedId Vfalse le), (Vlong n0).
+          split; [intros z Hz; apply PTree.gso; exact Hz |]. split; [| exact Hrv].
+          eapply runs_seq.
+          + apply runs_is_ptr with (w := Vlong n0) (b := false); [exact Hwy |].
+            split; [eapply repr_val_long_odd; exact Hrv | reflexivity].
+          + eapply runs_ifthenelse; [apply eval_Etempvar; apply PTree.gss | reflexivity |].
+            apply runs_set. apply eval_var_expr; [apply var_val_set; auto | exact I |].
+            intros Hfy. apply lenv_fun. exact Hfy. }
+      destruct Hpre as (le0 & w0 & Hle0 & Hrun & Hr0).
+      assert (Htm0 : tmp_inv i st rho (Eproj x t n y e) le0 h m).
+      { apply (tmp_inv_temps i _ rho _ le); [exact Htm | | |].
+        - apply Hle0. discriminate.
+        - intros _. apply Hle0. discriminate.
+        - intros z Hz _ _. apply Hle0. intros ->.
+          apply (eo_free _ _ Hexp) in Hz. unfold boxedId in Hz. lia. }
+      eapply outcome_after with (s1 := s') (le1 := PTree.set x w0 le0) (h1 := h) (m1 := m);
+        [intros k; apply seq_star; exact Hrun | apply step_ok_refl | | |
+         apply (IH i st s' (PTree.set x w0 le0) h m); auto].
       - cbn [depth]. lia.
       - lia.
       - lia.
       - split; [| split; [exact Hs |]].
         + apply mem_inv_set; auto.
-        + apply (tmp_inv_set i st rho (Eproj x t n y e) e le h m x _ _ Htm Hr0 Hx1 Hx2 Hxf).
+        + apply (tmp_inv_set i st rho (Eproj x t n y e) e le0 h m x _ _ Htm0 Hr0 Hx1 Hx2 Hxf).
           * intros z Hz. destruct (Pos.eq_dec z x) as [-> | Hne]; [now left | right].
             apply Free_Eproj2; [congruence | exact Hz].
           * simpl. lia.
@@ -3079,7 +3279,7 @@ Section Correct.
             Err "Codegen: two constructors of a case have the same ordinal"
           else
           bind (enter prims fenv (Z.of_nat nroots) st e') (fun '(s_chk, st') =>
-          bind (trans nparam prims cenv fenv self (Z.of_nat nroots) tmps st' e') (fun s =>
+          bind (trans nparam prims cenv unboxed fenv self (Z.of_nat nroots) tmps st' e') (fun s =>
           bind (go cs') (fun '(blocks, constants) =>
           match r with
           | Block ordinal _ => ret ((ordinal, seq s_chk s) :: blocks, constants)
@@ -3092,7 +3292,7 @@ Section Correct.
           exists r s_chk st' s_e,
             ctor_rep_of cenv t = Ret r /\
             enter prims fenv (Z.of_nat nroots) st e = Ret (s_chk, st') /\
-            trans nparam prims cenv fenv self (Z.of_nat nroots) tmps st' e = Ret s_e /\
+            trans nparam prims cenv unboxed fenv self (Z.of_nat nroots) tmps st' e = Ret s_e /\
             match r with
             | Block ord _ => first_key blocks ord (seq s_chk s_e)
             | Constant ord => first_key constants (constant_value ord) (seq s_chk s_e)
@@ -3169,7 +3369,7 @@ Section Correct.
       destruct blocks as [| bl0 blocks']; [exfalso; eapply first_key_not_nil; eauto |].
       destruct constants as [| cn0 constants'].
       - exists le. split; [auto |]. intros k. exact (Htag le k Hy).
-      - destruct (prog_is_ptr _ _ _ _ _ _ _ _ _ Hprog) as (bp & Hbp & Hfp).
+      - destruct (prog_is_ptr _ _ _ _ _ _ _ _ _ _ Hprog) as (bp & Hbp & Hfp).
         destruct Hisptr as [Hptr _].
         set (le1 := PTree.set boxedId Vtrue le).
         assert (Hy1 : var_val ge le1 fenv y (Vptr b ofs)).
@@ -3234,7 +3434,7 @@ Section Correct.
       destruct constants as [| cn0 constants']; [exfalso; eapply first_key_not_nil; eauto |].
       destruct blocks as [| bl0 blocks'].
       - exists le. split; [auto |]. intros k. exact (Hsw le k Hy).
-      - destruct (prog_is_ptr _ _ _ _ _ _ _ _ _ Hprog) as (bp & Hbp & Hfp).
+      - destruct (prog_is_ptr _ _ _ _ _ _ _ _ _ _ Hprog) as (bp & Hbp & Hfp).
         destruct Hisptr as [_ Hint].
         set (le1 := PTree.set boxedId Vfalse le).
         assert (Hy1 : var_val ge le1 fenv y (Vlong (Int64.repr (constant_value ord)))).
@@ -3264,6 +3464,90 @@ Section Correct.
         + reflexivity.
     Qed.
 
+    (* The case analysis of a type with an unboxed constructor of ordinal [o] goes to the
+       statement of the ordinal of the block, or to that of [o] for an integer *)
+    Lemma unboxed_case_star le m (y : var) w o ord blocks s_br :
+      var_val ge le fenv y w -> (100 <= y)%positive ->
+      0 <= ord <= max_block_ordinal ->
+      match w with
+      | Vptr b ofs =>
+        8 <= Ptrofs.unsigned ofs /\ (2 | Ptrofs.unsigned ofs) /\
+        exists len, 0 <= len /\
+                    Mem.load Mptr m b (Ptrofs.unsigned ofs - 8)
+                    = Some (Vlong (Int64.repr (block_header ord len)))
+      | Vlong n => Z.odd (Int64.unsigned n) = true /\ ord = o
+      | _ => False
+      end ->
+      first_key blocks ord s_br ->
+      exists le',
+        (forall x, x <> boxedId -> x <> ordId -> le' ! x = le ! x) /\
+        forall k, exists k',
+          star step2 ge
+               (Clight.State fn (unboxed_case_stmt (var_expr nparam fenv y) o blocks) k lenv le m)
+               E0 (Clight.State fn s_br k' lenv le' m) /\
+          (k' = k \/ exists rest, k' = Kseq rest (Kswitch k)).
+    Proof.
+      intros Hy Hy100 Hord Hw Hkey.
+      assert (Hyb : y <> boxedId) by (intros ->; unfold boxedId in Hy100; lia).
+      unfold unboxed_case_stmt.
+      destruct blocks as [| [z0 s0] [| bl1 blocks']].
+      { exfalso. eapply first_key_not_nil; eauto. }
+      { apply first_key_single in Hkey. subst s0.
+        exists le. split; [auto |]. intros k. exists k. split; [apply star_refl | now left]. }
+      set (bls := (z0, s0) :: bl1 :: blocks') in *.
+      (* the ordinal that the switch tests *)
+      assert (Hord_v : exists b0 vo,
+                 runs ge fn lenv (Scall (Some boxedId) (Evar isPtrId is_ptr_ty) [var_expr nparam fenv y])
+                      le m (PTree.set boxedId (Val.of_bool b0) le) m /\
+                 runs ge fn lenv
+                      (Sifthenelse (Etempvar boxedId tbool)
+                                   (Sset ordId (tag (var_expr nparam fenv y)))
+                                   (Sset ordId (const o tuintnat)))
+                      (PTree.set boxedId (Val.of_bool b0) le) m
+                      (PTree.set ordId (Vlong vo) (PTree.set boxedId (Val.of_bool b0) le)) m /\
+                 Int64.unsigned vo = ord).
+      { destruct w; try contradiction.
+        - destruct Hw as [Hodd ->]. exists false, (Int64.repr o). split; [| split].
+          + apply runs_is_ptr with (w := Vlong i). exact Hy. split; [exact Hodd | reflexivity].
+          + eapply runs_ifthenelse; [apply eval_Etempvar; apply PTree.gss | reflexivity |].
+            apply runs_set. apply eval_const.
+          + apply Int64.unsigned_repr. unfold max_block_ordinal in Hord.
+            change Int64.max_unsigned with 18446744073709551615. lia.
+        - destruct Hw as (Hlo & Heven & len & Hlen & Hhdr).
+          exists true, (Int64.and (Int64.repr (block_header ord len)) (Int64.repr 255)).
+          split; [| split].
+          + apply runs_is_ptr with (w := Vptr b i). exact Hy. split; [exact Heven | reflexivity].
+          + eapply runs_ifthenelse; [apply eval_Etempvar; apply PTree.gss | reflexivity |].
+            apply runs_set. apply eval_tag with (b := b) (ofs := i); auto.
+            * apply eval_var_expr; [apply var_val_set; auto | exact I |].
+              intros Hfy. apply lenv_fun. exact Hfy.
+            * rewrite typeof_var_expr. reflexivity.
+          + apply header_tag; auto. }
+      destruct Hord_v as (b0 & vo & Hrun1 & Hrun2 & Hvo).
+      set (le' := PTree.set ordId (Vlong vo) (PTree.set boxedId (Val.of_bool b0) le)).
+      exists le'. split.
+      { intros z Hz1 Hz2. unfold le'. rewrite PTree.gso by exact Hz2. apply PTree.gso. exact Hz1. }
+      intros k.
+      destruct (star_switch ge fn lenv le' m (Etempvar ordId tuintnat) bls (Vlong vo) ord s_br k)
+        as (k' & Hsw & Hk').
+      { apply eval_Etempvar. apply PTree.gss. }
+      { change (typeof (Etempvar ordId tuintnat)) with tuintnat. rewrite switch_arg_long, Hvo.
+        reflexivity. }
+      { exact Hkey. }
+      exists k'. split; [| exact Hk'].
+      eapply star_trans; [apply seq_star; exact Hrun1 | | reflexivity].
+      eapply star_trans; [apply seq_star; exact Hrun2 | exact Hsw | reflexivity].
+    Qed.
+
+    (* An unboxed constructor of a case is among its unboxed ordinals *)
+    Lemma unboxed_ordinals_In cl t e ord :
+      In (t, e) cl -> is_unboxed unboxed t = true -> ctor_rep_of cenv t = Ret (Block ord 1) ->
+      In ord (unboxed_ordinals cenv unboxed cl).
+    Proof.
+      intros Hin Hu Hrep. unfold unboxed_ordinals. apply in_flat_map. exists (t, e).
+      split; [exact Hin |]. simpl. rewrite Hu, Hrep. now left.
+    Qed.
+
     Lemma case_correct rho (y : var) t vs cl e n (c : fuel) r :
       M.get y rho = Some (Vconstr t vs) ->
       find_tag_nth cl t e n ->
@@ -3277,8 +3561,8 @@ Section Correct.
       assert (Hy100 : (100 <= y)%positive).
       { assert (Hfy : occurs_free (Ecase y cl) y) by constructor.
         apply (eo_free _ _ Hexp) in Hfy. lia. }
-      cbn [trans] in Htr. bind_inv_as Htr cases Hcases. apply Ret_inj in Htr. subst s.
-      destruct cases as [blocks constants]. cbn [fst snd].
+      cbn [trans] in Htr. bind_inv_as Htr cases Hcases.
+      destruct cases as [blocks constants]. cbn [fst snd] in Htr.
       match type of Hcases with
       | ?g cl = _ =>
         destruct (case_branches st g eq_refl (fun _ _ _ => eq_refl) cl blocks constants Hcases
@@ -3292,32 +3576,65 @@ Section Correct.
       assert (vy = Vconstr t vs) by congruence. subst vy.
       (* the code reaches the branch *)
       assert (Hbranch : exists le1,
-                 (forall x, x <> boxedId -> le1 ! x = le ! x) /\
+                 (forall x, x <> boxedId -> x <> ordId -> le1 ! x = le ! x) /\
                  forall k, exists k',
-                   star step2 ge
-                        (Clight.State fn (case_stmt (var_expr nparam fenv y) blocks constants)
-                                      k lenv le m)
+                   star step2 ge (Clight.State fn s k lenv le m)
                         E0 (Clight.State fn (seq s_chk s_e) k' lenv le1 m) /\
                    (k' = k \/ exists rest, k' = Kseq rest (Kswitch k))).
-      { inversion Hry
-          as [? ord Hrep' | ? ? ord b ofs Hrep' Hobj Hlo Hhi Hreg Hhdr Hfields | | |]; subst.
-        - assert (Hr : rep = Constant ord) by congruence. subst rep.
-          destruct (ctor_rep_of_inv _ _ _ Hrep)
-            as (info & Hinfo & [(_ & Hle_ord & Hkind) | (_ & _ & Hkind)]); [| discriminate].
-          assert (Ho : ord = Z.of_N (ctor_ordinal info)) by congruence.
-          apply (case_constant_star le m y ord blocks constants (seq s_chk s_e)); auto.
-          rewrite Ho. change Int64.half_modulus with (max_constant_ordinal + 1). lia.
-        - assert (Hr : rep = Block ord (length vs)) by congruence. subst rep.
-          destruct (ctor_rep_of_inv _ _ _ Hrep)
-            as (info & Hinfo & [(_ & _ & Hkind) | (_ & Hle_ord & Hkind)]); [discriminate |].
-          assert (Ho : ord = Z.of_N (ctor_ordinal info)) by congruence.
-          apply (case_block_star le m y b ofs ord (Z.of_nat (length vs)) blocks constants
-                                 (seq s_chk s_e)); auto.
-          + destruct (Mem.load_valid_access _ _ _ _ _ Hhdr) as [_ Hal].
-            change (align_chunk Mptr) with 8 in Hal. destruct Hal as [q Hq].
-            exists (4 * (q + 1)). lia.
-          + rewrite Ho. lia.
-          + lia. }
+      { destruct (unboxed_ordinals cenv unboxed cl) as [| o [| o' os]] eqn:Hub;
+          [| destruct constants as [| cn constants']; [| discriminate] | discriminate];
+          apply Ret_inj in Htr; subst s.
+        - (* no unboxed constructor in the case *)
+          inversion Hry
+            as [? ord Hrep' | ? ? ord b ofs Hrep' Hobj Hlo Hhi Hreg Hhdr Hfields
+               | ? v ord n0 Hrep' Hu Hrv | | |]; subst.
+          + assert (Hr : rep = Constant ord) by congruence. subst rep.
+            destruct (ctor_rep_of_inv _ _ _ Hrep)
+              as (info & Hinfo & [(_ & Hle_ord & Hkind) | (_ & _ & Hkind)]); [| discriminate].
+            assert (Ho : ord = Z.of_N (ctor_ordinal info)) by congruence.
+            destruct (case_constant_star le m y ord blocks constants (seq s_chk s_e))
+              as (le1 & Hle1 & Hbr); auto.
+            { rewrite Ho. change Int64.half_modulus with (max_constant_ordinal + 1). lia. }
+            exists le1. split; [intros z Hz _; apply Hle1; exact Hz | exact Hbr].
+          + assert (Hr : rep = Block ord (length vs)) by congruence. subst rep.
+            destruct (ctor_rep_of_inv _ _ _ Hrep)
+              as (info & Hinfo & [(_ & _ & Hkind) | (_ & Hle_ord & Hkind)]); [discriminate |].
+            assert (Ho : ord = Z.of_N (ctor_ordinal info)) by congruence.
+            destruct (case_block_star le m y b ofs ord (Z.of_nat (length vs)) blocks constants
+                                      (seq s_chk s_e)) as (le1 & Hle1 & Hbr); auto.
+            * destruct (Mem.load_valid_access _ _ _ _ _ Hhdr) as [_ Hal].
+              change (align_chunk Mptr) with 8 in Hal. destruct Hal as [q Hq].
+              exists (4 * (q + 1)). lia.
+            * rewrite Ho. lia.
+            * lia.
+            * exists le1. split; [intros z Hz _; apply Hle1; exact Hz | exact Hbr].
+          + (* the constructor would be among the unboxed ordinals *)
+            exfalso. pose proof (unboxed_ordinals_In cl t e ord Hin Hu Hrep') as Hino.
+            rewrite Hub in Hino. contradiction.
+        - (* one unboxed constructor, and no constant *)
+          inversion Hry
+            as [? ord Hrep' | ? ? ord b ofs Hrep' Hobj Hlo Hhi Hreg Hhdr Hfields
+               | ? v ord n0 Hrep' Hu Hrv | | |]; subst.
+          + assert (Hr : rep = Constant ord) by congruence. subst rep.
+            exfalso. eapply first_key_not_nil; eauto.
+          + assert (Hr : rep = Block ord (length vs)) by congruence. subst rep.
+            destruct (ctor_rep_of_inv _ _ _ Hrep)
+              as (info & Hinfo & [(_ & _ & Hkind) | (_ & Hle_ord & Hkind)]); [discriminate |].
+            assert (Ho : ord = Z.of_N (ctor_ordinal info)) by congruence.
+            apply (unboxed_case_star le m y (Vptr b ofs) o ord blocks (seq s_chk s_e)); auto.
+            * rewrite Ho. lia.
+            * split; [exact Hlo |]. split.
+              -- eapply repr_val_ptr_even. exact Hry.
+              -- exists (Z.of_nat (length vs)). split; [lia | exact Hhdr].
+          + assert (Hr : rep = Block ord 1) by congruence. subst rep.
+            destruct (ctor_rep_of_inv _ _ _ Hrep)
+              as (info & Hinfo & [(_ & _ & Hkind) | (_ & Hle_ord & Hkind)]); [discriminate |].
+            assert (Ho : ord = Z.of_N (ctor_ordinal info)) by congruence.
+            pose proof (unboxed_ordinals_In cl t e ord Hin Hu Hrep') as Hino.
+            rewrite Hub in Hino. destruct Hino as [<- | []].
+            apply (unboxed_case_star le m y (Vlong n0) o o blocks (seq s_chk s_e)); auto.
+            * rewrite Ho. lia.
+            * split; [eapply repr_val_long_odd; exact Hrv | reflexivity]. }
       destruct Hbranch as (le1 & Hle1 & Hbr).
       assert (Hinv1 : inv i st rho e le1 h m).
       { split; [exact Hm | split; [exact Hs |]].
@@ -3325,11 +3642,12 @@ Section Correct.
         - eapply tmp_inv_sub; [exact Htm | |].
           + intros z Hz. eapply occurs_free_Ecase_Included; eauto.
           + eapply alloc_need_case; eauto.
-        - apply Hle1. discriminate.
-        - intros _. apply Hle1. discriminate.
-        - intros z Hz _ _. apply Hle1.
+        - apply Hle1; discriminate.
+        - intros _. apply Hle1; discriminate.
+        - intros z Hz _ _.
           assert (Hfz : occurs_free (Ecase y cl) z) by (eapply occurs_free_Ecase_Included; eauto).
-          apply (eo_free _ _ Hexp) in Hfz. unfold boxedId. lia. }
+          apply (eo_free _ _ Hexp) in Hfz.
+          apply Hle1; [unfold boxedId | unfold ordId]; lia. }
       assert (Huse1 : uses_ok st e).
       { intros z Hz. apply Huse. eapply uses_now_case; eauto. }
       destruct (enter_correct i st rho e le1 h m s_chk st' Hi Hinv1 Hexp' Hent)
@@ -3821,13 +4139,13 @@ Section Correct.
       tinfo_ok h fs m tb tofs ->
       Forall2 (val_rel i h m) vs ws ->
       args_in_tinfo nparam m tb tofs ws ->
-      call_outcome cenv ge gc_inv aborted r (S (to_nat c / ratio)) (fun _ _ => False)
+      call_outcome cenv unboxed ge gc_inv aborted r (S (to_nat c / ratio)) (fun _ _ => False)
                    (fun v h' m' w' => val_rel (i - to_nat c) h' m' v w')
                    0 tb tofs fs h m (Internal fn) (Vptr tb (Ptrofs.repr tofs) :: firstn nparam ws).
     Proof.
       intros Hc Hi Hset Hbstep Hti Hrs Hargs.
       pose proof Hti as [Hwf Hal].
-      pose proof (wf_range _ _ _ _ _ _ _ _ Hwf) as (Ht0 & Htmax & Htal).
+      pose proof (wf_range _ _ _ _ _ _ _ _ _ Hwf) as (Ht0 & Htmax & Htal).
       pose proof (set_lists_length_eq _ _ _ _ Hset) as Hlen_ps.
       pose proof (Forall2_length _ _ _ Hrs) as Hlen_vs.
       assert (Hlen : length params = length ws).
@@ -3878,24 +4196,24 @@ Section Correct.
           + intros o Ho. eapply Mem.perm_alloc_2; [exact Ha2 | exact Ho]. }
       destruct Hentry as (fb & rb & m1 & Halloc & Hfresh & Hun1 & Hperm1 & Hvalid1 & Hranges).
       assert (Htb_valid : Mem.valid_block m tb).
-      { eapply Mem.perm_valid_block. apply (wf_perm _ _ _ _ _ _ _ _ Hwf tofs). ofs_lia. }
+      { eapply Mem.perm_valid_block. apply (wf_perm _ _ _ _ _ _ _ _ _ Hwf tofs). ofs_lia. }
       assert (Hown' : nroots <> 0%nat ->
                       fb <> rb /\ fb <> tb /\ rb <> tb /\
                       not_in_frames fb fs /\ not_in_frames rb fs).
       { intros Hn. destruct (Hfresh Hn) as (Hf1 & Hf2 & Hf3).
-        pose proof (wf_frames _ _ _ _ _ _ _ _ Hwf) as Hfs. rewrite Forall_forall in Hfs.
+        pose proof (wf_frames _ _ _ _ _ _ _ _ _ Hwf) as Hfs. rewrite Forall_forall in Hfs.
         split; [exact Hf3 |].
         split; [intros Heq; apply Hf1; rewrite Heq; exact Htb_valid |].
         split; [intros Heq; apply Hf2; rewrite Heq; exact Htb_valid |].
         split.
-        - intros fr Hin. destruct (frame_valid _ _ _ _ _ _ (Hfs fr Hin)) as [Hvf Hvr].
+        - intros fr Hin. destruct (frame_valid _ _ _ _ _ _ _ (Hfs fr Hin)) as [Hvf Hvr].
           split; intros Heq; apply Hf1; rewrite Heq; assumption.
-        - intros fr Hin. destruct (frame_valid _ _ _ _ _ _ (Hfs fr Hin)) as [Hvf Hvr].
+        - intros fr Hin. destruct (frame_valid _ _ _ _ _ _ _ (Hfs fr Hin)) as [Hvf Hvr].
           split; intros Heq; apply Hf2; rewrite Heq; assumption. }
       assert (Hk1 : data_kept h m h m1) by (split; [apply Hun1 | auto]).
       assert (Htok1 : tinfo_ok h fs m1 tb tofs).
       { split.
-        - eapply (tinfo_wf_unchanged _ _ _ _ Hgc); [exact Hwf | apply Hun1 | | |].
+        - eapply (tinfo_wf_unchanged _ _ _ _ _ Hgc); [exact Hwf | apply Hun1 | | |].
           + intros o k p Hp. apply Hperm1. exact Hp.
           + intros o k p Hp. apply Hperm1. exact Hp.
           + intros fr _. split; intros o k p Hp; apply Hperm1; exact Hp.
@@ -4022,12 +4340,12 @@ Section Correct.
 
   (* The parts of a function that [translate_function] builds *)
   Lemma translate_function_inv fname ps e fn :
-    translate_function nparam prims cenv fenv tmp fname ps e = Ret fn ->
+    translate_function nparam prims cenv unboxed fenv tmp fname ps e = Ret fn ->
     Z.of_nat (length ps) <= max_args /\
     8 * Z.of_nat (max_roots prims fenv e) <= Ptrofs.max_signed /\
     exists s_check st1 s_body,
       enter prims fenv (Z.of_nat (max_roots prims fenv e)) init_state e = Ret (s_check, st1) /\
-      trans nparam prims cenv fenv (option_map (fun f => (f, ps)) fname)
+      trans nparam prims cenv unboxed fenv (option_map (fun f => (f, ps)) fname)
             (Z.of_nat (max_roots prims fenv e)) (idents_from tmp (length ps)) st1 e
       = Ret s_body /\
       fn_return fn = tvalue /\ fn_callconv fn = cc_default /\
@@ -4043,7 +4361,7 @@ Section Correct.
                         then Sloop (seq s_check s_body) Sskip else seq s_check s_body) /\
       (forall x, In x (var_names (fn_temps fn)) ->
                  In x (skipn nparam ps) \/ In x (bound_vars e) \/ x = allocId \/ x = resultId \/
-                 x = boxedId \/ In x (idents_from tmp (length ps))).
+                 x = boxedId \/ x = ordId \/ In x (idents_from tmp (length ps))).
   Proof.
     unfold translate_function.
     destruct (max_args <? Z.of_nat (length ps)) eqn:Hmax; [discriminate |]. cbv zeta.
@@ -4063,12 +4381,13 @@ Section Correct.
     - apply in_app_or in Hx. destruct Hx; [now left | right; now left].
     - apply in_map_iff in Hx. destruct Hx as ([y ty] & Heq & Hin). cbn [fst] in Heq. subst y.
       apply filter_In in Hin. destruct Hin as [Hin _].
-      destruct Hin as [Heq | [Heq | [Heq | Hin]]].
+      destruct Hin as [Heq | [Heq | [Heq | [Heq | Hin]]]].
       + injection Heq as <- _. right. right. now left.
       + injection Heq as <- _. right. right. right. now left.
       + injection Heq as <- _. right. right. right. right. now left.
+      + injection Heq as <- _. right. right. right. right. right. now left.
       + apply in_map_iff in Hin. destruct Hin as (z & Heq & Hz). injection Heq as <- _.
-        right. right. right. right. right. exact Hz.
+        right. right. right. right. right. right. exact Hz.
   Qed.
 
   Local Opaque translate_function.
@@ -4076,7 +4395,7 @@ Section Correct.
   (* The C function of a function of the program, or of its main expression: its type,
      and what a call of it does *)
   Lemma translated_correct fname ps e fn :
-    translate_function nparam prims cenv fenv tmp fname ps e = Ret fn ->
+    translate_function nparam prims cenv unboxed fenv tmp fname ps e = Ret fn ->
     body_ok ps e ->
     (forall f, fname = Some f -> exists t, find_def f fds = Some (t, ps, e)) ->
     type_of_function fn = fun_ty nparam (length ps) /\
@@ -4087,7 +4406,7 @@ Section Correct.
       tinfo_ok h fs m tb tofs ->
       Forall2 (val_rel i h m) vs ws ->
       args_in_tinfo nparam m tb tofs ws ->
-      call_outcome cenv ge gc_inv aborted r (S (to_nat c / ratio)) (fun _ _ => False)
+      call_outcome cenv unboxed ge gc_inv aborted r (S (to_nat c / ratio)) (fun _ _ => False)
                    (fun v h' m' w' => val_rel (i - to_nat c) h' m' v w')
                    0 tb tofs fs h m (Internal fn) (Vptr tb (Ptrofs.repr tofs) :: firstn nparam ws).
   Proof.
@@ -4117,7 +4436,7 @@ Section Correct.
       + intros x y Hx Hy Heq. subst y. apply Htemps in Hy.
         rewrite Hpar in Hx. unfold var_names in Hx. cbn [map fst] in Hx.
         rewrite map_fst_tvalue in Hx. destruct Hx as [<- | Hx].
-        * destruct Hy as [Hy | [Hy | [Hy | [Hy | [Hy | Hy]]]]]; try discriminate.
+        * destruct Hy as [Hy | [Hy | [Hy | [Hy | [Hy | [Hy | Hy]]]]]]; try discriminate.
           -- apply skipn_In in Hy. apply Hps in Hy. unfold tinfoId in Hy. lia.
           -- apply bound_vars_bound in Hy.
              assert (Hr : (100 <= tinfoId < tmp)%positive).
@@ -4125,13 +4444,14 @@ Section Correct.
              unfold tinfoId in Hr. lia.
           -- apply idents_from_ge in Hy. unfold tinfoId in Hy. lia.
         * pose proof (Hps x (firstn_In _ _ _ Hx)) as Hxr.
-          destruct Hy as [Hy | [Hy | [Hy | [Hy | [Hy | Hy]]]]].
+          destruct Hy as [Hy | [Hy | [Hy | [Hy | [Hy | [Hy | Hy]]]]]].
           -- eapply NoDup_firstn_skipn; [exact (bo_params _ _ Hbo) | exact Hx | exact Hy].
           -- apply bound_vars_bound in Hy. destruct (bo_bound _ _ Hbo x Hy) as [Hnp _].
              apply Hnp. eapply firstn_In; eauto.
           -- rewrite Hy in Hxr. unfold allocId in Hxr. lia.
           -- rewrite Hy in Hxr. unfold resultId in Hxr. lia.
           -- rewrite Hy in Hxr. unfold boxedId in Hxr. lia.
+          -- rewrite Hy in Hxr. unfold ordId in Hxr. lia.
           -- apply idents_from_ge in Hy. lia.
       + exact Hbody_eq.
   Qed.
@@ -4145,7 +4465,7 @@ Section Correct.
     fun_rel j (Vfun rho0 fds f) fd.
   Proof.
     intros Hj Hfind Hb Hfd.
-    destruct (prog_funs _ _ _ _ _ _ _ _ _ Hprog _ _ _ _ Hfind) as (b' & fn & Hb' & Hfn & Htf).
+    destruct (prog_funs _ _ _ _ _ _ _ _ _ _ Hprog _ _ _ _ Hfind) as (b' & fn & Hb' & Hfn & Htf).
     assert (b' = b) by congruence. subst b'. assert (fd = Internal fn) by congruence. subst fd.
     destruct (translated_correct (Some f) xs e fn Htf (Hbodies _ _ _ _ Hfind)) as [Hty Hcall].
     { intros f0 Hf0. injection Hf0 as <-. eauto. }
@@ -4173,7 +4493,7 @@ Section Correct.
   (* The function of the main expression, called with the layout of the values of the
      imports, returns the layout of its value, or runs when the expression runs out of fuel *)
   Lemma main_correct fn :
-    translate_function nparam prims cenv fenv tmp None imports main = Ret fn ->
+    translate_function nparam prims cenv unboxed fenv tmp None imports main = Ret fn ->
     type_of_function fn = fun_ty nparam (length imports) /\
     forall vs rho (c : fuel) r (tr : trace),
       set_lists imports vs (def_funs fds fds rho0 rho0) = Some rho ->
@@ -4182,7 +4502,7 @@ Section Correct.
         tinfo_ok h fs m tb tofs ->
         Forall2 (val_rel (k + to_nat c) h m) vs ws ->
         args_in_tinfo nparam m tb tofs ws ->
-        call_outcome cenv ge gc_inv aborted r (S (to_nat c / ratio)) (fun _ _ => False)
+        call_outcome cenv unboxed ge gc_inv aborted r (S (to_nat c / ratio)) (fun _ _ => False)
                      (fun v h' m' w => val_rel k h' m' v w)
                      0 tb tofs fs h m
                      (Internal fn) (Vptr tb (Ptrofs.repr tofs) :: firstn nparam ws).
@@ -4256,11 +4576,11 @@ Qed.
 
 (* A call that makes at least [lb] steps makes at least any smaller number of steps *)
 Lemma call_outcome_le {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type}
-      {Ht : @trace_resource trace} cenv ge gc_inv aborted r lb lb' X R n tb tofs fs h m fd
+      {Ht : @trace_resource trace} cenv unboxed ge gc_inv aborted r lb lb' X R n tb tofs fs h m fd
       args :
   (lb' <= lb)%nat ->
-  call_outcome cenv ge gc_inv aborted r lb X R n tb tofs fs h m fd args ->
-  call_outcome cenv ge gc_inv aborted r lb' X R n tb tofs fs h m fd args.
+  call_outcome cenv unboxed ge gc_inv aborted r lb X R n tb tofs fs h m fd args ->
+  call_outcome cenv unboxed ge gc_inv aborted r lb' X R n tb tofs fs h m fd args.
 Proof.
   intros Hle [Habort | H]; [left; exact Habort |]. right. destruct r as [| v].
   - intros k Hk. destruct (H k Hk) as (s & j & Hj & Hs). exists s, j. split; [lia | exact Hs].
@@ -4414,8 +4734,8 @@ End Source.
    [c]. This holds in every global environment [ge] that has the generated functions. *)
 Theorem unit_correct
         {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace} :
-  forall nparam prims e cenv tmp ge gc_inv aborted body_id imports ratio rho0 vs,
-    program_ok nparam prims cenv tmp ge body_id imports (functions e) (main_exp e) ->
+  forall nparam prims e cenv unboxed tmp ge gc_inv aborted body_id imports ratio rho0 vs,
+    program_ok nparam prims cenv unboxed tmp ge body_id imports (functions e) (main_exp e) ->
     (max_var e 100 < tmp)%positive ->
     (fuel_ratio e <= ratio)%nat ->
     (* the source program *)
@@ -4428,7 +4748,7 @@ Theorem unit_correct
     (forall x, In x imports -> (100 <= x < tmp)%positive /\ ~ bound_var e x) ->
     get_list imports rho0 = Some vs ->
     (* the runtime *)
-    collector_ok cenv ge gc_inv aborted ->
+    collector_ok cenv unboxed ge gc_inv aborted ->
     is_ptr_spec ge ->
     exists b fn,
       Genv.find_symbol ge body_id = Some b /\
@@ -4437,26 +4757,26 @@ Theorem unit_correct
       forall r (c : fuel) (t : trace),
         bstep_fuel cenv rho0 e c r t ->
         forall k ws tb tofs h fs m,
-          tinfo_ok cenv ge gc_inv h fs m tb tofs ->
-          Forall2 (val_rel cenv ge nparam ratio gc_inv aborted (k + to_nat c) h m) vs ws ->
+          tinfo_ok cenv unboxed ge gc_inv h fs m tb tofs ->
+          Forall2 (val_rel cenv unboxed ge nparam ratio gc_inv aborted (k + to_nat c) h m) vs ws ->
           args_in_tinfo nparam m tb tofs ws ->
-          call_outcome cenv ge gc_inv aborted r (to_nat c / ratio) (fun _ _ => False)
-                       (fun v h' m' w => val_rel cenv ge nparam ratio gc_inv aborted k h' m' v w)
+          call_outcome cenv unboxed ge gc_inv aborted r (to_nat c / ratio) (fun _ _ => False)
+                       (fun v h' m' w => val_rel cenv unboxed ge nparam ratio gc_inv aborted k h' m' v w)
                        0 tb tofs fs h m
                        (Internal fn) (Vptr tb (Ptrofs.repr tofs) :: firstn nparam ws).
 Proof.
-  intros nparam prims e cenv tmp ge gc_inv aborted body_id imports ratio rho0 vs
+  intros nparam prims e cenv unboxed tmp ge gc_inv aborted body_id imports ratio rho0 vs
          Hprog Htmp Hratio Hids Hub Hfree Hfuns Hnd Himp Hget Hgc Hisptr.
   assert (Htmp100 : (100 <= tmp)%positive).
   { pose proof (proj1 acc_leq_max_var_mut e 100%positive). lia. }
-  destruct (prog_body _ _ _ _ _ _ _ _ _ Hprog) as (b & fn & Hb & Hfn & Htf).
+  destruct (prog_body _ _ _ _ _ _ _ _ _ _ Hprog) as (b & fn & Hb & Hfn & Htf).
   exists b, fn. split; [exact Hb |]. split; [exact Hfn |].
   (* the hypotheses on the functions *)
   assert (Hbodies : forall f t0 ps e',
              find_def f (functions e) = Some (t0, ps, e') ->
              body_ok ratio tmp (functions e) ps e').
   { intros f t0 ps e' Hfind. eapply source_fun_ok; eauto.
-    destruct (prog_funs _ _ _ _ _ _ _ _ _ Hprog _ _ _ _ Hfind) as (b' & fn' & _ & _ & Htf').
+    destruct (prog_funs _ _ _ _ _ _ _ _ _ _ Hprog _ _ _ _ Hfind) as (b' & fn' & _ & _ & Htf').
     apply translate_function_inv in Htf'. exact (proj1 Htf'). }
   assert (Hmain : body_ok ratio tmp (functions e) imports (main_exp e)).
   { eapply source_main_ok; eauto.
@@ -4464,7 +4784,7 @@ Proof.
   assert (Hfnames : forall f, M.get f (fun_arities (functions e)) <> None ->
                               (100 <= f < tmp)%positive).
   { intros f Hfn0. eapply source_fnames; eauto. }
-  destruct (main_correct nparam ratio prims cenv tmp (functions e) (main_exp e) rho0 ge
+  destruct (main_correct nparam ratio prims cenv unboxed tmp (functions e) (main_exp e) rho0 ge
                          body_id imports gc_inv aborted
                          Hprog Hgc Hisptr Hbodies Hmain Hfnames Htmp100 fn Htf)
     as [Hty Hcorrect].
@@ -4489,15 +4809,15 @@ Qed.
 (* The same for a program without imports, in the empty environment *)
 Theorem program_correct
         {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace} :
-  forall nparam prims e cenv tmp ge gc_inv aborted body_id,
-    program_ok nparam prims cenv tmp ge body_id [] (functions e) (main_exp e) ->
+  forall nparam prims e cenv unboxed tmp ge gc_inv aborted body_id,
+    program_ok nparam prims cenv unboxed tmp ge body_id [] (functions e) (main_exp e) ->
     (max_var e 100 < tmp)%positive ->
     (* the source program *)
     (forall x, bound_var e x -> (100 <= x)%positive) ->
     unique_bindings e ->
     closed_exp e ->
     (* the runtime *)
-    collector_ok cenv ge gc_inv aborted ->
+    collector_ok cenv unboxed ge gc_inv aborted ->
     is_ptr_spec ge ->
     exists b fn,
       Genv.find_symbol ge body_id = Some b /\
@@ -4506,15 +4826,15 @@ Theorem program_correct
       forall r (c : fuel) (t : trace),
         bstep_fuel cenv (M.empty val) e c r t ->
         forall k tb tofs h fs m,
-          tinfo_ok cenv ge gc_inv h fs m tb tofs ->
-          call_outcome cenv ge gc_inv aborted r (to_nat c / fuel_ratio e) (fun _ _ => False)
+          tinfo_ok cenv unboxed ge gc_inv h fs m tb tofs ->
+          call_outcome cenv unboxed ge gc_inv aborted r (to_nat c / fuel_ratio e) (fun _ _ => False)
                        (fun v h' m' w =>
-                          val_rel cenv ge nparam (fuel_ratio e) gc_inv aborted k h' m' v w)
+                          val_rel cenv unboxed ge nparam (fuel_ratio e) gc_inv aborted k h' m' v w)
                        0 tb tofs fs h m
                        (Internal fn) [Vptr tb (Ptrofs.repr tofs)].
 Proof.
-  intros nparam prims e cenv tmp ge gc_inv aborted body_id Hprog Htmp Hids Hub Hclosed Hgc Hisptr.
-  destruct (unit_correct nparam prims e cenv tmp ge gc_inv aborted body_id [] (fuel_ratio e)
+  intros nparam prims e cenv unboxed tmp ge gc_inv aborted body_id Hprog Htmp Hids Hub Hclosed Hgc Hisptr.
+  destruct (unit_correct nparam prims e cenv unboxed tmp ge gc_inv aborted body_id [] (fuel_ratio e)
                          (M.empty val) [] Hprog Htmp (Nat.le_refl _) Hids Hub)
     as (b & fn & Hb & Hfn & Hty & Hcall); auto.
   - intros x Hx. apply (proj1 Hclosed) in Hx. inv Hx.
@@ -4540,52 +4860,52 @@ Qed.
    the collector aborts the program *)
 Corollary program_diverges
           {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace} :
-  forall nparam prims e cenv tmp ge gc_inv aborted body_id,
-    program_ok nparam prims cenv tmp ge body_id [] (functions e) (main_exp e) ->
+  forall nparam prims e cenv unboxed tmp ge gc_inv aborted body_id,
+    program_ok nparam prims cenv unboxed tmp ge body_id [] (functions e) (main_exp e) ->
     (max_var e 100 < tmp)%positive ->
     (forall x, bound_var e x -> (100 <= x)%positive) ->
     unique_bindings e ->
     closed_exp e ->
-    collector_ok cenv ge gc_inv aborted ->
+    collector_ok cenv unboxed ge gc_inv aborted ->
     is_ptr_spec ge ->
     @diverge cenv fuel _ trace _ (M.empty val) e ->
     exists b fn,
       Genv.find_symbol ge body_id = Some b /\
       Genv.find_funct_ptr ge b = Some (Internal fn) /\
       forall tb tofs h fs m,
-        tinfo_ok cenv ge gc_inv h fs m tb tofs ->
+        tinfo_ok cenv unboxed ge gc_inv h fs m tb tofs ->
         forall n, call_aborts ge aborted m (Internal fn) [Vptr tb (Ptrofs.repr tofs)] \/
                   call_runs ge n m (Internal fn) [Vptr tb (Ptrofs.repr tofs)].
 Proof.
-  intros nparam prims e cenv tmp ge gc_inv aborted body_id Hprog Htmp Hids Hub Hclosed Hgc Hisptr
+  intros nparam prims e cenv unboxed tmp ge gc_inv aborted body_id Hprog Htmp Hids Hub Hclosed Hgc Hisptr
          Hdiv.
-  destruct (program_correct nparam prims e cenv tmp ge gc_inv aborted body_id Hprog Htmp Hids Hub
+  destruct (program_correct nparam prims e cenv unboxed tmp ge gc_inv aborted body_id Hprog Htmp Hids Hub
                             Hclosed Hgc Hisptr) as (b & fn & Hb & Hfn & _ & Hcall).
   exists b, fn. split; [exact Hb |]. split; [exact Hfn |].
   intros tb tofs h fs m Hti n.
   destruct (fuel_for_steps e n) as [c Hc]. destruct (Hdiv c) as [t Hstep].
   pose proof (Hcall OOT c t Hstep 0%nat tb tofs h fs m Hti) as Hruns.
-  eapply (call_outcome_le cenv ge gc_inv aborted OOT) in Hruns; [exact Hruns | exact Hc].
+  eapply (call_outcome_le cenv unboxed ge gc_inv aborted OOT) in Hruns; [exact Hruns | exact Hc].
 Qed.
 
 (* What the proof uses of a global environment that has the runtime and the functions of
    the program of [compile]. [tmp] is above the identifiers of [e] and the imports. *)
-Lemma compile_program_ok body_name body_id imports nparam prims e cenv nenv names header prog ge :
-  compile body_name body_id imports nparam prims e cenv nenv = Ret (names, header, prog) ->
+Lemma compile_program_ok body_name body_id imports nparam prims e cenv unboxed nenv names header prog ge :
+  compile body_name body_id imports nparam prims e cenv unboxed nenv = Ret (names, header, prog) ->
   runtime_ok ge ->
   has_functions ge (prog_defs prog) ->
   exists tmp,
     (max_var e 100 < tmp)%positive /\
     (forall x, In x imports -> (x < tmp)%positive) /\
-    program_ok nparam prims cenv tmp ge body_id imports (functions e) (main_exp e).
+    program_ok nparam prims cenv unboxed tmp ge body_id imports (functions e) (main_exp e).
 Proof.
   intros Hcomp Hrt Hhas.
   unfold compile in Hcomp. rewrite ptr64 in Hcomp. cbv beta iota zeta in Hcomp.
-  bind_inv_as Hcomp defs Hdefs. bind_inv_as Hcomp prog' Hprog'. bind_inv_as Hcomp header' Hheader.
+  bind_inv_as Hcomp chk Hchk. bind_inv_as Hcomp defs Hdefs. bind_inv_as Hcomp prog' Hprog'. bind_inv_as Hcomp header' Hheader.
   apply Ret_inj in Hcomp. assert (Hprog_eq : prog' = prog) by congruence. subst prog'.
   destruct (make_program_inv _ _ _ _ Hprog') as [Hdefs_eq _]. rewrite Hdefs_eq in Hhas.
   match type of Hdefs with
-  | translate_program _ _ _ ?x _ _ _ = _ => remember x as tmp eqn:Htmp_def
+  | translate_program _ _ _ _ ?x _ _ _ = _ => remember x as tmp eqn:Htmp_def
   end.
   exists tmp. split; [| split].
   - rewrite Htmp_def. apply Pos.lt_succ_r.
@@ -4594,13 +4914,13 @@ Proof.
   - intros x Hin. rewrite Htmp_def. apply Pos.lt_succ_r.
     eapply Pos.le_trans; [| apply fold_max_ge]. eapply Pos.le_trans; [| apply fold_max_ge].
     apply fold_left_max_in. exact Hin.
-  - exact (translate_program_ok nparam prims cenv tmp ge body_id imports e defs Hdefs Hrt Hhas).
+  - exact (translate_program_ok nparam prims cenv unboxed tmp ge body_id imports e defs Hdefs Hrt Hhas).
 Qed.
 
 (* The program of [compile], built with the structs, has the runtime and its own
    functions. Its collector is an external function. *)
-Lemma compile_alone_ok body_name body_id imports nparam prims e cenv nenv names header prog p :
-  compile body_name body_id imports nparam prims e cenv nenv = Ret (names, header, prog) ->
+Lemma compile_alone_ok body_name body_id imports nparam prims e cenv unboxed nenv names header prog p :
+  compile body_name body_id imports nparam prims e cenv unboxed nenv = Ret (names, header, prog) ->
   make_program body_id composites (prog_defs prog) = Ret p ->
   (forall x, bound_var e x -> (100 <= x)%positive) ->
   unique_bindings e ->
@@ -4609,18 +4929,18 @@ Lemma compile_alone_ok body_name body_id imports nparam prims e cenv nenv names 
 Proof.
   intros Hcomp Hmk Hids Hub Hbid.
   unfold compile in Hcomp. rewrite ptr64 in Hcomp. cbv beta iota zeta in Hcomp.
-  bind_inv_as Hcomp defs Hdefs. bind_inv_as Hcomp prog' Hprog'. bind_inv_as Hcomp header' Hheader.
+  bind_inv_as Hcomp chk Hchk. bind_inv_as Hcomp defs Hdefs. bind_inv_as Hcomp prog' Hprog'. bind_inv_as Hcomp header' Hheader.
   apply Ret_inj in Hcomp. assert (Hprog_eq : prog' = prog) by congruence. subst prog'.
   destruct (make_program_inv _ _ _ _ Hprog') as [Hdefs_eq _]. rewrite Hdefs_eq in *.
-  destruct (translate_program_names _ _ _ _ _ _ _ _ Hdefs Hub Hids Hbid) as [Hnr Hincl].
+  destruct (translate_program_names _ _ _ _ _ _ _ _ _ Hdefs Hub Hids Hbid) as [Hnr Hincl].
   eapply make_program_ok; eauto.
 Qed.
 
 (* The two theorems for the program of [compile] *)
 Theorem compile_correct
         {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace} :
-  forall body_name body_id nparam prims e cenv nenv names header prog p gc_inv aborted,
-    compile body_name body_id [] nparam prims e cenv nenv = Ret (names, header, prog) ->
+  forall body_name body_id nparam prims e cenv unboxed nenv names header prog p gc_inv aborted,
+    compile body_name body_id [] nparam prims e cenv unboxed nenv = Ret (names, header, prog) ->
     make_program body_id composites (prog_defs prog) = Ret p ->
     let ge := globalenv p in
     (* the source program *)
@@ -4629,7 +4949,7 @@ Theorem compile_correct
     closed_exp e ->
     body_id_ok e body_id ->
     (* the runtime *)
-    collector_ok cenv ge gc_inv aborted ->
+    collector_ok cenv unboxed ge gc_inv aborted ->
     is_ptr_spec ge ->
     exists b fn,
       Genv.find_symbol ge body_id = Some b /\
@@ -4638,47 +4958,47 @@ Theorem compile_correct
       forall r (c : fuel) (t : trace),
         bstep_fuel cenv (M.empty val) e c r t ->
         forall k tb tofs h fs m,
-          tinfo_ok cenv ge gc_inv h fs m tb tofs ->
-          call_outcome cenv ge gc_inv aborted r (to_nat c / fuel_ratio e) (fun _ _ => False)
+          tinfo_ok cenv unboxed ge gc_inv h fs m tb tofs ->
+          call_outcome cenv unboxed ge gc_inv aborted r (to_nat c / fuel_ratio e) (fun _ _ => False)
                        (fun v h' m' w =>
-                          val_rel cenv ge nparam (fuel_ratio e) gc_inv aborted k h' m' v w)
+                          val_rel cenv unboxed ge nparam (fuel_ratio e) gc_inv aborted k h' m' v w)
                        0 tb tofs fs h m
                        (Internal fn) [Vptr tb (Ptrofs.repr tofs)].
 Proof.
-  intros body_name body_id nparam prims e cenv nenv names header prog p gc_inv aborted Hcomp Hmk
+  intros body_name body_id nparam prims e cenv unboxed nenv names header prog p gc_inv aborted Hcomp Hmk
          ge
          Hids Hub Hclosed Hbid Hgc Hisptr.
-  destruct (compile_alone_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hmk Hids Hub Hbid) as [Hrt Hhas].
-  destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hrt Hhas) as (tmp & Htmp & _ & Hprog).
+  destruct (compile_alone_ok _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hmk Hids Hub Hbid) as [Hrt Hhas].
+  destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hrt Hhas) as (tmp & Htmp & _ & Hprog).
   eapply program_correct; eauto.
 Qed.
 
 Corollary compile_diverges
           {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace} :
-  forall body_name body_id nparam prims e cenv nenv names header prog p gc_inv aborted,
-    compile body_name body_id [] nparam prims e cenv nenv = Ret (names, header, prog) ->
+  forall body_name body_id nparam prims e cenv unboxed nenv names header prog p gc_inv aborted,
+    compile body_name body_id [] nparam prims e cenv unboxed nenv = Ret (names, header, prog) ->
     make_program body_id composites (prog_defs prog) = Ret p ->
     let ge := globalenv p in
     (forall x, bound_var e x -> (100 <= x)%positive) ->
     unique_bindings e ->
     closed_exp e ->
     body_id_ok e body_id ->
-    collector_ok cenv ge gc_inv aborted ->
+    collector_ok cenv unboxed ge gc_inv aborted ->
     is_ptr_spec ge ->
     @diverge cenv fuel _ trace _ (M.empty val) e ->
     exists b fn,
       Genv.find_symbol ge body_id = Some b /\
       Genv.find_funct_ptr ge b = Some (Internal fn) /\
       forall tb tofs h fs m,
-        tinfo_ok cenv ge gc_inv h fs m tb tofs ->
+        tinfo_ok cenv unboxed ge gc_inv h fs m tb tofs ->
         forall n, call_aborts ge aborted m (Internal fn) [Vptr tb (Ptrofs.repr tofs)] \/
                   call_runs ge n m (Internal fn) [Vptr tb (Ptrofs.repr tofs)].
 Proof.
-  intros body_name body_id nparam prims e cenv nenv names header prog p gc_inv aborted Hcomp Hmk
+  intros body_name body_id nparam prims e cenv unboxed nenv names header prog p gc_inv aborted Hcomp Hmk
          ge
          Hids Hub Hclosed Hbid Hgc Hisptr Hdiv.
-  destruct (compile_alone_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hmk Hids Hub Hbid) as [Hrt Hhas].
-  destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hrt Hhas) as (tmp & Htmp & _ & Hprog).
+  destruct (compile_alone_ok _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hmk Hids Hub Hbid) as [Hrt Hhas].
+  destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hrt Hhas) as (tmp & Htmp & _ & Hprog).
   eapply program_diverges; eauto.
 Qed.
 
@@ -4757,7 +5077,7 @@ Qed.
 Section Linking.
 
   Context {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace}.
-  Context (cenv : ctor_env) (ge : genv) (gc_inv : heap -> mem -> block -> Z -> Prop).
+  Context (cenv : ctor_env) (unboxed : M.t unit) (ge : genv) (gc_inv : heap -> mem -> block -> Z -> Prop).
   Context (aborted : Clight.state -> Prop).
   Context (nparam ratio : nat).
 
@@ -4785,8 +5105,8 @@ Section Linking.
                     star step2 ge (Callstate fd1 [tinfo] k0 m) E0 (Returnstate w1 k0 m1)) /\
         (forall k0, is_call_cont k0 ->
                     star step2 ge (Callstate fd2 [tinfo; w1] k0 m1) E0 (Returnstate w k0 m')) /\
-        val_rel cenv ge nparam ratio gc_inv aborted k h' m' v w /\
-        tinfo_ok cenv ge gc_inv h' fs m' tb tofs
+        val_rel cenv unboxed ge nparam ratio gc_inv aborted k h' m' v w /\
+        tinfo_ok cenv unboxed ge gc_inv h' fs m' tb tofs
     | OOT =>
       call_runs ge lb m fd1 [tinfo] \/
       exists w1 m1,
@@ -4802,9 +5122,9 @@ End Linking.
    holds in every global environment that has the functions of both. *)
 Theorem link_correct
         {fuel : Type} {Hf : @fuel_resource fuel} {trace : Type} {Ht : @trace_resource trace} :
-  forall nparam prims1 prims2 cenv tmp1 tmp2 ge gc_inv aborted lf x e1 e2 id1 id2,
-    program_ok nparam prims1 cenv tmp1 ge id1 [] (functions e1) (main_exp e1) ->
-    program_ok nparam prims2 cenv tmp2 ge id2 [x] (functions e2) (main_exp e2) ->
+  forall nparam prims1 prims2 cenv unboxed tmp1 tmp2 ge gc_inv aborted lf x e1 e2 id1 id2,
+    program_ok nparam prims1 cenv unboxed tmp1 ge id1 [] (functions e1) (main_exp e1) ->
+    program_ok nparam prims2 cenv unboxed tmp2 ge id2 [x] (functions e2) (main_exp e2) ->
     (max_var e1 100 < tmp1)%positive ->
     (max_var e2 100 < tmp2)%positive ->
     (* [x] is a C argument of the second function *)
@@ -4821,7 +5141,7 @@ Theorem link_correct
     (100 <= x < tmp2)%positive ->
     ~ bound_var e2 x ->
     (* the runtime *)
-    collector_ok cenv ge gc_inv aborted ->
+    collector_ok cenv unboxed ge gc_inv aborted ->
     is_ptr_spec ge ->
     exists b1 fn1 b2 fn2,
       Genv.find_symbol ge id1 = Some b1 /\
@@ -4831,19 +5151,19 @@ Theorem link_correct
       forall r (c : fuel) (t : trace),
         bstep_fuel cenv (M.empty val) (rel_comp.link lf x e1 e2) c r t ->
         forall k tb tofs h fs m,
-          tinfo_ok cenv ge gc_inv h fs m tb tofs ->
-          link_outcome cenv ge gc_inv aborted nparam (link_ratio e1 e2) r
+          tinfo_ok cenv unboxed ge gc_inv h fs m tb tofs ->
+          link_outcome cenv unboxed ge gc_inv aborted nparam (link_ratio e1 e2) r
                        ((to_nat c - 2) / (2 * link_ratio e1 e2)) k tb tofs fs h m
                        (Internal fn1) (Internal fn2).
 Proof.
-  intros nparam prims1 prims2 cenv tmp1 tmp2 ge gc_inv aborted lf x e1 e2 id1 id2
+  intros nparam prims1 prims2 cenv unboxed tmp1 tmp2 ge gc_inv aborted lf x e1 e2 id1 id2
          Hprog1 Hprog2 Htmp1 Htmp2 Hnparam Hids1 Hub1 Hcl1 Hids2 Hub2 Hfree2 Hfuns2
          Hx Hxb Hgc Hisptr.
   remember (link_ratio e1 e2) as ratio eqn:Hratio.
   assert (Hr1 : (fuel_ratio e1 <= ratio)%nat) by (subst ratio; unfold link_ratio; lia).
   assert (Hr2 : (fuel_ratio e2 <= ratio)%nat) by (subst ratio; unfold link_ratio; lia).
   (* the first program, in the environment of the linked programs *)
-  destruct (unit_correct nparam prims1 e1 cenv tmp1 ge gc_inv aborted id1 [] ratio
+  destruct (unit_correct nparam prims1 e1 cenv unboxed tmp1 ge gc_inv aborted id1 [] ratio
                          (link_env lf x e1 e2) [] Hprog1 Htmp1 Hr1 Hids1 Hub1)
     as (b1 & fn1 & Hb1 & Hfn1 & _ & Hcall1); auto.
   { intros y Hy. apply (proj1 Hcl1) in Hy. inv Hy. }
@@ -4851,7 +5171,7 @@ Proof.
     exact Hy. }
   { constructor. }
   { intros y []. }
-  destruct (prog_body _ _ _ _ _ _ _ _ _ Hprog2) as (b2 & fn2 & Hb2 & Hfn2 & _).
+  destruct (prog_body _ _ _ _ _ _ _ _ _ _ Hprog2) as (b2 & fn2 & Hb2 & Hfn2 & _).
   exists b1, fn1, b2, fn2.
   split; [exact Hb1 |]. split; [exact Hfn1 |]. split; [exact Hb2 |]. split; [exact Hfn2 |].
   intros r c t Hstep k tb tofs h fs m Hti.
@@ -4863,15 +5183,15 @@ Proof.
   assert (Hcall2 : forall v1 r2 (c2 : fuel) (t2 : trace),
              bstep_fuel cenv (M.set x v1 (link_env lf x e1 e2)) e2 c2 r2 t2 ->
              forall k2 w1 h1 m1,
-               tinfo_ok cenv ge gc_inv h1 fs m1 tb tofs ->
-               val_rel cenv ge nparam ratio gc_inv aborted (k2 + to_nat c2) h1 m1 v1 w1 ->
-               call_outcome cenv ge gc_inv aborted r2 (to_nat c2 / ratio) (fun _ _ => False)
+               tinfo_ok cenv unboxed ge gc_inv h1 fs m1 tb tofs ->
+               val_rel cenv unboxed ge nparam ratio gc_inv aborted (k2 + to_nat c2) h1 m1 v1 w1 ->
+               call_outcome cenv unboxed ge gc_inv aborted r2 (to_nat c2 / ratio) (fun _ _ => False)
                             (fun v h' m' w =>
-                               val_rel cenv ge nparam ratio gc_inv aborted k2 h' m' v w)
+                               val_rel cenv unboxed ge nparam ratio gc_inv aborted k2 h' m' v w)
                             0 tb tofs fs h1 m1
                             (Internal fn2) [Vptr tb (Ptrofs.repr tofs); w1]).
   { intros v1 r2 c2 t2 Hstep2 k2 w1 h1 m1 Hti1 Hv1.
-    destruct (unit_correct nparam prims2 e2 cenv tmp2 ge gc_inv aborted id2 [x] ratio
+    destruct (unit_correct nparam prims2 e2 cenv unboxed tmp2 ge gc_inv aborted id2 [x] ratio
                            (M.set x v1 (link_env lf x e1 e2)) [v1]
                            Hprog2 Htmp2 Hr2 Hids2 Hub2)
       as (b2' & fn2' & Hb2' & Hfn2' & _ & Hc2); auto.
@@ -4895,7 +5215,7 @@ Proof.
     pose proof (Hcall1 OOT c1 t1 Hstep1 0%nat [] tb tofs h fs m Hti (List.Forall2_nil _) Hnil)
       as H1.
     rewrite firstn_nil in H1.
-    eapply (call_outcome_le cenv ge gc_inv aborted OOT) in H1;
+    eapply (call_outcome_le cenv unboxed ge gc_inv aborted OOT) in H1;
       [destruct H1 as [Hs1 | H1]; [left; left; exact Hs1 | right; left; exact H1] |].
     rewrite Hc. replace (to_nat c1 + 2 - 2)%nat with (to_nat c1 + 0)%nat by lia.
     apply half_div_le. lia.
@@ -4918,7 +5238,7 @@ Proof.
                         E0 (Returnstate w1 k0 m1)).
         { intros k0 Hk0. eapply steps_star. apply Hsteps1. exact Hk0. }
         pose proof (Hcall2 v1 OOT c2 t2 Hstep2 0%nat w1 h1 m1 Hti1 Hv1) as H2.
-        eapply (call_outcome_le cenv ge gc_inv aborted OOT) in H2;
+        eapply (call_outcome_le cenv unboxed ge gc_inv aborted OOT) in H2;
           [destruct H2 as [Hs2 | H2];
            [left; right; exists w1, m1; split; [exact Hret1 | exact Hs2]
            | right; right; exists w1, m1; split; [exact Hret1 | exact H2]] |].
