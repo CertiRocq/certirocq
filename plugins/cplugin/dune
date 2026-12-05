@@ -32,23 +32,23 @@
   Memtype merge_dup_funs metarocq_pipeline Model Models Monad0
   monad_utils MonadExc MonadState MRClasses MRCompare MRInstances MRList
   MROption MRPrelude MRProd MRReflect MRString MSetAVL MSetDecide
-  MSetFacts MSetInterface MSetProperties MSetRBT Nat0 NatDef
+  MSetFacts MSetInterface MSetList MSetProperties MSetRBT Nat0 NatDef
   NonEmptyLevelExprSet Number0 Optimizations Optimize OptimizeCorrectness
-  OptimizePropDiscr OptionMonad OrderedType0 OrderedTypeAlt Orders
-  OrdersEx OrdersFacts OrdersLists OrdersTac PartialLoopChecking PCUICAst
-  PCUICAstUtils PCUICCases PCUICEqualityDec PCUICErrors PCUICExpandLets
-  PCUICGlobalEnv PCUICNormal PCUICPosition PCUICPrimitive PCUICProgram
-  PCUICSafeReduce PCUICSafeRetyping PCUICTransform PCUICTyping PCUICWfEnv
-  PCUICWfEnvImpl PeanoNat pipeline Pipeline_utils POrderedType PosDef
-  PrimFloat PrimInt63 Primitive PrimString PrimStringAxioms PushForce
-  RebuildWfEnv Reflect ReflectEq RemoveMatchOnBox RemoveParams Rename
-  rename0 ReorderCstrs ResultMonad Round SemiLattice set_util Show
-  shrink_cps Signature Smallstep Sorts0 SpecFloat specialize Specif
-  ssrbool state StateMonad String0 TemplateEnvMap TemplateProgram
-  TemplateToPCUIC term0 term_util toplevel toplevel0 Transform Typing0
-  uGraph0 Uint63Axioms Unboxing uncurry UnivConstraintType Universes0
-  UnivLevelSets UnivLoopChecking unthunk Utils Values0 Vector VectorDef
-  Wf ZArith_dec Zbits Zpower)
+  OptimizePropDiscr OptionMonad OrderedType0 OrderedTypeAlt OrderedTypeEx
+  Orders OrdersEx OrdersFacts OrdersLists OrdersTac PartialLoopChecking
+  PatriciaMap PCUICAst PCUICAstUtils PCUICCases PCUICEqualityDec
+  PCUICErrors PCUICExpandLets PCUICGlobalEnv PCUICNormal PCUICPosition
+  PCUICPrimitive PCUICProgram PCUICSafeReduce PCUICSafeRetyping
+  PCUICTransform PCUICTyping PCUICWfEnv PCUICWfEnvImpl PeanoNat pipeline
+  Pipeline_utils POrderedType PosDef PrimFloat PrimInt63 Primitive
+  PrimString PrimStringAxioms PushForce RebuildWfEnv Reflect ReflectEq
+  RemoveMatchOnBox RemoveParams Rename rename0 ReorderCstrs ResultMonad
+  Round SemiLattice set_util Show shrink_cps Signature Smallstep Sorts0
+  SpecFloat specialize Specif ssrbool state StateMonad String0
+  TemplateEnvMap TemplateProgram TemplateToPCUIC term0 term_util toplevel
+  toplevel0 Transform Typing0 uGraph0 Uint63Axioms Unboxing uncurry
+  UnivConstraintType Universes0 UnivLevelSets UnivLoopChecking unthunk
+  Utils Values0 Vector VectorDef Wf ZArith_dec Zbits Zpower)
  (theories
   CertiRocq
   Stdlib
