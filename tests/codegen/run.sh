@@ -28,7 +28,7 @@ do
 
     # The primitive tests also need the runtime of the primitive types
     case "${f}" in
-        prims_*) PRIMS="${RUNTIME}/prim_int63.c ${RUNTIME}/prim_floats.c ${RUNTIME}/prim_string.c" ;;
+        prims_*|unboxed_*) PRIMS="${RUNTIME}/prim_int63.c ${RUNTIME}/prim_floats.c ${RUNTIME}/prim_string.c" ;;
         *) PRIMS= ;;
     esac
     # shellcheck disable=SC2086

@@ -166,6 +166,7 @@ Definition default_opts : Options :=
      debug := false;
      Pipeline_utils.body_name := "body";
      prims := [];
+     unboxed_ctors := [];
   |}.
 
 Definition make_opts
@@ -179,6 +180,7 @@ Definition make_opts
            (debug : bool)                            (* Debug log *)
            (toplevel_name : string)                  (* Name of the toplevel function ("body" by default) *)
            (prims : list primitive)  (* list of extracted constants *)
+           (unboxed : list (string * string))        (* constructors to unbox *)
   : Options :=
   {| erasure_config := erasure_config;
      inductives_mapping := im;
@@ -191,7 +193,8 @@ Definition make_opts
      time_anf := time_anf;
      debug := debug;
      Pipeline_utils.body_name := toplevel_name;
-     prims :=  prims |}.
+     prims :=  prims;
+     unboxed_ctors := unboxed |}.
 
 
 Definition compile (opts : Options) (p : Template.Ast.Env.program)

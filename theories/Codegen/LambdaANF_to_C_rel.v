@@ -120,6 +120,7 @@ Inductive frames (m : mem) : Values.val -> list frame -> Prop :=
 Section Relation.
 
   Context (cenv : ctor_env)   (* the constructors of the source program *)
+          (unboxed : M.t unit) (* the unboxed constructors *)
           (ge : genv)         (* the global environment of the C program *)
           (nparam : nat)      (* the number of arguments passed as C arguments *)
           (ratio : nat).      (* the most fuel that the source takes per step of a C call *)
@@ -154,6 +155,13 @@ Section Relation.
       = Some (Vlong (Int64.repr (block_header ord (Z.of_nat (length vs))))) ->
       repr_fields F h m vs b (Ptrofs.unsigned ofs) ->
       repr_val F h m (Vconstr t vs) (Vptr b ofs)
+  (* An unboxed constructor whose argument is an integer is that integer. With an argument
+     that is a pointer it is a block, as [Repr_block] says. *)
+  | Repr_unboxed : forall t v ord n,
+      ctor_rep_of cenv t = Ret (Block ord 1) ->
+      is_unboxed unboxed t = true ->
+      repr_val F h m v (Vlong n) ->
+      repr_val F h m (Vconstr t [v]) (Vlong n)
   | Repr_fun : forall rho fds f b fd,
       Genv.find_funct_ptr ge b = Some fd ->
       F (Vfun rho fds f) fd ->

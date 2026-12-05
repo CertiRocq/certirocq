@@ -134,13 +134,13 @@ Definition gc_oom (ge : genv) (s : Clight.state) : Prop :=
 (** * The runtime *)
 
 (* Assumed behaviour of the external functions; each has an [extcall_properties] model. *)
-Record runtime_spec (cenv : term.ctor_env) (ge : genv) (gc_inv : heap -> mem -> block -> Z -> Prop)
+Record runtime_spec (cenv : term.ctor_env) (unboxed : term.M.t unit) (ge : genv) (gc_inv : heap -> mem -> block -> Z -> Prop)
   : Prop :=
-  { rs_gc : collector_ok cenv ge gc_inv (gc_oom ge);
+  { rs_gc : collector_ok cenv unboxed ge gc_inv (gc_oom ge);
     rs_isptr : is_ptr_spec ge;
     rs_init : forall m0, exists tb tofs h m,
         external_call make_tinfo_ef ge [] m0 E0 (Vptr tb (Ptrofs.repr tofs)) m /\
-        tinfo_ok cenv ge gc_inv h [] m tb tofs;
+        tinfo_ok cenv unboxed ge gc_inv h [] m tb tofs;
     rs_put : forall b m, exists n,
         external_call putchar_ef ge [Vint (Int.repr b)] m [putchar_event b n] (Vint n) m;
     rs_put_inv : forall b m t v m',

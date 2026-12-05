@@ -86,4 +86,9 @@ Valid options:\n\
 To compile Gallina constants to specific C functions use:\n\
    CertiRocq Compile <options> <gid> Extract Constants [ constant1 => \"c_function1\", ... , constantN => \"c_functionN\" ] Include [ \"file1.h\" , Library \"runtime_header.h\", ... , Absolute \"fileM.h\" ].\n\
 \n\
+To represent a constructor with one argument by its argument when that argument is an integer\n\
+(a primitive integer, or a constructor without arguments), and by a one-field block otherwise, use:\n\
+   CertiRocq Unbox Constructors [ constructor1, ..., constructorN ].\n\
+No other constructor of the inductive may be unboxed or take no arguments.\n\
+\n\
 See https://github.com/CertiRocq/certirocq/wiki/The-CertiRocq-plugin for more detailed information."

@@ -38,6 +38,7 @@ Theorem certirocq_prints (next_id : positive) (dbg : bool) (o : Options) (p : As
   enable_typed_erasure (erasure_config o) = false ->
   enable_unsafe (erasure_config o) = no_unsafe_passes ->
   Pipeline_utils.inductives_mapping o = [] ->
+  Pipeline_utils.unboxed_ctors o = [] ->
   (* The erased program: no axioms nor primitive arrays, and the bytestring inductives *)
   wf_eprogram (certirocq_flags env_flags) (erased_program o p hwt hmap) ->
   declared_inductive (erased_program o p hwt hmap).1 string_ind mdS idS ->
@@ -54,13 +55,13 @@ Theorem certirocq_prints (next_id : positive) (dbg : bool) (o : Options) (p : As
       runState (compile_Clight [] r) o w' = (compM.Ret (names, header, prog), w'') ->
       make_harness_program (Ctypes.prog_defs prog) = compM.Ret pc ->
       transf_clight2_program pc = OK tp ->
-      runtime_spec (anf_cenv r) (globalenv pc) gc_inv ->
+      runtime_spec (anf_cenv r) (M.empty unit) (globalenv pc) gc_inv ->
       forall beh, program_behaves (Asm.semantics tp) beh ->
         (exists rs, length rs = length (string_bytes s) /\
                     beh = Behaviors.Terminates (putchar_trace (string_bytes s) rs) Int.zero) \/
         (exists ev, oom_event ev /\ behavior_prefix [ev] beh).
 Proof.
-  intros hax hty hfo henv hdirect htyped hunsafe himap hwf hS hSa hB hBa hid hev.
+  intros hax hty hfo henv hdirect htyped hunsafe himap hunbox hwf hS hSa hB hBa hid hev.
   destruct (CertiRocq_pipeline_firstorder next_id dbg o p w string_ind u [] hwt hmap hdirect
               hwf htyped hunsafe himap hax hty hfo) as (r & w' & hrun & hcorr).
   exists r, w'. split; [exact hrun|].
@@ -72,9 +73,10 @@ Proof.
   rewrite (fo_value_ref_string _ _ _ _ _ _ _ htags hv), <- str_val_string_val in hbs.
   destruct (CertiRocq_pipeline_scoping _ _ _ _ _ _ _ _ _ hdirect hrun) as (hempty & hcl & hub & habove).
   rewrite hempty in hbs.
-  destruct (compile_Clight_inv _ _ _ _ _ _ _ _ hC) as (penv & nenv & names0 & hcomp).
+  destruct (compile_Clight_inv _ _ _ _ _ _ _ _ hC) as (penv & nenv & names0 & unb & hunb & hcomp).
+  rewrite hunbox in hunb. injection hunb as <-.
   destruct (transf_clight2_program_preservation _ _ htp _ hbeh) as (beh' & hbeh' & himp).
-  destruct (harness_behaves (fuel := nat) (trace := nat * nat) _ _ _ _ _ _ _ _ _ _ gc_inv
+  destruct (harness_behaves (fuel := nat) (trace := nat * nat) _ _ _ _ _ _ _ _ _ _ _ gc_inv
               tE tS _ s c t hcl hub (fun x hx => Pos.lt_le_incl _ _ (Pos.le_lt_trans _ _ _ hid (habove x hx)))
               hcomp hmk hspec (sl_empty _ _ _ _ hlay) (sl_cons _ _ _ _ hlay)
               (sl_byte _ _ _ _ hlay) hbs beh' hbeh')

@@ -47,6 +47,8 @@ Definition boxedId      : ident := 19%positive.
 (* The function for the main expression of a program that is compiled alone *)
 Definition bodyId       : ident := 20%positive.
 Definition mainId       : ident := 21%positive.
+(* The ordinal that a [switch] on a type with an unboxed constructor tests *)
+Definition ordId        : ident := 30%positive.
 
 Definition reserved_names (body_id : ident) (body_name : string) : list (ident * string) :=
   [ (threadInfoId, "thread_info"); (allocId, "alloc"); (limitId, "limit"); (heapId, "heap");
@@ -54,7 +56,7 @@ Definition reserved_names (body_id : ident) (body_name : string) : list (ident *
     (stackFrameId, "stack_frame"); (nextId, "next"); (rootId, "root"); (prevId, "prev");
     (gcRootsId, "garbage_collect_with_roots"); (isPtrId, "certirocq_is_ptr");
     (tinfoId, "tinfo"); (frameId, "frame"); (rootsId, "roots"); (resultId, "result");
-    (boxedId, "boxed"); (body_id, body_name); (mainId, "main") ].
+    (boxedId, "boxed"); (body_id, body_name); (mainId, "main"); (ordId, "ord") ].
 
 (** * C types *)
 
@@ -145,6 +147,11 @@ Definition frame_field (f : ident) (t : type) : expr := Efield frame f t.
 Inductive ctor_rep : Type :=
 | Constant (ordinal : Z)                (* no arguments: the integer [2 * ordinal + 1] *)
 | Block (ordinal : Z) (arity : nat).    (* a block with [arity] words *)
+
+(* A constructor with one argument can also be unboxed: its value is the argument itself
+   when that is an integer, and a block of one word otherwise. Such a constructor is a
+   [Block] with a flag, see [is_unboxed]. The other constructors of its type must take
+   arguments, and none of them is unboxed, so that the integers stand for it alone. *)
 
 (* The collector does not look inside blocks whose header has a larger ordinal *)
 Definition max_block_ordinal : Z := 250.
@@ -271,6 +278,19 @@ Definition case_stmt (y : expr) (blocks constants : list (Z * statement)) : stat
                 (switch (Ecast y tuintnat) constants)
   end.
 
+(* A case whose constructors all take arguments, one of which is unboxed with ordinal
+   [ord]: an integer is that constructor *)
+Definition unboxed_case_stmt (y : expr) (ord : Z) (blocks : list (Z * statement)) : statement :=
+  match blocks with
+  | [(_, s)] => s
+  | _ =>
+    Scall (Some boxedId) (Evar isPtrId is_ptr_ty) [y] ;;;
+    Sifthenelse (Etempvar boxedId tbool)
+                (Sset ordId (tag y))
+                (Sset ordId (const ord tuintnat)) ;;;
+    switch (Etempvar ordId tuintnat) blocks
+  end.
+
 (** * Lists of variables *)
 
 Definition in_list (x : var) (l : list var) : bool := existsb (Pos.eqb x) l.
@@ -307,6 +327,7 @@ Section Translation.
   Context (nparam : nat)            (* the number of arguments passed as C arguments *)
           (prims : M.t primitive)   (* the C functions that implement the primitives *)
           (cenv : ctor_env)
+          (unboxed : M.t unit)      (* the constructors to unbox *)
           (fenv : M.t nat).         (* the number of parameters of each function *)
 
   (** ** Constructors *)
@@ -325,6 +346,21 @@ Section Translation.
       else Err ("Codegen: constructor " ++ show_pos t ++ " has ordinal " ++
                 show_binnat (ctor_ordinal info) ++ ", more than the collector supports")
     end.
+
+  Definition is_unboxed (t : ctor_tag) : bool :=
+    match M.get t unboxed with
+    | Some _ => true
+    | None => false
+    end.
+
+  (* The ordinals of the unboxed constructors of [cs] *)
+  Definition unboxed_ordinals (cs : list (ctor_tag * exp)) : list Z :=
+    flat_map (fun c => if is_unboxed (fst c) then
+                         match ctor_rep_of (fst c) with
+                         | Ret (Block o 1) => [o]
+                         | _ => []
+                         end
+                       else []) cs.
 
   (* A constructor of [cs] other than [t] has the kind and the ordinal of [r] *)
   Definition clashes (t : ctor_tag) (r : ctor_rep) (cs : list (ctor_tag * exp)) : bool :=
@@ -521,6 +557,28 @@ Section Translation.
               (const w tuintnat) ;;;
       store_words x (S i) ws'
     end.
+
+  (* [x] is the constructor [t] with ordinal [ordinal] applied to [ys], which are [n] *)
+  Definition new_ctor (x : var) (t : ctor_tag) (ordinal : Z) (n : nat) (ys : list var)
+    : statement :=
+    let block := new_block x (block_header ordinal (Z.of_nat n)) (Z.of_nat n) ;;;
+                 store_fields x 0 (map var_expr ys) in
+    match ys with
+    | [y] =>
+      if is_unboxed t then
+        Scall (Some boxedId) (Evar isPtrId is_ptr_ty) [var_expr y] ;;;
+        Sifthenelse (Etempvar boxedId tbool) block (Sset x (var_expr y))
+      else block
+    | _ => block
+    end.
+
+  (* [x] is the field [n] of [y], whose constructor is [t] *)
+  Definition proj (x : var) (t : ctor_tag) (n : N) (y : var) : statement :=
+    let load := Sset x (field (var_expr y) (Z.of_N n)) in
+    if is_unboxed t then
+      Scall (Some boxedId) (Evar isPtrId is_ptr_ty) [var_expr y] ;;;
+      Sifthenelse (Etempvar boxedId tbool) load (Sset x (var_expr y))
+    else load.
 
   (* [x] is the primitive value [p] *)
   Definition prim_val (x : var) (p : primitive_value) : statement :=
@@ -733,13 +791,12 @@ Section Translation.
             Err ("Codegen: wrong number of arguments for constructor " ++ show_pos t)
           else if st_room st then
             s <- trans (allocated st) e' ;;
-            ret (new_block x (block_header ordinal (Z.of_nat n)) (Z.of_nat n) ;;;
-                 store_fields x 0 (map var_expr ys) ;;; s)
+            ret (new_ctor x t ordinal n ys ;;; s)
           else Err "Codegen: allocation without a check for heap room"
         end
-      | Eproj x _ n y e' =>
+      | Eproj x t n y e' =>
         s <- trans st e' ;;
-        ret (Sset x (field (var_expr y) (Z.of_N n)) ;;; s)
+        ret (proj x t n y ;;; s)
       | Eprim_val x p e' =>
         if Nat.eqb (prim_val_words p) 0 then
           s <- trans st e' ;;
@@ -778,7 +835,11 @@ Section Translation.
                    ret (blocks, (constant_value ordinal, s_check ;;; s) :: constants)
                  end
              end) cs ;;
-        ret (case_stmt (var_expr y) (fst cases) (snd cases))
+        match unboxed_ordinals cs, snd cases with
+        | [], _ => ret (case_stmt (var_expr y) (fst cases) (snd cases))
+        | [o], [] => ret (unboxed_case_stmt (var_expr y) o (fst cases))
+        | _, _ => Err "Codegen: a case on an unboxed constructor has another unboxed constructor or one without arguments"
+        end
       | Eletapp x f _ ys e' =>
         if returns x e' then tail_call st x f ys
         else
@@ -822,6 +883,7 @@ Section Translation.
         let body := load_args nparam (skipn nparam ps) ;;;
                     (if loops then Sloop code Sskip else code) in
         let added := (allocId, tptr tvalue) :: (resultId, tvalue) :: (boxedId, tbool) ::
+                     (ordId, tuintnat) ::
                      map (fun x => (x, tvalue)) tmps in
         ret (mkfunction
                tvalue cc_default
@@ -890,21 +952,47 @@ Definition make_names (body_id : ident) (body_name : string) (tmps : list ident)
 (* The functions of the runtime, the functions of [e] and the function [body_id] for its
    main expression. The free variables [imports] of [e] are the parameters of [body_id]. *)
 Definition translate_program (nparam : nat) (prims : M.t primitive) (cenv : ctor_env)
-           (tmp : positive) (body_id : ident) (imports : list var) (e : exp)
+           (unboxed : M.t unit) (tmp : positive) (body_id : ident) (imports : list var) (e : exp)
   : error (list (ident * globdef fundef type)) :=
   let '(fds, main) := match e with
                       | Efun fds main => (fds, main)
                       | _ => (Fnil, e)
                       end in
   let fenv := fun_arities fds in
-  funs <- translate_fundefs nparam prims cenv fenv tmp fds ;;
-  body <- translate_function nparam prims cenv fenv tmp None imports main ;;
+  funs <- translate_fundefs nparam prims cenv unboxed fenv tmp fds ;;
+  body <- translate_function nparam prims cenv unboxed fenv tmp None imports main ;;
   ret (runtime_defs ++ funs ++ [(body_id, Gfun (Internal body))])%list.
+
+(* Each unboxed constructor takes one argument, and the other constructors of its type
+   take arguments and are not unboxed *)
+Definition check_unboxed (cenv : ctor_env) (unboxed : M.t unit) : error unit :=
+  let name t info := match ctor_name info with
+                     | nNamed s => s
+                     | nAnon => show_pos t
+                     end in
+  M.fold (fun acc t _ =>
+            _ <- acc ;;
+            match M.get t cenv with
+            | None => Err ("Codegen: unknown unboxed constructor " ++ show_pos t)
+            | Some info =>
+              if negb (ctor_arity info =? 1)%N then
+                Err ("Codegen: the unboxed constructor " ++ name t info ++
+                     " does not take one argument")
+              else if M.fold (fun b t' info' =>
+                                b || (negb (Pos.eqb t t') &&
+                                      Pos.eqb (ctor_ind_tag info') (ctor_ind_tag info) &&
+                                      ((ctor_arity info' =? 0)%N || is_unboxed unboxed t')))
+                             cenv false then
+                Err ("Codegen: the type of the unboxed constructor " ++ name t info ++
+                     " has a constructor without arguments or another unboxed constructor")
+              else Ret tt
+            end) unboxed (Ret tt).
 
 (* Returns the names for printing, the header program and the program. A program that is
    compiled alone has the function [bodyId] and no [imports]. *)
 Definition compile (body_name : string) (body_id : ident) (imports : list var) (nparam : nat)
-           (prims : M.t primitive) (e : exp) (cenv : ctor_env) (nenv : name_env)
+           (prims : M.t primitive) (e : exp) (cenv : ctor_env) (unboxed : M.t unit)
+           (nenv : name_env)
   : error (name_env * Clight.program * Clight.program) :=
   if Archi.ptr64 then
     (* An identifier above those of the program, the imports, the primitives and the names *)
@@ -916,7 +1004,8 @@ Definition compile (body_name : string) (body_id : ident) (imports : list var) (
                  | Efun fds _ => max_arity fds
                  | _ => 0%nat
                  end in
-    defs <- translate_program nparam prims cenv tmp body_id imports e ;;
+    _ <- check_unboxed cenv unboxed ;;
+    defs <- translate_program nparam prims cenv unboxed tmp body_id imports e ;;
     prog <- make_program body_id [] defs ;;
     let params := tptr tinfoT :: repeat tvalue (Nat.min (length imports) nparam) in
     header <- make_program body_id [] [(body_id, external body_name params tvalue)] ;;
