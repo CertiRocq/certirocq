@@ -16,6 +16,7 @@ From CertiRocq.LambdaANF Require Import Ensembles_util List_util map_util set_ut
 From CertiRocq.LambdaANF Require rel_comp.
 From CertiRocq.Codegen Require Import LambdaANF_to_C LambdaANF_to_C_static LambdaANF_to_C_rel
      LambdaANF_to_C_memory LambdaANF_to_C_clight.
+Export LambdaANF_to_C (functions, main_exp).
 
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -27,19 +28,7 @@ Local Arguments Z.sub : simpl never.
 
 (** * The source program *)
 
-(* The functions of a program *)
-Definition functions (e : exp) : fundefs :=
-  match e with
-  | Efun fds _ => fds
-  | _ => Fnil
-  end.
-
-(* The main expression of a program *)
-Definition main_exp (e : exp) : exp :=
-  match e with
-  | Efun _ main => main
-  | _ => e
-  end.
+(* [functions], [main_exp]: see [LambdaANF_to_C] *)
 
 Lemma functions_bound e f :
   bound_var_fundefs (functions e) f -> bound_var e f.

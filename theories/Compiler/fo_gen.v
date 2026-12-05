@@ -9,7 +9,7 @@ From MetaRocq.Common Require Import Kernames BasicAst Universes.
 From MetaRocq.Erasure Require Import EAst EWellformed.
 From MetaRocq.Erasure Require EGlobalEnv EImplementBox.
 From MetaRocq.ErasurePlugin Require ErasureFirstorder.
-From CertiRocq.Compiler Require Import metarocq_pipeline fo_print fo_sig string_value.
+From CertiRocq.Compiler Require Import metarocq_pipeline fo_print fo_sig string_repr.
 
 Import ListNotations.
 Local Open Scope bs_scope.

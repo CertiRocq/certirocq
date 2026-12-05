@@ -17,46 +17,14 @@ From CertiRocq.LambdaBox_to_LambdaANF Require Import common fuel_sem anf_convert
 Require Import LambdaANF.term LambdaANF.state LambdaANF.eval LambdaANF.identifiers
   LambdaANF.term_util LambdaANF.rel_comp LambdaANF.bounds.
 From CertiRocq.Compiler Require Import metarocq_pipeline pipeline correctness pipeline_correctness.
+From CertiRocq.Compiler Require Export string_repr.
 
 Import ListNotations.
 Open Scope nat_scope.
 Open Scope bs_scope.
 
-(** Kernel names as produced by [MetaRocq Quote Definition]. *)
-Definition byte_ind : inductive :=
-  {| inductive_mind := (MPfile ["Byte"; "Init"; "Corelib"], "byte"); inductive_ind := 0 |}.
-
-Definition string_ind : inductive :=
-  {| inductive_mind := (MPdot (MPfile ["bytestring"; "Utils"; "MetaRocq"]) "String", "t");
-     inductive_ind := 0 |}.
-
-(** [Byte.to_nat b] is the index of the constructor [b] of [Byte.byte]. *)
-Definition tm_of_byte (b : Byte.byte) : Ast.term :=
-  Ast.tConstruct byte_ind (Byte.to_nat b) [].
-
-Fixpoint tm_of_string (s : String.t) : Ast.term :=
-  match s with
-  | String.EmptyString => Ast.tConstruct string_ind 0 []
-  | String.String b s => Ast.tApp (Ast.tConstruct string_ind 1 []) [tm_of_byte b; tm_of_string s]
-  end.
-
-Definition e_of_byte (b : Byte.byte) : EAst.term :=
-  EAst.tConstruct byte_ind (Byte.to_nat b) [].
-
-Fixpoint e_of_string (s : String.t) : EAst.term :=
-  match s with
-  | String.EmptyString => EAst.tConstruct string_ind 0 []
-  | String.String b s => EAst.tConstruct string_ind 1 [e_of_byte b; e_of_string s]
-  end.
-
-Definition byte_val (tb : nat -> ctor_tag) (b : Byte.byte) : val :=
-  Vconstr (tb (Byte.to_nat b)) [].
-
-Fixpoint string_val (tE tS : ctor_tag) (tb : nat -> ctor_tag) (s : String.t) : val :=
-  match s with
-  | String.EmptyString => Vconstr tE []
-  | String.String b s => Vconstr tS [byte_val tb b; string_val tE tS tb s]
-  end.
+(** [byte_ind], [string_ind], [tm_of_byte], [tm_of_string], [e_of_byte], [e_of_string],
+    [byte_val], [string_val]: see [string_repr.v] *)
 
 (** ** Template to erased *)
 

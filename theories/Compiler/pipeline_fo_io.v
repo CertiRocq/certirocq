@@ -19,32 +19,11 @@ From CertiRocq.Codegen Require Import LambdaANF_to_C_correct.
 From CertiRocq Require Import metarocq_pipeline pipeline pipeline_correctness correctness.
 From CertiRocq.Compiler Require Import string_value open_adequacy pipeline_fun string_layout fo_sig fo_table
   fo_print fo_gen fo_gen_print_correct fo_wrapper_correct erasure_app_fo.
+From CertiRocq.Compiler Require Export pipeline_fo.
 Import ListNotations Monads MonadNotation ETransform EImplementLazyForce EImplementBox EWcbvEval.
 
-(** * The compiler *)
-
-Definition string_tgm (Σ : global_context) : conId_map :=
-  top_tgm default_ctor_tag default_ind_tag (inductive_env_east Σ).
-
-(** The open pipeline of [pipeline_fun.v] on an erased program. *)
-Definition CertiRocq_pipeline_lbox (next_id : positive) (q : LambdaBoxEAstTerm)
-  : pipelineM LambdaANF_FullTerm :=
-  check_wellformed (certirocq_check_flags false) q ;;
-  r <- compile_LambdaANF_fun next_id [] q ;;
-  r <- compile_LambdaANF next_id r ;;
-  r <- check_closed_fundefs r ;;
-  if check_string_layout (string_tgm q.1) (anf_cenv r) then ret r
-  else failwith "Unexpected constructor layout of String.t or Byte.byte".
-
-(** The key of a closed type [A] of [p] (e.g. [list nat]) *)
-Definition fo_key (p : Ast.Env.program) (A : Ast.term) : fo_ty :=
-  root_key (pcuic_env p) (pcuic_term p A).
-
-(** The table of the types reachable from [A] and [B], if both are first-order. *)
-Definition fo_table (p : Ast.Env.program) (A B : Ast.term) : option fo_sig :=
-  if root_ok (pcuic_env p) (pcuic_term p A) && root_ok (pcuic_env p) (pcuic_term p B)
-  then build_sig (pcuic_env p) [fo_key p A; fo_key p B]
-  else None.
+(** * The compiler: [string_tgm], [CertiRocq_pipeline_lbox], [fo_key], [fo_table],
+    [compile_LambdaBoxEAst_wt], [CertiRocq_pipeline_fo] (see [pipeline_fo.v]) *)
 
 Lemma fo_table_spec p A B sg : fo_table p A B = Some sg ->
   root_ok (pcuic_env p) (pcuic_term p A) /\ root_ok (pcuic_env p) (pcuic_term p B) /\
@@ -57,33 +36,6 @@ Qed.
 Section GuardFo.
 Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
 #[local] Remove Hints fake_guard_impl : typeclass_instances.
-
-(** Erasure on the untyped route without inductives mapping, failing otherwise *)
-Definition compile_LambdaBoxEAst_wt (econf : Erasure.erasure_configuration)
-  (imap : EProgram.inductives_mapping) (p : Ast.Env.program)
-  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
-  : pipelineM LambdaBoxEAstTerm :=
-  debug_msg "Erasing to LambdaBox (EAst)" ;;
-  if Erasure.enable_typed_erasure econf then failwith "Typed erasure is not supported"
-  else match imap with
-  | [] => LiftCertiRocqTrans "LambdaBoxEAst" (fun _ => erase_program_wt econf p hwt) p
-  | _ :: _ => failwith "Inductives mappings are not supported"
-  end.
-
-(** [main : A -> B] for closed first-order types [A], [B]. *)
-Definition CertiRocq_pipeline_fo (next_id : positive) (A B : Ast.term) (p : Ast.Env.program)
-  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
-  : pipelineM LambdaANF_FullTerm :=
-  o <- get_options ;;
-  q <- compile_LambdaBoxEAst_wt o.(erasure_config) o.(inductives_mapping) p hwt ;;
-  check_wellformed (certirocq_check_flags false) q ;;
-  match fo_table p A B with
-  | Some sg =>
-    if fo_gen_checks q.1 sg (fo_key p A) (fo_key p B)
-    then CertiRocq_pipeline_lbox next_id (wrap_env q.1, fo_gen.wrap sg (fo_key p A) (fo_key p B) q.2)
-    else failwith "Unsupported first-order signature"
-  | None => failwith "Unsupported first-order types"
-  end.
 
 (** * Inversion *)
 
@@ -205,7 +157,7 @@ Lemma lbox_open_string_correct (q : eprogram) :
     @wellformed (certirocq_flags env_flags) Σ 0 (e_of_string s_in) ->
     src_eval Σ [] (e_of_string s_in) (Val v_in) f_in t_in ->
     src_eval Σ [v_in] body (Val v_out) f t ->
-    pipeline_correctness.fs_value_to_term v_out = e_of_string s_out ->
+    pipeline_defs.fs_value_to_term v_out = e_of_string s_out ->
     exists c tr,
       bstep_fuel (top_cenv default_ctor_tag default_ind_tag ie)
         (M.set x (string_val tE tS tb s_in) (M.empty val))

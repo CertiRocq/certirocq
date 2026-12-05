@@ -50,6 +50,7 @@ From CertiRocq.LambdaBox_to_LambdaANF Require Import common fuel_sem anf_convert
 Require Import LambdaANF.term LambdaANF.state LambdaANF.eval LambdaANF.identifiers
   LambdaANF.term_util LambdaANF.rel_comp LambdaANF.bounds LambdaANF.apply_link.
 From CertiRocq Require Import metarocq_pipeline pipeline correctness.
+From CertiRocq.Compiler Require Export pipeline_defs.
 From MetaRocq.TemplatePCUIC Require TemplateToPCUIC.
 From MetaRocq.PCUIC Require PCUICTyping PCUICClassification PCUICFirstorder.
 From MetaRocq.ErasurePlugin Require ErasureCorrectness.
@@ -105,23 +106,7 @@ Qed.
     MetaRocq's [StepIndex.Values.term_of_val] and of the inverse of
     [eval_SI_to_fuel_sem.convert_vals] (see [fs_value_to_term_convert]). *)
 
-Definition prim_val_of_primitive_value (p : primitive_value) : EPrimitive.prim_val EAst.term :=
-  match p with
-  | existT t v =>
-    match t return AstCommon.prim_value t -> EPrimitive.prim_val EAst.term with
-    | AstCommon.primInt => fun i => EPrimitive.prim_int i
-    | AstCommon.primFloat => fun f => EPrimitive.prim_float f
-    | AstCommon.primString => fun s => EPrimitive.prim_string s
-    end v
-  end.
-
-Fixpoint fs_value_to_term (v : fuel_sem.value) : EAst.term :=
-  match v with
-  | Con_v (ind, c) vs => EAst.tConstruct ind (N.to_nat c) (map fs_value_to_term vs)
-  | Clos_v rho na b => ECSubst.substl (map fs_value_to_term rho) (EAst.tLambda na b)
-  | ClosFix_v rho mfix idx => ECSubst.substl (map fs_value_to_term rho) (EAst.tFix mfix idx)
-  | Prim_v p => EAst.tPrim (prim_val_of_primitive_value p)
-  end.
+(** [prim_val_of_primitive_value], [fs_value_to_term]: see [pipeline_defs.v] *)
 
 Definition is_function_value (t : EAst.term) : Prop :=
   match t with
@@ -296,17 +281,7 @@ Qed.
 
 (** ** Inversion of the pipeline *)
 
-(** Projections of LambdaANF programs: the constructor environment, the next free constructor
-    tag, the evaluation environment and the LambdaANF expression *)
-Definition anf_cenv (r : LambdaANF_FullTerm) : ctor_env := r.1.1.1.1.1.1.2.
-Definition anf_ctag (r : LambdaANF_FullTerm) : ctor_tag := r.1.1.1.1.1.2.
-Definition anf_env (r : LambdaANF_FullTerm) : eval.env := r.1.2.
-Definition anf_exp (r : LambdaANF_FullTerm) : exp := r.2.
-
-(** The LambdaANF program built from the result of ANF conversion ([compile_LambdaANF_ANF]) *)
-Definition anf_program_of (e : exp) (data : comp_data) : LambdaANF_FullTerm :=
-  (M.empty _, M.empty _, state.cenv data, nect_ctor_tag data, next_ind_tag data, state.nenv data,
-   state.fenv data, M.empty _, e).
+(** [anf_cenv], [anf_ctag], [anf_env], [anf_exp], [anf_program_of]: see [pipeline_defs.v] *)
 
 Lemma CertiRocq_pipeline_inv nid dbg p o hwt hmap w r w' :
   direct o = true ->
@@ -409,18 +384,10 @@ Definition erased_program (o : Options) (p : Ast.Env.program)
   (hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o)) : eprogram :=
   erase_program [] (erasure_config o) (Pipeline_utils.inductives_mapping o) p hwt hmap.
 
-(** [erased_program] without inductives mapping, for any guard *)
+(** [erased_program] without inductives mapping, for any guard ([erase_program_wt],
+    [erased_wt]: see [pipeline_defs.v]) *)
 Section ErasedWt.
 Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
-(** Erasure without inductives mapping on the untyped route, from a typing proof [hwt]. *)
-Definition erase_program_wt (econf : Erasure.erasure_configuration) (p : Ast.Env.program)
-  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥) : eprogram :=
-  Transform.run (@certirocq_untyped_pipeline guard econf) ([], p)
-    (certirocq_untyped_pipeline_pre econf [] p (wf_template_inductives_mapping_nil _) hwt).
-
-Definition erased_wt (o : Options) (p : Ast.Env.program)
-  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥) : eprogram :=
-  erase_program_wt (erasure_config o) p hwt.
 
 Lemma erased_wt_run o p hwt
   (pr : Transform.pre (@certirocq_untyped_pipeline guard (erasure_config o)) ([], p)) :
@@ -733,12 +700,8 @@ Qed.
     MetaRocq's [compile_value_box]), singleton constructors unboxed (as in [EUnboxing.unbox],
     see [unbox_fo]) and constructors mapped to their LambdaANF tags. *)
 
-(** The PCUIC translation of the source program *)
-Definition pcuic_env (p : Ast.Env.program) : PCUICAst.PCUICEnvironment.global_env :=
-  PCUICProgram.trans_env_env (TemplateToPCUIC.trans_global_env p.1).
-
-Definition pcuic_term (p : Ast.Env.program) (t : Ast.term) : PCUICAst.term :=
-  TemplateToPCUIC.trans (TemplateToPCUIC.trans_global_env p.1) t.
+(** The PCUIC translation of the source program: [pcuic_env], [pcuic_term] (see
+    [pipeline_defs.v]) *)
 
 (** An erased first-order value and the LambdaANF value representing it: the constructors
     unboxed by [EUnboxing] in [Σ] are skipped, the others are mapped to their tags in [tgm] *)

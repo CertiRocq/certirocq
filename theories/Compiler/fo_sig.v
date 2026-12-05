@@ -8,7 +8,7 @@ From MetaRocq.Erasure Require EAst EGlobalEnv EFirstorder.
 From MetaRocq.ErasurePlugin Require ErasureFirstorder.
 From CertiRocq.LambdaBox_to_LambdaANF Require Import common fuel_sem.
 From CertiRocq.Compiler Require Import fo_print.
-From CertiRocq.Compiler Require pipeline_correctness.
+From CertiRocq.Compiler Require pipeline_defs.
 
 Import ListNotations.
 Local Open Scope bs_scope.
@@ -569,17 +569,17 @@ Proof. elim => //= x l' hx _ ->. by rewrite hx. Qed.
 
 (** [fs_of_tree] inverts [fs_value_to_term] on constructor trees. *)
 Lemma fs_of_tree_evalue_block Σ t :
-  EFirstorder.firstorder_evalue_block Σ t -> pipeline_correctness.fs_value_to_term (fs_of_tree t) = t.
+  EFirstorder.firstorder_evalue_block Σ t -> pipeline_defs.fs_value_to_term (fs_of_tree t) = t.
 Proof.
-  revert t. apply: (EFirstorder.firstorder_evalue_block_elim Σ (P := fun t => pipeline_correctness.fs_value_to_term (fs_of_tree t) = t)) => i n args _ _ hP.
+  revert t. apply: (EFirstorder.firstorder_evalue_block_elim Σ (P := fun t => pipeline_defs.fs_value_to_term (fs_of_tree t) = t)) => i n args _ _ hP.
   rewrite /= /dcon_of_con /= Nat2N.id map_map. f_equal. exact: map_id_Forall hP.
 Qed.
 
 Lemma fs_of_tree_sorted sig ind t :
-  fo_sorted sig ind t -> pipeline_correctness.fs_value_to_term (fs_of_tree t) = t.
+  fo_sorted sig ind t -> pipeline_defs.fs_value_to_term (fs_of_tree t) = t.
 Proof.
-  apply: (fo_sorted_elim sig (fun _ t => pipeline_correctness.fs_value_to_term (fs_of_tree t) = t))
+  apply: (fo_sorted_elim sig (fun _ t => pipeline_defs.fs_value_to_term (fs_of_tree t) = t))
     => {t} {}ind c args fc _ _ hP.
   rewrite /= /dcon_of_con /= Nat2N.id map_map. f_equal. apply: map_id_Forall.
-  exact: (Forall2_Forall_r (fun t => pipeline_correctness.fs_value_to_term (fs_of_tree t) = t) _ _ hP).
+  exact: (Forall2_Forall_r (fun t => pipeline_defs.fs_value_to_term (fs_of_tree t) = t) _ _ hP).
 Qed.

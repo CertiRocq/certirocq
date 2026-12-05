@@ -13,8 +13,8 @@ From ExtLib Require Import Structures.Monad.
 From CertiRocq.Common Require Import AstCommon compM Pipeline_utils.
 From CertiRocq.LambdaANF Require Import term_util.
 From CertiRocq.Codegen Require Import LambdaANF_to_C Harness Harness_input.
-From CertiRocq Require Import metarocq_pipeline pipeline pipeline_correctness.
-From CertiRocq.Compiler Require Import fo_sig pipeline_fo_io fo_io_checks.
+From CertiRocq Require Import metarocq_pipeline pipeline pipeline_defs.
+From CertiRocq.Compiler Require Import fo_sig pipeline_fo fo_io_checks.
 Import ListNotations MonadNotation.
 
 Local Open Scope bs_scope.

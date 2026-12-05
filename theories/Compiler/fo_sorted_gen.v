@@ -8,14 +8,14 @@ From MetaRocq.PCUIC Require PCUICClassification PCUICWcbvEval PCUICProgram PCUIC
 From MetaRocq.Template Require Ast Typing TypingWf TemplateProgram.
 From MetaRocq.TemplatePCUIC Require TemplateToPCUIC TemplateToPCUICCorrectness TemplateToPCUICWcbvEval.
 From MetaRocq.ErasurePlugin Require ErasureCorrectness ErasureFirstorderGen.
-From CertiRocq.Compiler Require pipeline_correctness erasure_fo_exact.
-From CertiRocq.Compiler Require Import fo_sig fo_table.
+From CertiRocq.Compiler Require pipeline_defs erasure_fo_exact.
+From CertiRocq.Compiler Require Import fo_sig fo_table fo_table_pval.
 
 Import ListNotations.
 Import PCUICProgram.
 
-Notation penv := pipeline_correctness.pcuic_env.
-Notation pterm := pipeline_correctness.pcuic_term.
+Notation penv := pipeline_defs.pcuic_env.
+Notation pterm := pipeline_defs.pcuic_term.
 
 (** The PCUIC translation of a closed typing derivation, with a PCUIC value. *)
 Lemma template_to_pcuic_eval {cf : checker_flags} (p : Ast.Env.program) T w :

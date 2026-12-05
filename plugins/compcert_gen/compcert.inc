@@ -23,8 +23,8 @@
 (rocq.extraction
  (prelude extraction)
  (extracted_modules
-  All_Forall Allocation anf anf_app anf_convert_env apply_n Archi Ascii
-  Asm Asmgen AST Ast0 AstCommon AstUtils BasicAst Basics Binary
+  All_Forall Allocation anf anf_convert_env apply_n Archi Ascii Asm
+  Asmgen AST Ast0 AstCommon AstUtils BasicAst Basics Binary
   binary_format_printer BinarySingleNaN BinInt BinNat BinNums BinPos
   BinPosDef Bits Bool Bounds Builtins Builtins0 Builtins1 Byte Byte0
   ByteCompare bytes0 bytestring case_inline CheckWellformed Classes1
@@ -52,7 +52,7 @@
   ImplementLazyForce Induction Init InitialSemilattice inline
   inline_letapp InlineProjections Inlining Inlining0 Int0 IntDef Integers
   Interfaces Interned IntLevels IntvSets Iteration Kernames Kildall
-  lambda_lifting LambdaANF_to_C LambdaANF_to_C_correct LambdaANF_to_Wasm
+  lambda_lifting LambdaANF_to_C LambdaANF_to_Wasm
   LambdaANF_to_Wasm_primints LambdaANF_to_Wasm_restrictions Lattice
   leb128 Levels lift_literals Linear Linearize Lineartyping List0
   list_extra List_util ListDef Liveness Locations Logic0 LTL Mach
@@ -69,21 +69,20 @@
   PCUICFirstorderGen PCUICGlobalEnv PCUICNormal PCUICPosition
   PCUICPrimitive PCUICProgram PCUICSafeReduce PCUICSafeRetyping
   PCUICTransform PCUICTyping PCUICWfEnv PCUICWfEnvImpl PeanoNat pipeline
-  pipeline_correctness pipeline_fo_io pipeline_fo_plugin pipeline_fun
-  Pipeline_utils POrderedType PosDef Postorder PrimFloat PrimInt63
-  Primitive PrimString PrimStringAxioms PushForce RebuildWfEnv Reflect
-  ReflectAst ReflectEq Registers RemoveMatchOnBox RemoveParams Rename
-  rename0 Renumber ReorderCstrs ResultMonad Round RTL RTLgen RTLtyping
-  SelectDiv Selection SelectLong SelectOp SemiLattice seq set_util Show
-  shrink_cps Signature simd Smallstep Sorts0 SpecFloat specialize Specif
-  SplitLong ssrbool ssrnat Stacking Stacklayout state StateMonad String0
-  string_layout string_value Switch Tailcall TemplateEnvMap
-  TemplateProgram TemplateToPCUIC term0 term_util toplevel toplevel0
-  toplevel1 Transform Tunneling Typing0 uGraph0 Uint63Axioms Unboxing
-  uncurry UnionFind Unityping UnivConstraintType Universes0 UnivLevelSets
-  UnivLoopChecking unthunk Unusedglob Utils ValueAnalysis ValueAOp
-  ValueDomain Values0 Vector VectorDef Wf ZArith_dec Zaux Zbits
-  Znumtheory Zpower @ARCH_MODULES@)
+  pipeline_defs pipeline_fo pipeline_fo_plugin Pipeline_utils
+  POrderedType PosDef Postorder PrimFloat PrimInt63 Primitive PrimString
+  PrimStringAxioms PushForce RebuildWfEnv Reflect ReflectAst ReflectEq
+  Registers RemoveMatchOnBox RemoveParams Rename rename0 Renumber
+  ReorderCstrs ResultMonad Round RTL RTLgen RTLtyping SelectDiv Selection
+  SelectLong SelectOp SemiLattice seq set_util Show shrink_cps Signature
+  simd Smallstep Sorts0 SpecFloat specialize Specif SplitLong ssrbool
+  ssrnat Stacking Stacklayout state StateMonad String0 string_repr Switch
+  Tailcall TemplateEnvMap TemplateProgram TemplateToPCUIC term0 term_util
+  toplevel toplevel0 toplevel1 Transform Tunneling Typing0 uGraph0
+  Uint63Axioms Unboxing uncurry UnionFind Unityping UnivConstraintType
+  Universes0 UnivLevelSets UnivLoopChecking unthunk Unusedglob Utils
+  ValueAnalysis ValueAOp ValueDomain Values0 Vector VectorDef Wf
+  ZArith_dec Zaux Zbits Znumtheory Zpower @ARCH_MODULES@)
  (theories
   CertiRocq
   Stdlib
