@@ -1,0 +1,2 @@
+; CompCert's sources are only read by the build with COMPCERT_BACKEND=1 (plugins/compcert_gen)
+(data_only_dirs CompCert)

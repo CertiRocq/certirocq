@@ -1,0 +1,22 @@
+; The plugin with CompCert's verified backend for CompileIO (COMPCERT_BACKEND=1): the sources
+; and extraction of ../plugin, plus CompCert's backend, its hand-written OCaml from
+; submodules/CompCert and the stand-ins of this directory. The resulting plugin is subject
+; to CompCert's license (see README.md).
+(dynamic_include ../compcert_gen/dune.inc)
+
+(library
+ (name certirocq_plugin)
+ (public_name rocq-certirocq.plugin)
+ (enabled_if (= %{env:COMPCERT_BACKEND=0} 1))
+ (modules_without_implementation c dwarfTypes)
+ (flags (:standard -rectypes -w +a-4-8-9-20-26-27-32..34-37-39-41-42-44-45-48-56-58-60-67-68-70 -warn-error -a))
+ (libraries
+  rocq-runtime.plugins.ltac
+  rocq-metarocq-template.extractable
+  stdlib-shims
+  str
+  unix)
+ (foreign_stubs
+  (language c)
+  (names get_ordinal)
+  (include_dirs ../../runtime)))

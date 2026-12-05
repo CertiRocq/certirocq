@@ -76,7 +76,7 @@ Qed.
 #[global] Instance PreOrder_Included {A} : PreOrder (@Included A).
 Proof.
   constructor.
-  now apply Included_refl.
+  intros s; now apply Included_refl.
   intros ? ? ? ? ?. now eapply Included_trans; eauto.
 Qed.
 
@@ -104,7 +104,7 @@ Qed.
 #[global] Instance Equivalence_Same_set {A} : Equivalence (@Same_set A).
 Proof.
   constructor.
-  now apply Same_set_refl.
+  intros s; now apply Same_set_refl.
   intros ? ? ?. now eapply Same_set_sym.
   intros ? ? ? ? ?. now eapply Same_set_trans; eauto.
 Qed.

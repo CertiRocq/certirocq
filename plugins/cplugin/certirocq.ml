@@ -329,7 +329,9 @@ let quote_term ~opaque_access opts env sigma c =
   let term = Metarocq_template_plugin.Ast_quoter.quote_term_rec ~bypass ~opaque_access env sigma (EConstr.to_constr sigma c) in
   let time = (Unix.gettimeofday() -. time) in
   debug_msg debug (Printf.sprintf "Finished quoting in %f s.. compiling to L7." time);
-  term
+  (* constants implemented in C lose their bodies *)
+  let prims = quote_prims (get_global_prims () @ opts.prims) in
+  Obj.magic (Pipeline.strip_prim_bodies prims (Obj.magic term))
 
 let quote ~opaque_access opts gr =
   let env = Global.env () in

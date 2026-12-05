@@ -385,28 +385,11 @@ let first_unused_ident () = !next_atom
 
 (* Strings *)
 
-let char_of_ascii a =
-  let code = Ascii.coq_N_of_ascii a in
-  Char.chr (N.to_int code)
-
-let ascii_of_char a =
-  let code = Char.code a in
-  Ascii.ascii_of_N (N.of_int code)
-
-let camlstring_of_coqstring (s: String0.string) =
-  let open String0 in
-  let open Ascii in
-  let r = Stdlib.Bytes.create (Nat.to_int (length s)) in
-  let rec fill pos = function
-  | EmptyString -> r
-  | String (c, s) -> Stdlib.Bytes.set r pos (char_of_ascii c); fill (pos + 1) s
-  in Stdlib.Bytes.to_string (fill 0 s)
-
-let coqstring_of_camlstring s =
-  let open String0 in
-  let rec cstring accu pos =
-    if pos < 0 then accu else cstring (String (ascii_of_char s.[pos], accu)) (pos - 1)
-  in cstring EmptyString (String.length s - 1)
+(* Coq strings and ascii are extracted to OCaml strings and chars (ExtrOcamlNativeString). *)
+let char_of_ascii (a: char) = a
+let ascii_of_char (a: char) = a
+let camlstring_of_coqstring (s: string) = s
+let coqstring_of_camlstring (s: string) = s
 
 (* Floats *)
 

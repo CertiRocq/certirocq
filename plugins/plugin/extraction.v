@@ -16,11 +16,15 @@ Require compcert.common.AST
 From CertiRocq Require LambdaBox_to_LambdaANF.common.
 
 From CertiRocq Require Glue.glue
-        Compiler.pipeline.
+        Compiler.pipeline
+        Compiler.pipeline_fo_plugin.
 
 From MetaRocq.ErasurePlugin Require Import Erasure.
 (* Standard lib *)
 From Stdlib Require Import ExtrOcamlBasic ExtrOCamlFloats ExtrOCamlInt63 ExtrOCamlPString.
+(* Strings as OCaml strings, no renaming of Coqlib/Errors (as CompCert); Bytes blacklisted so
+   that Wasm.bytes does not shadow Stdlib.Bytes. *)
+From Stdlib Require Import ExtrOcamlNativeString.
 From Stdlib Require Import extraction.Extraction.
 From Stdlib Require Import ZArith NArith.
 
@@ -75,8 +79,8 @@ Extraction Inline Equations.Prop.DepElim.solution_left.
 (* Avoid name clashes with OCaml or Coq module names *)
 Extraction Blacklist config List String Nat Int Ast Universes UnivSubst Typing Retyping
            OrderedType Logic Common Equality Char char uGraph
-           Instances Classes Term Monad Coqlib Errors Compile Checker Eq Classes0 Numeral
-           Uint63 Number Values Sorts.
+           Instances Classes Term Monad Compile Checker Eq Classes0 Numeral
+           Uint63 Number Values Sorts Bytes.
 
 (* Cutting the dependency to R.
 Extract Inlined Constant Fcore_defs.F2R => "fun _ -> assert false".
@@ -109,11 +113,13 @@ Separate Extraction
          String.length
          Compiler.pipeline.make_opts
          Compiler.pipeline.compile
+         Compiler.pipeline.strip_prim_bodies
          Erasure.default_dearging_config
          Glue.glue.generate_glue
          term.M.elements
          Compiler.pipeline.show_IR
-         Compiler.pipeline.compile_Wasm.
+         Compiler.pipeline.compile_Wasm
+         Compiler.pipeline_fo_plugin.compile_fo_io.
 
 Recursive Extraction Library Ascii.
 Recursive Extraction Library BinPos.

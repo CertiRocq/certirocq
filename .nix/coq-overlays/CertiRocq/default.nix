@@ -39,8 +39,10 @@ let
   # Without the bootstrap, the bootstrapped plugins and the CI files take no part in
   # the build: leave them out of the local sources, so that changing them reuses the
   # cached package.
+  # The CompCert submodule is left out too: the check of COMPCERT_BACKEND=1 takes the
+  # sources of the compcert package instead (see installCheckPhase).
   isSourceDir = v: isString v && hasPrefix "/" v;
-  ignored = [ "bootstrap" ".github" ".nix" ];
+  ignored = [ "bootstrap" ".github" ".nix" "submodules/CompCert" ];
   filtered = builtins.path {
     name = "source";
     path = version;
@@ -110,6 +112,31 @@ in
       || echo "::warning title=certirocqchk benchmark::the benchmark failed"
   '' else dune "short" "build -p ${packages} @runtest") + ''
     runHook postCheck
+  '';
+  # The plugin with CompCert's verified backend for CompileIO (COMPCERT_BACKEND=1), and the
+  # tests of CompileIO through the Asm route (tests/fo_io), with CompCert's sources from the
+  # compcert package, of the same version as the submodule. This plugin replaces the default
+  # one in the build directory, so the check runs after the installation of the default one.
+  # Its start and its result are marked in the log, the result also as an annotation of the
+  # CI run.
+  doInstallCheck = !bootstrap;
+  installCheckPhase = optionalString (!bootstrap) ''
+    runHook preInstallCheck
+    echo "===== COMPCERT_BACKEND=1: the plugin with CompCert's backend, and tests/fo_io through the Asm route ====="
+    rm -rf submodules/CompCert
+    mkdir -p submodules
+    cp -r ${compcert.src} submodules/CompCert
+    chmod -R u+w submodules/CompCert
+    if ( set -x; COMPCERT_BACKEND=1 dune build -p ${packages} @install @tests/fo_io/runtest \
+           --display=short ''${enableParallelBuilding:+-j $NIX_BUILD_CORES} ); then
+      echo "===== COMPCERT_BACKEND=1: passed ====="
+      echo "::notice title=COMPCERT_BACKEND=1::the plugin with CompCert's backend builds, and tests/fo_io passes through the Asm route"
+    else
+      echo "===== COMPCERT_BACKEND=1: FAILED ====="
+      echo "::error title=COMPCERT_BACKEND=1::the plugin with CompCert's backend or tests/fo_io through the Asm route failed"
+      exit 1
+    fi
+    runHook postInstallCheck
   '';
   # The bootstrap only tests: there is nothing to install
   installPhase = ''

@@ -14,6 +14,7 @@ type command_args =
  | OUTPUT_SUFFIX of string
  | ENTRY_POINT of string
  | OUTPUT of string
+ | C_BACKEND
 
 type prim = ((Kernames.kername * Kernames.ident) * int * bool)
 
@@ -42,6 +43,7 @@ type options =
     prims : prim list;
     inductives_mapping : inductives_mapping;
     extracted_inductives : extract_inductives;
+    c_backend : bool; (* CompileIO: print C even with COMPCERT_BACKEND=1 *)
   }
 
 let check_build_dir d =
@@ -74,6 +76,7 @@ let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : op
     prims = [];
     inductives_mapping;
     extracted_inductives;
+    c_backend = false;
   }
 
 let make_options ~build_dir ~inductives_mapping ~extracted_inductives
@@ -96,6 +99,7 @@ let make_options ~build_dir ~inductives_mapping ~extracted_inductives
     | OUTPUT_SUFFIX s :: xs -> aux {o with ext = s} xs
     | ENTRY_POINT s :: xs -> aux {o with toplevel_name = s} xs
     | OUTPUT s :: xs -> aux {o with filename = s} xs
+    | C_BACKEND :: xs -> aux {o with c_backend = true} xs
   in
   let opts =
     { (default_options ~build_dir ~inductives_mapping ~extracted_inductives ())

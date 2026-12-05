@@ -1,0 +1,1 @@
+(VNode (VNode VLeaf T VLeaf) F (VNode VLeaf T (VNode VLeaf F VLeaf)))

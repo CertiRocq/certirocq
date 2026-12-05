@@ -1,0 +1,8 @@
+CompileIO: indices of `vec` must match; inputs violating it are accepted but not covered by the correctness theorem
+CompileIO: indices of `mb` must match; inputs violating it are accepted but not covered by the correctness theorem
+CompileIO: input field of `exist` in `{n : nat | n = 0}` carries a proof of `n = 0`; inputs violating it are accepted but not covered by the correctness theorem
+CompileIO: input field of `mk_ord` in `ord` carries a proof of `ox <= oy`; inputs violating it are accepted but not covered by the correctness theorem
+CompileIO: input field of `PF` in `pfo` carries a proof of `0 = 0`; inputs violating it are accepted but not covered by the correctness theorem
+CompileIO: input field of `exist` in `{n : nat | n <= 5}` carries a proof of `n <= 5`; inputs violating it are accepted but not covered by the correctness theorem
+CompileIO: indices of `vec` must match; inputs violating it are accepted but not covered by the correctness theorem
+CompileIO: input field of `exist` in `{n : nat | n <= 5}` carries a proof of `n <= 5`; inputs violating it are accepted but not covered by the correctness theorem
