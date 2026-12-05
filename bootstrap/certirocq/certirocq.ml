@@ -123,8 +123,8 @@ let cc_options = [
   "CC  the C compiler: clang, gcc, compcert, or the path of one (default: clang, or gcc)";
   "--verified", Arg.Unit (fun () -> verified := true; add_compiler_arg O.VERIFIED),
   " use only the verified passes of CertiRocq (direct style, untyped and safe erasure),\
-  \ without the constants implemented in C; compile only: with CompCert, which\
-  \ compiles the runtime too (the default --cc)";
+  \ without the constants implemented in C, with CompCert, which compiles the\
+  \ runtime too (the default --cc)";
 ]
 
 let only_compile = [
@@ -412,16 +412,20 @@ let options dir gr =
 let copy src dst =
   ignore (T.execute_exn ~log ("cp " ^ Filename.quote src ^ " " ^ Filename.quote dst))
 
-(* Commands *)
-
-let compile lib name =
-  (* The verified pipeline goes with CompCert *)
+(* The C compiler: the verified pipeline goes with CompCert *)
+let resolve_compiler () =
   if !verified && !cc = None then cc := Some "compcert";
   let compiler = set_cc () in
   (match compiler with
    | Some { T.kind; path } when !verified && kind <> T.CompCert ->
      die "--verified compiles the C code with CompCert, not %s" path
    | _ -> ());
+  compiler
+
+(* Commands *)
+
+let compile lib name =
+  let compiler = resolve_compiler () in
   let exe = absolute (match !output with Some o -> o | None -> name) in
   with_library ~loader:(compiler_loader ()) lib (fun lib ->
       use_cc compiler;
@@ -453,11 +457,7 @@ let check lib =
         die "the definitions of %s, or their dependencies, do not typecheck" lib_name)
 
 let eval lib def =
-  let compiler = set_cc () in
-  (match compiler with
-   | Some { T.kind = T.CompCert; _ } ->
-     die "eval needs a C compiler that produces position-independent code (clang or gcc)"
-   | _ -> ());
+  let compiler = resolve_compiler () in
   with_library ~loader:(compiler_loader ()) lib (fun lib ->
       use_cc compiler;
       let gr = global lib def in

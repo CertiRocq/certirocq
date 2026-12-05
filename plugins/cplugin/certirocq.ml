@@ -755,6 +755,13 @@ module CompileFunctor (CI : CompilerInterface) = struct
       | Link s -> ["-l" ^ s]
       | FromLibrary (s, _) -> [make_rt_file (oname s)]) imports)
 
+  (* The verified pipeline is composed with CompCert, which also compiles the
+     runtime *)
+  let check_verified_compiler opts compiler =
+    if opts.verified && compiler.Certirocq_toolchain.kind <> Certirocq_toolchain.CompCert then
+      CErrors.user_err Pp.(str "Option --verified: the C compiler must be CompCert \
+        (Set CertiRocq CC \"ccomp\"), not " ++ str compiler.Certirocq_toolchain.path ++ str ".")
+
   (* Compiles [gr] to C, and the C code to an executable linked with the runtime,
      whose path it returns *)
   let build_C ~opaque_access opts gr imports =
@@ -763,11 +770,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let debug = opts.debug in
     let name = make_fname opts (opts.filename ^ opts.ext) in
     let compiler = compiler_executable debug in
-    (* The verified pipeline is composed with CompCert, which also compiles the
-       runtime *)
-    if opts.verified && compiler.Certirocq_toolchain.kind <> Certirocq_toolchain.CompCert then
-      CErrors.user_err Pp.(str "Option --verified: the C compiler must be CompCert \
-        (Set CertiRocq CC \"ccomp\"), not " ++ str compiler.Certirocq_toolchain.path ++ str ".");
+    check_verified_compiler opts compiler;
     let runtime_dir = runtime_dir () in
     toolchain (fun () ->
       Certirocq_toolchain.build_executable ~log:(toolchain_log debug) ~compiler
@@ -1013,11 +1016,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let debug = opts.debug in
     let suff = opts.ext in
     let compiler = compiler_executable debug in
-    let () =
-      if compiler.Certirocq_toolchain.kind = Certirocq_toolchain.CompCert then
-        CErrors.user_err Pp.(str "CertiRocq Eval needs a C compiler that produces \
-          position-independent code (clang or gcc), not CompCert.")
-    in
+    check_verified_compiler opts compiler;
     let ocamlfind = ocamlfind_executable debug in
     let rt_dir = runtime_dir () in
     let importso =
@@ -1036,7 +1035,11 @@ module CompileFunctor (CI : CompilerInterface) = struct
       let l = imports' in
       String.concat " " l
     in
-    let gc_stack_o = make_rt_file "gc_stack.o" ^ " " ^ make_rt_file "certirocq_gc.o" in
+    (* The C code is compiled to position-independent code, linked into a shared library *)
+    let gc_stack_o = toolchain (fun () ->
+      Certirocq_toolchain.gc_runtime ~log:(toolchain_log debug) ~compiler ~runtime_dir:rt_dir
+        ~build_dir:opts.build_dir ~compile_runtime:opts.verified ()) in
+    let gc_stack_o = String.concat " " (List.map Filename.quote gc_stack_o) in
     let packages = ["rocq-runtime"; "rocq-runtime.plugins.ltac"; "rocq-metarocq-template.extractable";
       "rocq-runtime.interp"; "rocq-runtime.kernel"; "rocq-runtime.library"; "rocq-certirocq-vanilla.plugin"] in
     let pkgs = String.concat "," packages in

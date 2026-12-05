@@ -14,7 +14,7 @@
 # The dune rule sets CERTIROCQ, the command, and FLAGS, the -Q options mapping the
 # theories of the plugins, which the command passes to Rocq. With UPDATE=1, the
 # script writes the expected outputs instead of comparing with them. The tests of
-# CompCert are skipped when ccomp is not in the PATH.
+# CompCert, and of eval --verified, are skipped when ccomp is not in the PATH.
 
 set -eu
 
@@ -136,24 +136,34 @@ done
 for d in vs_easy binom color; do
     expect_output "eval_$d" "eval_$d" eval CertiRocq.Tests.cli.Benchmarks "$d"
 done
-# The verified pipeline, with its own representation of booleans, gives the same value,
-# which the verified readback does not read: lists have a parameter of type Type
-expect_output eval_verified_demo2 eval_demo2 eval --verified Programs.vo demo2
-expect_message eval_verified_fallback "read back without proof" eval --verified Programs.vo demo2
 # Interpreted, the value is printed with the notations of the file
 expect_output eval_source_demo1 eval_source_demo1 eval source/Programs.v demo1
 
-# The verified readback reads back the values of first-order inductive types (Verified.v)
-for d in v_color v_z v_wrap v_tree v_shape v_boxed; do
-    expect_output "eval_verified_$d" "eval_verified_$d" eval --verified Verified.vo "$d"
-done
-# as the unverified one does, except for the unboxed constructors of v_wrap and v_boxed,
-# which it reads as blocks
+# The values of first-order inductive types (Verified.v), which the verified readback of
+# eval --verified reads back too (below), except for the unboxed constructors of v_wrap
+# and v_boxed, which the unverified readback reads as blocks
 for d in v_color v_z v_tree v_shape; do
     expect_output "eval_$d" "eval_verified_$d" eval Verified.vo "$d"
 done
-expect_message eval_verified_readback "Verified readback executed" \
-    eval -v --verified --time Verified.vo v_shape
+
+# eval --verified: the verified pipeline, with CompCert, which compiles the runtime too
+if command -v ccomp >/dev/null 2>&1; then
+    expect_output eval_compcert eval_list_sum eval --cc compcert Programs.vo list_sum
+    # The verified pipeline, with its own representation of booleans, gives the same
+    # value, which the verified readback does not read: lists have a parameter of type
+    # Type
+    expect_output eval_verified_demo2 eval_demo2 eval --verified Programs.vo demo2
+    expect_message eval_verified_fallback "read back without proof" \
+        eval --verified Programs.vo demo2
+    # The verified readback reads back the values of first-order inductive types
+    for d in v_color v_z v_wrap v_tree v_shape v_boxed; do
+        expect_output "eval_verified_$d" "eval_verified_$d" eval --verified Verified.vo "$d"
+    done
+    expect_message eval_verified_readback "Verified readback executed" \
+        eval -v --verified --time Verified.vo v_shape
+else
+    echo "SKIP the tests of eval --verified: ccomp is not in the PATH"
+fi
 
 # Checking
 
@@ -188,7 +198,6 @@ expect_program compile_source source/Programs.v list_sum
 if command -v ccomp >/dev/null 2>&1; then
     expect_program compile_compcert Programs.vo list_sum --cc compcert
     expect_program compile_verified Programs.vo demo1 --verified
-    expect_error eval_compcert "position-independent" eval --cc compcert Programs.vo demo1
 else
     echo "SKIP the tests of CompCert: ccomp is not in the PATH"
 fi
@@ -232,6 +241,8 @@ expect_error verified_cps "the CPS translation (--cps) is not verified" \
     compile --verified --cps Programs.vo demo1
 expect_error verified_clang "--verified compiles the C code with CompCert" \
     compile --verified --cc clang Programs.vo demo1
+expect_error eval_verified_clang "--verified compiles the C code with CompCert" \
+    eval --verified --cc clang Programs.vo demo1
 expect_error eval_unknown "not_a_definition" eval Programs.vo not_a_definition
 expect_error load_unknown "Unable to locate library" eval CertiRocq.Tests.cli.NoSuchModule demo1
 
