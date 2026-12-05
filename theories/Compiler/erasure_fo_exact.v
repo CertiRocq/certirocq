@@ -439,7 +439,7 @@ Proof.
   - rewrite skipn_map. move: IH. generalize (skipn np args) => l0 IH.
     elim: IH => [|a l ha _ IHl] /=; constructor => //.
     case: ha => [[[he] hfe]|[_ h]].
-    + left. split; [constructor; exact (isErasable_lets (Σ, a) wfΣ he)|exact (fo_erased_trans _ _ hfe)].
+    + left. split; [constructor; exact (isErasable_lets (Σ, a) wfΣ he)|exact (fo_erased_trans _ _ wfΣ hfe)].
     + right. exact h.
 Qed.
 
