@@ -294,6 +294,20 @@ let quote_prims l =
                                      prim_arity = nat_of_caml_int ar;
                                      prim_alloc = b}) l
 
+(* The λ□ optimisations of MetaRocq; CertiRocq always implements boxes and lazy/force itself *)
+let quote_lbox_optimizations (o : Certirocq_options.lbox_optimizations) : Optimizations.optimizations =
+  { Optimizations.specialize_instances = o.Certirocq_options.specialize_instances;
+    Optimizations.common_subexpressions = o.Certirocq_options.common_subexpressions;
+    Optimizations.lambdabox_simplifications =
+      { ELboxOpts.lbox_fix_eta = o.Certirocq_options.lbox_fix_eta;
+        ELboxOpts.lbox_case_fun = o.Certirocq_options.lbox_case_fun;
+        ELboxOpts.lbox_case_id = o.Certirocq_options.lbox_case_id;
+        ELboxOpts.lbox_let_fun = o.Certirocq_options.lbox_let_fun;
+        ELboxOpts.lbox_iota = o.Certirocq_options.lbox_iota };
+    Optimizations.lift_constants = o.Certirocq_options.lift_constants;
+    Optimizations.implement_boxes = false;
+    Optimizations.implement_lazy_force = false }
+
 let make_pipeline_options (opts : options) =
   let erasure_config =
       Erasure0.({
@@ -319,7 +333,8 @@ let make_pipeline_options (opts : options) =
   (* Feedback.msg_debug Pp.(str"Prims: " ++ prlist_with_sep spc (fun ((x, y), wt) -> str (string_of_bytestring y)) prims); *)
   let unboxed =
     List.map (fun (i, c) -> (bytestring_of_string i, bytestring_of_string c)) (get_global_unboxed ()) in
-  Pipeline.make_opts erasure_config inductives_mapping cps args anf_variant olevel timing timing_anf debug toplevel_name prims unboxed
+  let lbox_opts = quote_lbox_optimizations opts.lbox_opts in
+  Pipeline.make_opts erasure_config lbox_opts inductives_mapping cps args anf_variant olevel timing timing_anf debug toplevel_name prims unboxed
 
 (** Main Compilation Functions *)
 
@@ -1065,6 +1080,9 @@ let compile_io ~opaque_access (opts : options) (gr : Names.GlobRef.t) : unit =
   if opts.typed_erasure || opts.unsafe_erasure then
     CErrors.user_err Pp.(str "CompileIO: typed and unsafe erasure are outside of the theorem " ++
       str "certirocq_fo_io.");
+  if Certirocq_options.any_lbox_optimization opts.lbox_opts then
+    CErrors.user_err Pp.(str "CompileIO: the LambdaBox optimisations (--lbox-opt) are outside of the " ++
+      str "theorem certirocq_fo_io.");
   (* The global [CertiRocq Extract Inductives] registrations (e.g. bool of Loader.v) are
      ignored: the theorem needs an empty inductives mapping. *)
   let opts = { opts with typed_erasure = false; unsafe_erasure = false; inductives_mapping = [];

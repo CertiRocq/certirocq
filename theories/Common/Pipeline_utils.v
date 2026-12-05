@@ -4,6 +4,7 @@ From ExtLib Require Import Monads.
 Require Import MetaRocq.Utils.bytestring.
 Require Import Common.AstCommon Common.compM.
 From MetaRocq.ErasurePlugin Require Import Erasure.
+From MetaRocq.ErasurePlugin.transforms Require Optimizations.
 #[global] Hint Resolve Bool.absurd_eq_true Bool.trans_eq_bool f_equal2_nat f_equal_nat : core.
 Import MonadNotation ListNotations.
 
@@ -27,6 +28,11 @@ Definition primitives := list primitive.
 (* Compiler options *)
 Record Options :=
   { erasure_config : erasure_configuration;
+    (* MetaRocq's optional λ□ optimisations, run after erasure (see
+       [certirocq_post_metarocq_pipeline]); their [implement_boxes] and
+       [implement_lazy_force] fields are ignored: CertiRocq always implements boxes and
+       lazy/force itself *)
+    lbox_optimizations : Optimizations.optimizations;
     inductives_mapping : EProgram.inductives_mapping; (* Mapping for inductives, set by global declarations in the plugin *)
     direct   : bool;  (* direct or CPS code *)
     c_args   : nat;   (* numbers of C arguments *)

@@ -12,18 +12,19 @@
   ConstructorsAsBlocks ConstsToValues Cop Coqlib0 cps cps_show
   CRelationClasses Csyntax ctx Ctypes Ctypesdefs Datatypes
   dead_param_elim DecidableClass DecidableType Deciders Decimal EAst
-  EAstUtils EBeta EBetaCorrect ECoInductiveToInductive EConstantsToValues
-  EConstructorsAsBlocks ECSubst EEnvMap EEtaExpand EEtaExpanded
-  EGlobalEnv EImplementBox EImplementLazyForce EInduction
-  EInlineProjections EInlining ELiftSubst Environment EnvironmentTyping
+  EAstUtils EBeta EBetaCorrect ECoInductiveToInductive ECommonSubexpr
+  EConstantsToValues EConstructorsAsBlocks ECSubst EEnvMap EEtaExpand
+  EEtaExpanded EExtraFlags EGlobalEnv EImplementBox EImplementLazyForce
+  EInduction EInlineProjections EInlining EInstanceSpecialize ELboxOpts
+  ELboxOptsWf ELiftConstants ELiftSubst Environment EnvironmentTyping
   EnvMap EOptimizePropDiscr EPretty EPrimitive EProgram EPushForce
   EqDecInstances Equalities Erasure Erasure0 ErasureFunction
-  ErasureFunctionProperties ERemapInductives ERemoveParams EReorderCstrs
-  Errors0 ESpineView eta_rec EtaExpand ETransform EUnboxing eval
-  EWcbvEval EWellformed ExAst Extract ExtractionCorrectness Fin FloatOps
-  Floats FMapAVL FMapFacts FMapInterface FMapList freshen Globalenvs glue
-  glue_utils GuardedToUnguardedFix Hexadecimal hoisting HornClauses
-  HornSemilatticeEquiv identifiers IEEE754_extra ImplementBox
+  ErasureFunctionProperties EReflect ERemapInductives ERemoveParams
+  EReorderCstrs Errors0 ESpineView eta_rec EtaExpand ETransform EUnboxing
+  eval EWcbvEval EWellformed ExAst Extract ExtractionCorrectness Fin
+  FloatOps Floats FMapAVL FMapFacts FMapInterface FMapList freshen
+  Globalenvs glue glue_utils GuardedToUnguardedFix Hexadecimal hoisting
+  HornClauses HornSemilatticeEquiv identifiers IEEE754_extra ImplementBox
   ImplementLazyForce Init InitialSemilattice inline inline_letapp
   InlineProjections Inlining Int0 IntDef Integers Interfaces Interned
   IntLevels Kernames lambda_lifting LambdaANF_to_C Levels lift_literals
@@ -32,7 +33,7 @@
   monad_utils MonadExc MonadState MRClasses MRCompare MRInstances MRList
   MROption MRPrelude MRProd MRReflect MRString MSetAVL MSetDecide
   MSetFacts MSetInterface MSetProperties MSetRBT Nat0 NatDef
-  NonEmptyLevelExprSet Number0 Optimize OptimizeCorrectness
+  NonEmptyLevelExprSet Number0 Optimizations Optimize OptimizeCorrectness
   OptimizePropDiscr OptionMonad OrderedType0 OrderedTypeAlt Orders
   OrdersEx OrdersFacts OrdersLists OrdersTac PartialLoopChecking PCUICAst
   PCUICAstUtils PCUICCases PCUICEqualityDec PCUICErrors PCUICExpandLets

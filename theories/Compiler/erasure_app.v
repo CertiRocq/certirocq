@@ -155,17 +155,16 @@ Section ErasureApp.
     ∥ @EWcbvEval.eval final_wcbv_flags Σ' (EAst.tApp g' (e_of_string s)) (e_of_string s_out) ∥.
   Proof.
     move=> hev.
-    have pre := erasure_pipeline_pre (erasure_config o) _ (app_program s) Hmap (Hwt s).
-    have hpost : Transform.post (certirocq_post_metarocq_pipeline (erasure_config o))
+    have pre := erasure_pipeline_pre (erasure_config o) (lbox_optimizations o) _ (app_program s) Hmap (Hwt s).
+    have hpost : Transform.post (certirocq_post_metarocq_pipeline (erasure_config o) (lbox_optimizations o))
       (erased_program o (app_program s) (Hwt s) Hmap).
-    { apply erasure_pipeline_post. rewrite /erased_program (erase_program_run _ _ _ _ _ pre).
+    { apply erasure_pipeline_post. rewrite /erased_program (erase_program_run _ _ _ _ _ _ pre).
       apply Transform.correctness. }
-    destruct (Transform.preservation (erasure_pipeline (erasure_config o)) _ _ pre hev)
+    destruct (Transform.preservation (erasure_pipeline (erasure_config o) (lbox_optimizations o)) _ _ pre hev)
       as (v_er & hev_er & hobs).
-    rewrite -(erase_program_run _ _ _ _ _ pre) -/(erased_program o (app_program s) (Hwt s) Hmap) in hev_er hobs.
-    have hobs' : erasure_obseq o (app_program s) (Hwt s) Hmap (tm_of_string s_out) v_er by exists pre.
+    rewrite -(erase_program_run _ _ _ _ _ _ pre) -/(erased_program o (app_program s) (Hwt s) Hmap) in hev_er hobs.
     destruct (erasure_obseq_firstorder o (app_program s) (Hwt s) Hmap string_ind u [] _ _ Htyped Hunsafe Himap
-      Hax (Hty s) Hfo hev hobs') as [_ ->].
+      Hax (Hty s) Hfo hev hev_er) as [_ ->].
     rewrite (compile_value_box_string (app_program s)) // unbox_fo_string in hev_er.
     destruct hev_er as [hev_er].
     destruct (erased_program_app s) as [heq hext]. rewrite heq in hev_er.

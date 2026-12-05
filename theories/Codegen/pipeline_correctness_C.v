@@ -236,7 +236,10 @@ Definition verified_options (o : Options) : Prop :=
   enable_typed_erasure (erasure_config o) = false /\
   enable_unsafe (erasure_config o) = no_unsafe_passes /\
   (* No [Unbox Constructors]: their layout is not that of OCaml *)
-  unboxed_ctors o = [].
+  unboxed_ctors o = [] /\
+  (* Of the λ□ optimisations, at most the common subexpression elimination, which keeps the
+     values (see [erasure_values.cse_only]) *)
+  cse_only (lbox_optimizations o).
 
 (* The C program that CertiRocq produces for [p], with the structs of [gc_stack.h], which the
    printed program includes *)
@@ -560,7 +563,7 @@ Theorem CertiRocq_C_correct (o : Options) (p : Ast.Env.program) (pc : Clight.pro
                 layout p.1 (globalenv pc) m' v w) \/
   collector_aborts_in pc bodyId [Vptr tb (Ptrofs.repr tofs)] m.
 Proof.
-  intros [hdirect [hprims [himap [htyped [hunsafe hunbox]]]]] hC hgc hptr htinfo hev.
+  intros [hdirect [hprims [himap [htyped [hunsafe [hunbox hopts]]]]]] hC hgc hptr htinfo hev.
   move: hC. rewrite /C_program.
   destruct (pipeline.compile o p hwt hmap) as [[msg|[[names header] prog]] log] eqn:hcomp;
     [intros [=]|].
@@ -577,7 +580,7 @@ Proof.
               prog hdirect (Pos.le_refl _) hrun hcl hmk v hev)
     as (v_er & v_tgt & _ & hev_er & hobs & [(w0 & m' & hcall & h' & hrepr) | habort]).
   - left. exists w0, m'. split; [exact hcall|].
-    destruct (erased_value o p hwt hmap v htyped hunsafe himap hev) as (v_e & hev_e & hrel).
+    destruct (erased_value o p hwt hmap v htyped hunsafe himap hopts hev) as (v_e & hev_e & hrel).
     destruct hev_er as [hev_er], hev_e as [hev_e].
     have heq := EWcbvEval.eval_deterministic hev_er hev_e. subst v_e.
     exact (vrel_layout p (erased_program o p hwt hmap).1 (anf_cenv r) (globalenv pc') h' m'

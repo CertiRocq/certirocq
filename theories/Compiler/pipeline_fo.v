@@ -98,7 +98,7 @@ Section Pipeline.
     (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
     (hmap : is_true (wf_template_inductives_mapping (fst p) o.(inductives_mapping)))
     : pipelineM LambdaANF_FullTerm :=
-    p <- compile_LambdaBoxEAst prims o.(erasure_config) o.(inductives_mapping) p hwt hmap ;;
+    p <- compile_LambdaBoxEAst prims o.(erasure_config) o.(lbox_optimizations) o.(inductives_mapping) p hwt hmap ;;
     check_axioms prims p ;;
     check_wellformed (certirocq_check_flags (match prims with [] => false | _ => true end)) p ;;
     p <- compile_LambdaANF_fun p ;;

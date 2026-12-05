@@ -13,7 +13,9 @@ From MetaRocq.TemplatePCUIC Require TemplateToPCUIC PCUICTransform.
 From MetaRocq.Erasure Require Import EAst EWellformed EProgram.
 From MetaRocq.Erasure Require EGlobalEnv EEnvMap EUnboxing ErasureFunction
   ErasureFunctionProperties.
-From MetaRocq.Erasure.Optimizations Require EEtaExpand.
+From MetaRocq.Erasure.Optimizations Require EEtaExpand EExtraFlags EInstanceSpecialize ESpecRel ECommonSubexpr
+  ELboxOpts ELboxOptsWf ELiftConstants.
+From MetaRocq.ErasurePlugin.transforms Require Optimizations.
 From MetaRocq.ErasurePlugin Require Import Erasure.
 From MetaRocq.ErasurePlugin Require ETransform ErasureCorrectness ErasureFirstorder.
 From CertiRocq Require Import metarocq_pipeline pipeline pipeline_correctness.
@@ -232,6 +234,85 @@ Proof.
   - unfold_pass. shape_by_lookup (EPushForce.lookup_env_force_opt p.1 kn).
 Qed.
 
+(** ** The λ□ optimisations of MetaRocq
+
+    They keep the inductive types: [lookup_minductive] is the same before and after each of
+    them. *)
+
+Lemma shape_minductive Σ' Σ kn sh :
+  EGlobalEnv.lookup_minductive Σ' kn = EGlobalEnv.lookup_minductive Σ kn ->
+  erased_shape Σ' kn = Some sh -> erased_shape Σ kn = Some sh.
+Proof.
+  rewrite /erased_shape /EGlobalEnv.lookup_minductive.
+  destruct (EGlobalEnv.lookup_env Σ' kn) as [[]|], (EGlobalEnv.lookup_env Σ kn) as [[]|] => //=.
+  (* [bind] is opaque here *)
+  all: move=> h; vm_compute in h; first [discriminate h | injection h as ->; exact id].
+Qed.
+
+Lemma keeps_shapes_minductive {wfl : EWcbvEval.WcbvFlags}
+  (o : Transform.self_transform EAst.global_declarations EAst.term
+         (eval_eprogram wfl) (eval_eprogram wfl)) :
+  (forall p pr kn, EGlobalEnv.lookup_minductive (transform o p pr).1 kn =
+                   EGlobalEnv.lookup_minductive p.1 kn) ->
+  keeps_shapes o.
+Proof. intros h p pr kn sh. exact (shape_minductive _ _ kn sh (h p pr kn)). Qed.
+
+Lemma keeps_shapes_optional {wfl : EWcbvEval.WcbvFlags} b
+  (o : Transform.self_transform EAst.global_declarations EAst.term
+         (eval_eprogram wfl) (eval_eprogram wfl)) :
+  keeps_shapes o -> keeps_shapes (ETransform.optional_self_transform b o).
+Proof. destruct b => //. intros _ p pr kn sh. exact id. Qed.
+
+Lemma keeps_shapes_optional_false {wfl : EWcbvEval.WcbvFlags}
+  (o : Transform.self_transform EAst.global_declarations EAst.term
+         (eval_eprogram wfl) (eval_eprogram wfl)) :
+  keeps_shapes (ETransform.optional_self_transform false o).
+Proof. intros p pr kn sh. exact id. Qed.
+
+Lemma gstages_minductive p p' : ESpecRel.gstages p p' ->
+  forall kn, EGlobalEnv.lookup_minductive p'.1 kn = EGlobalEnv.lookup_minductive p.1 kn.
+Proof.
+  induction 1 as [|p p' p'' [_ _ hind _ _ _] _ IH] => // kn. by rewrite IH hind.
+Qed.
+
+Lemma lift_program_minductive {efl : EEnvFlags} (p : eprogram) kn :
+  wf_eprogram efl p ->
+  EGlobalEnv.lookup_minductive (ELiftConstants.lift_program efl p).1 kn =
+  EGlobalEnv.lookup_minductive p.1 kn.
+Proof.
+  unfold ELiftConstants.lift_program. destruct (ELiftConstants.lift_enabled efl p.1) eqn:He => //.
+  unfold ELiftConstants.lift_enabled in He. move/andP: He => [/andP [HtC _] Hnl].
+  apply ELiftConstants.NoLift_of in Hnl.
+  destruct p as [Σ t]; cbn in *. intros [Hwg Hwt].
+  have Hinv := ELiftConstants.lift_env_inv HtC Σ Hnl Hwg.
+  destruct (ELiftConstants.lift_env Σ) as [Σ1 tbl]. cbn in Hinv.
+  destruct Hinv as [Hok Hfr Hind Hcst Hnone Hwf1].
+  destruct (ELiftConstants.lift_body_spec tbl t) as (t' & vs & -> & Hin & Hr).
+  rewrite ELiftConstants.new_decls_nd. cbn. rewrite ELiftConstants.nd_minductive; auto.
+Qed.
+
+Lemma optimize_shapes opts :
+  keeps_shapes (Optimizations.optimize_transforms (certirocq_optimizations opts)).
+Proof.
+  unfold Optimizations.optimize_transforms. cbv zeta.
+  repeat apply keeps_shapes_compose.
+  (* Boxes and lazy/force are left to CertiRocq's own passes *)
+  all: first [ exact (keeps_shapes_optional_false _)
+             | apply keeps_shapes_optional, keeps_shapes_minductive; intros p pr kn ].
+  (* Specialisation of the instances *)
+  - exact (gstages_minductive _ _
+      (EInstanceSpecialize.specialize_instances_program_gstages
+        (efl := EExtraFlags.extra_env_flags) (hasapp := eq_refl) p pr) kn).
+  (* Common subexpressions *)
+  - apply ECommonSubexpr.lookup_minductive_cse.
+  (* The simplifications of λ□ *)
+  - apply ELboxOptsWf.lookup_minductive_optimize_env.
+  - apply ELboxOptsWf.lookup_minductive_optimize_env.
+  - apply ELboxOptsWf.lookup_minductive_optimize_env.
+  (* Lifting of the constants *)
+  - exact (lift_program_minductive p kn pr).
+Qed.
+
 (** ** CertiRocq's passes after MetaRocq *)
 
 Ltac unfold_post_pass :=
@@ -242,13 +323,15 @@ Ltac unfold_post_pass :=
        EImplementLazyForce.implement_lazy_force_program
        ImplementBox.implement_box_transformation EImplementBox.implement_box_program].
 
-Lemma post_pipeline_shapes econf :
+Lemma post_pipeline_shapes econf opts :
   enable_unsafe econf = no_unsafe_passes ->
-  keeps_shapes (certirocq_post_metarocq_pipeline econf).
+  keeps_shapes (certirocq_post_metarocq_pipeline econf opts).
 Proof.
   destruct econf as [unsafe ? ? ? ? ?]. intros hunsafe. cbn in hunsafe. subst unsafe.
   unfold certirocq_post_metarocq_pipeline.
-  repeat apply keeps_shapes_compose; intros p pr kn sh.
+  have ho := optimize_shapes opts.
+  (* The λ□ optimisations, by [optimize_shapes] *)
+  repeat (first [exact ho | apply keeps_shapes_compose]); intros p pr kn sh.
   (* Rebuilding the lookup table *)
   - exact id.
   (* Unboxing *)
@@ -298,11 +381,11 @@ Theorem erased_program_shape (o : Options) (p : Ast.Env.program) hwt hmap kn sh 
   erased_shape (erased_program o p hwt hmap).1 kn = Some sh -> template_shape p.1 kn = Some sh.
 Proof.
   intros htyped hunsafe himap.
-  have pr := erasure_pipeline_pre (erasure_config o) _ p hmap hwt.
-  rewrite /erased_program (erase_program_run _ _ _ _ _ pr).
+  have pr := erasure_pipeline_pre (erasure_config o) (lbox_optimizations o) _ p hmap hwt.
+  rewrite /erased_program (erase_program_run _ _ _ _ _ _ pr).
   move: pr. rewrite himap /certirocq_erasure_pipeline htyped => pr.
   cbn [transform compose]. unfold run, time.
-  move=> hs. have hs1 := post_pipeline_shapes _ hunsafe _ _ _ _ hs.
+  move=> hs. have hs1 := post_pipeline_shapes _ _ hunsafe _ _ _ _ hs.
   move: hs1. rewrite /Erasure.erasure_pipeline_mapping.
   cbn [transform compose]. unfold run, time.
   cbn [transform untyped_pre_erasure_pipeline_mapping template_to_pcuic_noeta_mapping

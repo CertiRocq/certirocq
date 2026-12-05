@@ -79,6 +79,7 @@ Valid options:\n\
 --anf-variant N            : Select an experimental LambdaANF pipeline variant.\n\
 --allow-unsafe-erasure     : Allow unsafe MetaRocq erasure passes: unboxing, inductive extraction and beta-reduction.\n\
 --typed-erasure            : Use MetaRocq typed erasure and dearging.\n\
+--lbox-opt NAME            : Enable a verified LambdaBox optimisation of MetaRocq after erasure (repeatable): specialize (instance specialisation), cse (common subexpression elimination), iota (generalised iota), case_id (identity cases), fix_eta, case_fun, let_fun (LambdaBox simplifications), lift_constants (lifting closed constructor values to constants), or all. cse is slow on large terms (e.g. unary numbers). Not supported by CompileIO.\n\
 --bypass-qed               : Allow quotation to inspect Qed-opaque constants.\n\
 --build-dir DIR            : Write generated files under DIR.\n\
 --entry-point S            : Use S as the generated top-level function name.\n\

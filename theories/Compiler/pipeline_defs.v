@@ -62,11 +62,16 @@ Definition anf_program_of (e : exp) (data : comp_data) : LambdaANF_FullTerm :=
 (** [erased_program] without inductives mapping, for any guard *)
 Section ErasedWt.
 Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
-(** Erasure without inductives mapping on the untyped route, from a typing proof [hwt]. *)
+(** Erasure without inductives mapping on the untyped route, from a typing proof [hwt], and
+    without the λ□ optimisations: this is the erasure of [CertiRocq_pipeline_fo]
+    ([CertiRocq CompileIO]), whose correctness relies on the post-erasure passes commuting with
+    the application of the compiled function to its input ([erasure_app_fo.post_app]). The
+    optimisations work on whole programs and do not commute with it (e.g. instance
+    specialisation, CSE or constant lifting may treat the input together with the function). *)
 Definition erase_program_wt (econf : Erasure.erasure_configuration) (p : Ast.Env.program)
   (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥) : eprogram :=
-  Transform.run (@certirocq_untyped_pipeline guard econf) ([], p)
-    (certirocq_untyped_pipeline_pre econf [] p (wf_template_inductives_mapping_nil _) hwt).
+  Transform.run (@certirocq_untyped_pipeline guard econf Optimizations.no_optimizations) ([], p)
+    (certirocq_untyped_pipeline_pre econf _ [] p (wf_template_inductives_mapping_nil _) hwt).
 
 Definition erased_wt (o : Options) (p : Ast.Env.program)
   (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥) : eprogram :=

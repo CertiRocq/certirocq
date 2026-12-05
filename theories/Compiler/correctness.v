@@ -99,9 +99,9 @@ Section Correctness.
     convert_top_anf func_tag default_tag (M.empty _) default_itag next_id []
       (fun _ => None) ie.
   
-  Theorem metarocq_to_anf_correct (econf : erasure_configuration) (p : EProgram.eprogram) : 
+  Theorem metarocq_to_anf_correct (econf : erasure_configuration) opts (p : EProgram.eprogram) : 
     (* The postcondition on MetaRocq's pipeline *)
-    Transform.Transform.post (certirocq_post_metarocq_pipeline econf) p ->
+    Transform.Transform.post (certirocq_post_metarocq_pipeline econf opts) p ->
     (* Stronger invariant: no axioms, no primitives *)
     EProgram.wf_eprogram (certirocq_flags env_flags) p ->
     let ie := inductive_env_east (fst p) in
@@ -148,9 +148,9 @@ Section Correctness.
     - apply wf'.
   Qed.
 
-  Theorem metarocq_to_anf_total econf (p : EProgram.eprogram) : 
+  Theorem metarocq_to_anf_total econf opts (p : EProgram.eprogram) : 
     (* The postcondition on MetaRocq's pipeline *)
-    Transform.Transform.post (certirocq_post_metarocq_pipeline econf) p ->
+    Transform.Transform.post (certirocq_post_metarocq_pipeline econf opts) p ->
     (* Stronger invariant: no axioms, no primitives *)
     EProgram.wf_eprogram (certirocq_flags env_flags) p ->
     let ie := inductive_env_east (fst p) in
@@ -171,13 +171,13 @@ Section Correctness.
       (convert_env_reg _ _ _) next_id _ (proj2 wf')); trea.
     destruct prf as [e_tgt [comp_d' heq]]. exists e_tgt, comp_d'. split.
     unfold anf_convert. exact heq.
-    eapply (metarocq_to_anf_correct econf); tea. split => //.
+    eapply (metarocq_to_anf_correct econf opts); tea. split => //.
   Qed.
   
   (*
   Lemma metarocq_anf_pipeline (p : EProgram.eprogram) opts : 
     (* The postcondition on MetaRocq's pipeline *)
-    Transform.Transform.post (certirocq_post_metarocq_pipeline econf) p ->
+    Transform.Transform.post (certirocq_post_metarocq_pipeline econf opts) p ->
     (* Stronger invariant: no axioms, no primitives *)
     EProgram.wf_eprogram (certirocq_flags env_flags) p ->
     let ie := inductive_env_east (fst p) in
@@ -229,7 +229,7 @@ Section Correctness.
 (* 
   Theorem metarocq_to_anf_eval (p : EProgram.eprogram) : 
     (* The postcondition on MetaRocq's pipeline *)
-    Transform.Transform.post (certirocq_post_metarocq_pipeline econf) p ->
+    Transform.Transform.post (certirocq_post_metarocq_pipeline econf opts) p ->
     (* Stronger invariant: no axioms, no primitives *)
     EProgram.wf_eprogram (certirocq_flags env_flags) p ->
     let ie := inductive_env_east (fst p) in

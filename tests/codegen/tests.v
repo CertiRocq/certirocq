@@ -211,10 +211,29 @@ CertiRocq Compile -O 0 --output-suffix "_O0" calls.
 CertiRocq Compile --cps --output-suffix "_cps" calls.
 CertiRocq Compile --c-args 0 --output-suffix "_cargs0" calls.
 CertiRocq Compile --c-args 2 --output-suffix "_cargs2" calls.
+(* With the λ□ optimisations of MetaRocq: all of them but the common subexpression
+   elimination, which is slow on large terms such as unary numbers (see [cse] below), given
+   one by one or as [all] but [nocse], or only some of them *)
+CertiRocq Compile --lbox-opt specialize --lbox-opt iota --lbox-opt case_id --lbox-opt fix_eta
+  --lbox-opt case_fun --lbox-opt let_fun --lbox-opt lift_constants --output-suffix "_lbox" calls.
+CertiRocq Compile --lbox-opt iota --lbox-opt case_id --output-suffix "_lboxsome" calls.
+CertiRocq Compile --lbox-opt all --lbox-opt nocse --cps --output-suffix "_lboxcps" calls.
 
 CertiRocq Compile --output-suffix "_default" prims.
 CertiRocq Compile -O 0 --output-suffix "_O0" prims.
 CertiRocq Compile --cps --output-suffix "_cps" prims.
+CertiRocq Compile --lbox-opt all --lbox-opt nocse --output-suffix "_lbox" prims.
+
+(* The common subexpression elimination, on small terms: [cse_f 5] and [cse_f 7] occur several
+   times *)
+Definition cse_f (n : nat) : nat := n * 3 + 1.
+
+Definition cse : list nat := [cse_f 5 + cse_f 5; cse_f 5 * 2; cse_f 7; cse_f 7 + 1].
+
+CertiRocq Compile --output-suffix "_default" cse.
+CertiRocq Compile --lbox-opt cse --output-suffix "_lboxcse" cse.
+CertiRocq Compile --lbox-opt all --output-suffix "_lboxall" cse.
+CertiRocq Compile --lbox-opt all --cps --output-suffix "_lboxcps" cse.
 
 (* Unboxed constructors: the argument of [Small], an integer, is its value, and so is the
    argument of [W] when it is [None]. [Some _] and the functions under [F] are pointers,
