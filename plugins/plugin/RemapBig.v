@@ -22,7 +22,7 @@
    trusted, and tested (remap_big.c). The arithmetic of small numbers is inline, in
    remap_big.h.
 
-   The constructors and eliminators are Gallina definitions, that CertiRocq inlines,
+   The constructors and eliminators are Gallina definitions, which CertiRocq inlines,
    on primitive integers and on the axioms below, which are C functions. As the
    remapping happens after erasure, their types do not matter: their results are typed
    [int] and the eliminators take no type argument, which the remapped [match]es would
@@ -43,31 +43,37 @@ Axioms rb_succ rb_pred rb_double rb_succ_double rb_half rb_opp : int -> int.
 Definition pos_xI (p : int) : int := rb_succ_double p.
 Definition pos_xO (p : int) : int := rb_double p.
 Definition pos_xH : int := 1.
-(* CertiRocq's inliner of LambdaANF inlines the eliminators where it can, with their
-   branches: only small functions (below 10 in [term_size]), and a limited number of
-   times. At the other [match]es, the branches are closures, which the code allocates
-   and passes to the eliminators. *)
+(* The erasure pipeline inlines the constructors and eliminators, then β-reduces them:
+   a [match] becomes the body of its eliminator, where the scrutinee and the branches
+   replace the arguments, and each branch is then applied to the arguments of its
+   constructor (MetaRocq's [betared] substitutes the arguments, values or not). The
+   eliminators therefore bind the scrutinee, and the arguments that they compute, with
+   [let]s, so that the inlined code computes them once. *)
 Definition pos_elim (p : int) (fI fO fH : int -> int) : int :=
+  let p := p in
   if rb_is_one p then fH 0
-  else let b := rb_odd p in let q := rb_half p in if b then fI q else fO q.
+  else let q := rb_half p in if rb_odd p then fI q else fO q.
 
 Definition N_N0 : int := 0.
 Definition N_Npos (p : int) : int := p.
 Definition N_elim (n : int) (f0 fpos : int -> int) : int :=
+  let n := n in
   if rb_is_zero n then f0 0 else fpos n.
 
 Definition Z_Z0 : int := 0.
 Definition Z_Zpos (p : int) : int := p.
 Definition Z_Zneg (p : int) : int := rb_opp p.
 Definition Z_elim (z : int) (f0 fpos fneg : int -> int) : int :=
+  let z := z in
   if rb_is_zero z then f0 0
-  else if rb_is_neg z then fneg (rb_opp z)
+  else if rb_is_neg z then let p := rb_opp z in fneg p
   else fpos z.
 
 Definition nat_O : int := 0.
 Definition nat_S (n : int) : int := rb_succ n.
 Definition nat_elim (n : int) (fO fS : int -> int) : int :=
-  if rb_is_zero n then fO 0 else fS (rb_pred n).
+  let n := n in
+  if rb_is_zero n then fO 0 else let m := rb_pred n in fS m.
 
 CertiRocq Extract Inductive To Constants [
   positive => [ [ pos_xI pos_xO pos_xH | pos_elim ] ],

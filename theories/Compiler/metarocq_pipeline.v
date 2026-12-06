@@ -16,7 +16,7 @@ From MetaRocq.Common Require Import Transform.
 From MetaRocq.ErasurePlugin Require Import ETransform.
 From MetaRocq.ErasurePlugin.transforms Require Import RebuildWfEnv CoInductiveToInductive
   Unboxing ConstsToValues ImplementBox ImplementLazyForce.
-From MetaRocq.ErasurePlugin.transforms Require Optimizations.
+From MetaRocq.ErasurePlugin.transforms Require Optimizations Inlining.
 Import Transform.
 
 Import EWellformed.
@@ -90,11 +90,22 @@ Definition certirocq_optimizations (o : Optimizations.optimizations) : Optimizat
      Optimizations.implement_boxes := false;
      Optimizations.implement_lazy_force := false |}.
 
+(** The constants that the extraction of inductive types to constants introduces: the
+    constructors and eliminators of [extr]. *)
+Definition extracted_constants (extr : EProgram.extract_inductives) : KernameSet.t :=
+  let add_tr s (tr : EProgram.extract_inductive) :=
+    fold_left (fun s kn => KernameSet.add kn s) tr.(EProgram.cstrs) (KernameSet.add tr.(EProgram.elim) s) in
+  fold_left (fun s '(_, trs) => fold_left add_tr trs s) extr KernameSet.empty.
+
 (** The CertiRocq MetaRocq pipeline is composed of the verified typed or untyped MetaRocq pipelines plus:
 
     - The optional λ□ optimisations of MetaRocq (verified, see [certirocq_optimizations]): they
       run on the final λ□ language of MetaRocq ([EExtraFlags.extra_env_flags], which is
       [efl_coind_to_ind efl] below), after unboxing and before constants become thunks
+    - With [inductives_extraction] (unsafe): the extraction of inductive types to constants
+      (trusted), followed by the inlining of these constants (verified), so that their
+      definitions, which the β-reductions then simplify, replace the [match]es and the
+      constructors of these types
     - Transformation of constants to values (verified, simplifies the ANF proof)
     - Transformation of lazy/force to lambda abstractions and applications (verified)
     - Unboxing of single argument constructors (verified)
@@ -116,7 +127,13 @@ Program Definition certirocq_post_metarocq_pipeline econf (opts : Optimizations.
   ETransform.optional_self_transform econf.(enable_unsafe).(inductives_extraction)
     (rebuild_wf_env_transform (efl := efl') false false ▷
        extract_inductive_transformation efl' final_wcbv_flags econf.(extracted_inductives) ▷
-       forget_inductive_extraction_info_transformation efl' final_wcbv_flags) ▷
+       forget_inductive_extraction_info_transformation efl' final_wcbv_flags ▷
+       (* The constants of the constructors and eliminators are bound before the rest of
+          the program (see [Plugin_utils.bind_remapping_constants]): their definitions
+          replace them everywhere *)
+       Inlining.inline_transformation efl' final_wcbv_flags
+         (extracted_constants econf.(extracted_inductives)) eq_refl eq_refl ▷
+       Inlining.forget_inlining_info_transformation efl' final_wcbv_flags) ▷
   (* Heuristically do it twice for more beta-normal terms *)
   ETransform.optional_self_transform econf.(enable_unsafe).(Erasure.betared)
     (EBetaCorrect.betared_transformation efl' (hasapp := eq_refl) ▷
