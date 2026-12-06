@@ -4,9 +4,9 @@
    default).
 
    The binary holds the units of each mode of vochk, and [--mode M] chooses them:
-   - verified (the default): vochk.v, compiled by vochk_checker.v and vochk_input.v;
-   - fast: vochk_fast.v, where nat, positive, N and Z are primitive integers and the
-     small universe levels are unboxed.
+   - verified (the default): vochk.v, compiled by build_vochk.sh;
+   - fast: vochk.v compiled with vochk_fast.v, where nat, positive, N and Z are
+     primitive integers and the small universe levels are unboxed.
    build_vochk.sh prefixes the symbols of each unit with its name (vochk_fast_checker_,
    ...), so that the units of the modes can be linked together.
 

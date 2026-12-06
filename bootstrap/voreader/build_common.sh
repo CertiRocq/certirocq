@@ -1,28 +1,41 @@
-# Sourced by build_voreader.sh and build_vochk.sh, from this directory: the compilers,
-# with the theories, plugins and runtime of this checkout, which must be built without
-# its proofs (dune build @bootstrap/voreader/deps, see dune). The theories and the plugins
+# Sourced by build_voreader.sh and build_vochk.sh, from this directory: Rocq, the
+# certirocq command and the C compiler, with the theories, plugins and runtime of this
+# checkout, which must be built without its
+# proofs (dune build @bootstrap/voreader/deps, see dune). The theories and the plugins
 # are read from the build directory, the files of the plugins that findlib loads from
 # the install directory.
 ROOT=$(cd ../.. && pwd)
 B=$ROOT/_build/default
 export OCAMLPATH="$ROOT/_build/install/default/lib${OCAMLPATH:+:$OCAMLPATH}"
-ROCQ="rocq c -Q $B/theories CertiRocq -Q $B/plugins/plugin CertiRocq.Plugin
+LOADPATH="-Q $B/theories CertiRocq -Q $B/plugins/plugin CertiRocq.Plugin
   -Q $B/plugins/cplugin CertiRocq.VanillaPlugin -Q $B/bootstrap/certirocqc/theories CertiRocq.CertiRocqC
   -Q $B/bootstrap/certirocqc/compiler CertiRocq.CertiRocqC.Compiler
   -Q $B/bootstrap/voreader/theories CertiRocq.VoReader"
+ROCQ="rocq c $LOADPATH"
+# The certirocq command (bootstrap/certirocq), a Rocq toplevel that compiles with the
+# bootstrapped compiler
+CERTIROCQ=$ROOT/_build/install/default/bin/certirocq
 RUNTIME=$ROOT/runtime
 CC=${CC:-clang}
 CFLAGS="-O2 -I$RUNTIME -Iruntime"
 RUNTIME_OBJS="build/gc_stack.o build/certirocq_gc.o build/prim_int63.o build/prim_floats.o build/prim_string.o"
 mkdir -p build
-# The bootstrapped compiler: the C code that it generated is older than it, or not
-COMPILER="$ROOT/_build/install/default/lib/rocq-certirocqc/plugin/certirocqc_plugin.cmxs $B/bootstrap/certirocqc/theories/Loader.vo"
+# The bootstrapped compiler and the command: the C code that they generated is older
+# than them, or not
+COMPILER="$CERTIROCQ $ROOT/_build/install/default/lib/rocq-certirocqc/plugin/certirocqc_plugin.cmxs $B/bootstrap/certirocqc/theories/Loader.vo"
 
 quiet() { grep -iv 'COQPATH\|deprecated\|primitive-turned-into-axiom\|Quoting primitive\|^File "\./' || true; }
 
 # rocq_c F.v: compiles programs/F.v, and fails if rocq does (pipefail: the
 # status of the pipeline is otherwise that of quiet)
 rocq_c() { ( set -o pipefail; $ROCQ -R programs "" "programs/$1" 2>&1 | quiet ); }
+
+# emit [OPTIONS] programs/LIB.vo NAME...: compiles the definitions LIB.NAME... of a
+# library compiled by rocq_c, which the command imports, to C (build/LIB.NAME.c) with
+# the certirocq command, at -O 2: its optimizations are needed for the loops to run in
+# constant stack space (with -O 1, each iteration takes stack space, which overflows on
+# large files).
+emit() { ( set -o pipefail; $CERTIROCQ emit $LOADPATH -R programs "" -d build -O 2 "$@" 2>&1 | quiet ); }
 
 # newer_than C F1 ... Fn: whether C is missing or one of the files F1 ... Fn is newer
 newer_than() {

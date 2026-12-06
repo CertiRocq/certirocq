@@ -17,8 +17,8 @@
    - --indices-matter: the sorts of the indices count in those of the inductive types
      ([indices_matter]).
 
-   The program is made of two units, compiled separately to C (vochk_checker.v and
-   vochk_input.v) and linked with vochk_main.c, which runs them:
+   The program is made of two units, compiled separately to C (by the certirocq
+   command, see build_vochk.sh) and linked with vochk_main.c, which runs them:
    - [input] reads and translates the libraries of the command line;
    - [checker input j n] checks the environment of [input], as the worker [j] of [n]:
      the workers run in parallel, each checking one declaration out of [n].

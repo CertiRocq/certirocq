@@ -1,4 +1,8 @@
 type compiler = {
+  compile_only : opaque_access:Global.indirect_accessor ->
+                 Certirocq.options -> Names.GlobRef.t -> unit;
+  glue : opaque_access:Global.indirect_accessor ->
+         Certirocq.options -> Names.GlobRef.t list -> unit;
   build_C : opaque_access:Global.indirect_accessor ->
             Certirocq.options -> Names.GlobRef.t -> string;
   eval_gr : opaque_access:Global.indirect_accessor ->

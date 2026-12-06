@@ -17,10 +17,6 @@ Definition nat_S (n : int) : int := PrimInt63.add n 1.
 Definition nat_elim (n : int) (fO fS : int -> int) : int :=
   if PrimInt63.eqb n 0 then fO 0 else fS (PrimInt63.sub n 1).
 
-(* The constants that the remappings introduce: a unit refers to them first (see
-   remap_int.v) *)
-Definition constants := (remap_int.constants, nat_O, nat_S, nat_elim).
-
 CertiRocq Extract Inductive To Constants [ nat => [ [ nat_O nat_S | nat_elim ] ] ].
 
 CertiRocq Register [

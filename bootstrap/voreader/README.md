@@ -5,8 +5,9 @@ CertiRocq, and vochk, which checks the translated libraries with MetaRocq's safe
 checker. The directory holds:
 - `theories/`: the theory `CertiRocq.VoReader` (package `rocq-voreader`), with the
   correctness proofs; it only depends on MetaRocq;
-- `programs/`: the programs, which the scripts compile to C (in `build/`) with the
-  bootstrapped compiler (CertiRocqC);
+- `programs/`: the programs, Rocq libraries that the scripts compile to C (in
+  `build/`) with `certirocq emit` (`bootstrap/certirocq`), the command that runs the
+  bootstrapped compiler;
 - `runtime/`: their C code: the I/O primitives (`voreader_ffi.c`), the arithmetic of
   the fast modes (`remap_int.h`) and the `main` functions;
 - `build_voreader.sh`, `build_vochk.sh`, `run.sh`: the builds and the tests, run from
@@ -22,8 +23,8 @@ bootstrap/voreader/run.sh $(find "$(rocq c -where)" -name '*.vo')
 
 `make voreader-deps`, the alias `deps` of `bootstrap/voreader/dune`, builds what
 the scripts of this directory load, without the correctness proofs: the
-theories of the reader, the plugins and the bootstrapped compiler, which they
-read from the build directory.
+theories of the reader, the plugins, the bootstrapped compiler, which they
+read from the build directory, and the `certirocq` command.
 
 `run.sh` builds the reader and runs two comparisons. It fails if either one
 finds a difference.
@@ -33,8 +34,9 @@ finds a difference.
 - `voreader.v`: the reader, a Rocq program that prints what it reads.
   `voreader_ffi.c` implements its I/O primitives: reading a file and the
   command-line arguments, and printing.
-- `driver.v`: compiles `voreader.main` to C (`build/voreader.main.c`) with
-  `-O 2`. At that level its loops run in constant stack space.
+- `build_voreader.sh` compiles `voreader.main` to C (`build/voreader.main.c`)
+  with `certirocq emit -O 2`. At that level its loops run in constant stack
+  space.
 - `asthash.v`: the hashes of MetaRocq's declarations, which the reader and
   the reference both print.
 - `build_voreader.sh` builds `build/voreader`, which `run.sh` tests.
@@ -65,8 +67,8 @@ Stdlib, MetaRocq, CompCert, ...). The reader needs a large stack:
 `build/voreader` holds the reader compiled in two modes, which `--mode M`
 chooses (`voreader_main.c`):
 
-- `verified` (the default): `driver.v`, with the verified pipeline;
-- `fast`: `driver_fast.v`, where `nat`, `positive`, `N` and `Z` are
+- `verified` (the default): `voreader.main`, with the verified pipeline;
+- `fast`: `voreader.main` compiled where `remap_nat.v` is imported, where `nat`, `positive`, `N` and `Z` are
   represented by primitive integers (`remap_nat.v`, `remap_int.v`). The
   remapping is not verified.
 
@@ -83,8 +85,8 @@ bootstrap/voreader/build_vochk.sh
 bootstrap/voreader/build/vochk [-j N] [--mode M] [--assume] [FLAGS] A.vo ... Z.vo
 ```
 
-It has the same two modes: `verified` (`vochk.v`) and `fast` (`vochk_fast.v`),
-which also unboxes the small universe levels of MetaRocq's loop checking
+It has the same two modes: `verified` (`vochk.v`) and `fast` (`vochk.v`
+compiled where `vochk_fast.v` is imported), which also unboxes the small universe levels of MetaRocq's loop checking
 (`IntLevels.Small`). With `--assume`, only the
 declarations of the last library are checked. With `-j N`, `N` workers check
 them in parallel.

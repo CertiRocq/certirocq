@@ -1,5 +1,5 @@
 (* The fast, unsafe, mode of vochk and of the reader (--mode fast, see vochk_fast.v
-   and driver_fast.v): the binary numbers positive, N and Z (and nat, remap_nat.v) are
+   and voreader_fast.v): the binary numbers positive, N and Z (and nat, remap_nat.v) are
    compiled to primitive integers, which CertiRocq represents unboxed, instead of trees
    of constructors. This file remaps positive, N and Z; remap_nat.v remaps nat to primitive
    integers too, with the conversions between them and nat.
@@ -22,12 +22,11 @@
    The constructors and eliminators are Gallina definitions on primitive integers, that
    CertiRocq inlines. As the remapping happens after erasure, the code of the
    operations on positive, N and Z comes before them in the program's environment, while
-   CertiRocq's backend requires each constant to be defined before it is used. A
-   compilation unit must thus refer to [constants] first, so that they come first
-   (MetaRocq's quotation puts the constants in the order in which it meets them):
-   [let _ := constants in main]. Their types do not matter (they are erased before the
-   remapping): their results are typed [int] and the eliminators take no type argument,
-   which the remapped [match]es would not give.
+   CertiRocq's backend requires each constant to be defined before it is used: the
+   plugin binds them in front of the program that it compiles, so that they come first.
+   Their types do not matter (they are erased before the remapping): their results are
+   typed [int] and the eliminators take no type argument, which the remapped [match]es
+   would not give.
 
    The data that the two units of vochk exchange (the PCUIC environment: its universe
    sets are AVL trees whose heights are Z, its terms have nat indices) must be
@@ -62,11 +61,6 @@ Definition Z_elim (z : int) (f0 fpos fneg : int -> int) : int :=
   if PrimInt63.eqb z 0 then f0 0
   else if PrimInt63.ltsb z 0 then fneg (PrimInt63.sub 0 z)
   else fpos z.
-
-(* The constants that the remapping introduces: a unit refers to them first (see
-   above) *)
-Definition constants :=
-  (pos_xI, pos_xO, pos_xH, pos_elim, N_N0, N_Npos, N_elim, Z_Z0, Z_Zpos, Z_Zneg, Z_elim).
 
 CertiRocq Extract Inductive To Constants [
   positive => [ [ pos_xI pos_xO pos_xH | pos_elim ] ],

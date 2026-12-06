@@ -7,6 +7,14 @@
     functions here when it is linked. *)
 
 type compiler = {
+  compile_only : opaque_access:Global.indirect_accessor ->
+                 Certirocq.options -> Names.GlobRef.t -> unit;
+  (** Compiles a definition to C, in the files [F.c] and [F.h] of the build directory
+      of the options, where [F] is their file name *)
+  glue : opaque_access:Global.indirect_accessor ->
+         Certirocq.options -> Names.GlobRef.t list -> unit;
+  (** Generates the glue code of the types of definitions (with none, only the
+      functions that apply closures and read values), in [F.c] and [F.h] *)
   build_C : opaque_access:Global.indirect_accessor ->
             Certirocq.options -> Names.GlobRef.t -> string;
   (** Compiles a definition to an executable, linked with the runtime, whose path it

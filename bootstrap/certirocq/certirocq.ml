@@ -23,15 +23,25 @@ let usage = {|Usage:
                                           bodies of the opaque ones (closed with Qed)
   certirocq eval [OPTIONS] LIB NAME       evaluate the definition NAME of LIB and
                                           print its value (a first-order value)
+  certirocq emit [OPTIONS] LIB NAME...    write the C code of the definitions NAME...
+                                          of LIB, without building an executable: for
+                                          the definition M.NAME, where M is the module
+                                          of LIB, the files M.NAME.c and M.NAME.h
+                                          (e.g. Stdlib.Lists.List.map.c), or FILE.c
+                                          and FILE.h with -o FILE, in the directory of
+                                          -d
 
 LIB is a compiled library, FILE.vo or a module of the load path (e.g.
 Stdlib.Lists.List), or a source file FILE.v: the command loads FILE.vo instead when
-it is not older, and else interprets FILE.v.
+it is not older, and else interprets FILE.v. The command requires and imports LIB:
+the registrations of the libraries that it imports (CertiRocq Register, Extract
+Inductive, Unbox Constructors) apply to the compilation.
 
 Load path (as rocq):
   -Q DIR LIB       map DIR and its subdirectories to the logical path LIB
   -R DIR LIB       as -Q, and allow partially qualified names
   -I DIR           add DIR to the OCaml load path
+  -ri LIB          require and import the library LIB first, for its registrations
 
 Options:|}
 
@@ -43,6 +53,8 @@ let output = ref None
 let cc = ref None
 let verified = ref false
 let keep = ref None             (* the directory to keep the generated files in *)
+let build_dir = ref "."         (* the directory of the C code of emit *)
+let glue = ref None             (* the file name of the glue code of emit *)
 (* The options of the compiler, in order: a later one overrides an earlier one, as
    -O N the default -O 2 *)
 let compiler_args = ref [O.OPT 2]
@@ -75,6 +87,12 @@ let compile_options = [
   \ are axioms, which is enough for proofs, which erasure removes, but not for a\
   \ computation (check always checks them, with their bodies)";
   "--time", Arg.Unit (fun () -> add_compiler_arg O.TIME), " time the phases of CertiRocq";
+  "--allow-unsafe-erasure", Arg.Unit (fun () -> add_compiler_arg O.UNSAFE_ERASURE),
+  " allow the unsafe passes of erasure, which the remapping of inductive types to\
+  \ constants (CertiRocq Extract Inductive To Constants) needs";
+]
+
+let cc_options = [
   "--cc", Arg.String (fun s -> cc := Some s),
   "CC  the C compiler: clang, gcc, compcert, or the path of one (default: clang, or gcc)";
   "--verified", Arg.Unit (fun () -> verified := true; add_compiler_arg O.VERIFIED),
@@ -84,15 +102,26 @@ let compile_options = [
 ]
 
 let only_compile = [
-  "-o", Arg.String (fun s -> output := Some s), "EXE  the executable (default: NAME)";
+  "-o", Arg.String (fun s -> output := Some s),
+  "EXE  the executable (default: NAME); with emit, of one definition: FILE, the base\
+  \ name of the C files";
 ]
 
-(* -Q, -R and -I (in the usage text) take two arguments, which Arg cannot express:
-   they are taken out of the arguments before Arg parses them *)
+let only_emit = [
+  "-d", Arg.String (fun d -> build_dir := d), "DIR  the directory of the C code (default: .)";
+  "--glue", Arg.String (fun f -> glue := Some f),
+  "FILE  also write the glue code that applies closures and reads values, to FILE.c\
+  \ and FILE.h of the directory of -d";
+]
+
+(* -Q, -R, -I and -ri (in the usage text) take two arguments or start with a single
+   dash, which Arg cannot express: they are taken out of the arguments before Arg
+   parses them *)
 let rec extract_rocq_flags = function
   | ("-Q" | "-R" as f) :: d :: lib :: rest ->
     rocq_flags := !rocq_flags @ [f, [canonical d; lib]]; extract_rocq_flags rest
   | "-I" :: d :: rest -> rocq_flags := !rocq_flags @ ["-I", [canonical d]]; extract_rocq_flags rest
+  | "-ri" :: lib :: rest -> rocq_flags := !rocq_flags @ ["-ri", [lib]]; extract_rocq_flags rest
   | a :: rest -> a :: extract_rocq_flags rest
   | [] -> []
 
@@ -214,15 +243,15 @@ let feeder fb =
     end
   | _ -> ()
 
-(* The arguments of Rocq: the load path, the loader of the plugin, required and
-   imported, and the library, required or, for a source file, the name of the
-   library that the toplevel defines *)
+(* The arguments of Rocq: the load path and the libraries of -ri, the loader of the
+   plugin, and the library, required and imported or, for a source file, the name of
+   the library that the toplevel defines *)
 let rocq_args ~loader lib =
   let root, file = loader in
   List.concat_map (fun (f, args) -> f :: args) !rocq_flags @
   ["-rifrom"; root; file] @
   (match lib with
-   | Compiled name -> ["-require"; name]
+   | Compiled name -> ["-ri"; name]
    | Source (_, name) -> ["-top"; (if name = "" then "Top" else name)])
 
 let print_error e =
@@ -382,21 +411,44 @@ let eval lib def =
           let s = render pp in
           result (String.sub s 1 (String.length s - 1))))
 
+(* Compiles the definitions of the library to C, as [CertiRocqC Compile], and
+   generates the glue code, as [CertiRocqC Generate Glue] *)
+let emit lib names =
+  let dir = absolute !build_dir in
+  if not (Sys.file_exists dir) then Sys.mkdir dir 0o755;
+  with_library ~loader:compiler_loader lib (fun lib ->
+      let compiler = Bootstrapped.compiler () in
+      List.iter (fun name ->
+          let gr = global lib name in
+          let opts = options dir gr in
+          let opts = match !output with Some f -> { opts with O.filename = f } | None -> opts in
+          compiler.compile_only ~opaque_access opts gr;
+          result ("certirocq: wrote " ^ Filename.concat dir (opts.O.filename ^ opts.O.ext ^ ".c")))
+        names;
+      Option.iter (fun file ->
+          let opts = Certirocq.make_options [O.BUILD_DIR dir; O.OUTPUT file] [] file in
+          compiler.glue ~opaque_access opts [];
+          result ("certirocq: wrote " ^ Filename.concat dir (file ^ ".c")))
+        !glue)
+
 let () =
   let argv = Array.to_list Sys.argv in
   let help () =
-    print_endline (Arg.usage_string (Arg.align (common @ compile_options @ only_compile)) usage);
+    print_endline (Arg.usage_string
+                     (Arg.align (common @ compile_options @ cc_options @ only_compile @ only_emit))
+                     usage);
     exit 0
   in
   match argv with
-  | _ :: ("compile" | "check" | "eval" as cmd) :: rest ->
+  | _ :: ("compile" | "check" | "eval" | "emit" as cmd) :: rest ->
     let rest = extract_rocq_flags rest in
     let specs =
       Arg.align
         (common @
          (match cmd with
-          | "compile" -> compile_options @ only_compile
-          | "eval" -> compile_options
+          | "compile" -> compile_options @ cc_options @ only_compile
+          | "eval" -> compile_options @ cc_options
+          | "emit" -> compile_options @ only_compile @ only_emit
           | _ -> []))
     in
     (try
@@ -411,6 +463,9 @@ let () =
      | "compile", [lib; name] -> compile (library lib) name
      | "check", [lib] -> check (library lib)
      | "eval", [lib; def] -> eval (library lib) def
+     | "emit", lib :: (_ :: _ as names) ->
+       if !output <> None && List.length names > 1 then die "-o: only one definition";
+       emit (library lib) names
      | _ -> die "wrong arguments; see %s --help" prog)
   | _ :: ("-h" | "-help" | "--help") :: _ | [_] -> help ()
   | _ :: cmd :: _ -> die "unknown command %s; see %s --help" cmd prog

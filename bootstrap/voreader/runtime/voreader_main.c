@@ -1,8 +1,9 @@
 /* The main program of the reader (see voreader.v), in place of the runtime's
    certirocq_run_main.c: the binary holds the reader compiled in each mode, and
    [--mode M] chooses one:
-   - verified (the default): driver.v;
-   - fast: driver_fast.v, where nat, positive, N and Z are primitive integers.
+   - verified (the default): voreader.main;
+   - fast: voreader.main compiled with remap_nat.v, where nat, positive, N and Z are
+     primitive integers.
    build_voreader.sh prefixes the symbols of each compiled reader with its name
    (voreader_fast_, ...), so that they can be linked together. As
    certirocq_run_main.c, it prints the time taken. */

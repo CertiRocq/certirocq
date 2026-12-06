@@ -33,5 +33,7 @@ include CCompile
 (* For the certirocq command, which does not link this plugin *)
 let () =
   Bootstrapped.register_compiler
-    { Bootstrapped.build_C = (fun ~opaque_access opts gr -> build_C ~opaque_access opts gr []);
+    { Bootstrapped.compile_only = (fun ~opaque_access opts gr -> compile_only ~opaque_access opts gr []);
+      glue = glue_command;
+      build_C = (fun ~opaque_access opts gr -> build_C ~opaque_access opts gr []);
       eval_gr = (fun ~opaque_access opts gr -> eval_gr ~opaque_access opts gr []) }
