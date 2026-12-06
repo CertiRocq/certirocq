@@ -22,7 +22,7 @@ let
   # the .vo reader (bootstrap/voreader)
   allPackages = concatStringsSep "," [
     "rocq-certirocq" "rocq-certirocq-vanilla" "rocq-certirocqc" "rocq-certirocqchk"
-    "rocq-voreader"
+    "rocq-voreader" "rocq-certirocq-cli" "rocq-voreader-plugin"
   ];
   # A dune command, printed in the log, with the progress of the builds, but each
   # command of the tests and of the bootstrap (to see what a long one is running)

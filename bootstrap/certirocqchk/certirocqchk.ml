@@ -31,8 +31,8 @@ let quote ~opaque_access gr =
      program, which only has the universes the term needs. *)
   let env =
     Environ.push_context_set ~strict:true (Evd.universe_context_set sigma) env in
-  let term = Metarocq_template_plugin.Ast_quoter.quote_term_rec
-               ~bypass:true ~opaque_access env sigma (EConstr.to_constr sigma c) in
+  let term = Plugin_utils.quote_term_rec
+               ~bypass:true ~opaque_access ~prims:[] env sigma (EConstr.to_constr sigma c) in
   term
 
 let check ~opaque_access ~flags gr =

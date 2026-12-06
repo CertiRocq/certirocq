@@ -23,3 +23,45 @@ val debug_mappings : (Kernames.kername * Kernames.ident) list -> unit
     once the remapping has replaced the constructors and [match]es by them. *)
 val bind_remapping_constants : Environ.env -> Evd.evar_map -> exclude:Kernames.kername list ->
   Certirocq_options.extract_inductives -> EConstr.t -> Evd.evar_map * EConstr.t
+
+(** {6 Quotation}
+
+    The quotation of terms to MetaRocq programs, which the commands of the plugins
+    compile and check: by MetaRocq's quoter, or by the verified reader of .vo files
+    (bootstrap/voreader/plugin), which the certirocq command chooses with --quoting
+    verified. *)
+
+type quoter = bypass:bool -> opaque_access:Global.indirect_accessor ->
+  prims:Pipeline_utils.primitives ->
+  Environ.env -> Evd.evar_map -> Constr.t -> Metarocq_template_plugin.Ast0.Env.program
+
+(** Registers the verified quoter: the plugin of the reader does when it is loaded *)
+val register_verified_quoter : quoter -> unit
+
+(** Chooses the verified quoter (or MetaRocq's, the default), which must be registered
+    when a term is quoted *)
+val set_verified_quoting : bool -> unit
+
+(** The quotation of a term, by the chosen quoter. The constants [prims] are implemented
+    in C: the verified quoter removes their bodies ([Pipeline_utils.strip_prim_bodies]),
+    MetaRocq's leaves it to the caller. *)
+val quote_term_rec : quoter
+
+(** {6 Raw programs}
+
+    The verified quoter gives raw programs: their values stay in the heap of the
+    compiled reader, which the compiled compiler and checker read as they are
+    (runtime/certirocq_raw.h), without copying them to the OCaml heap and back. The OCaml
+    code that reads a program, such as the vanilla compiler, converts it first. *)
+
+(** Whether the program is a raw one. The programs are of type [Ast0.Env.program], of
+    MetaRocq's extraction or of that of the plugins, which are the same. *)
+val is_raw_program : 'program -> bool
+
+(** Registers the conversion of raw programs to the representation of MetaRocq's
+    quotation: the plugin of the reader does *)
+val register_raw_to_ml : (Obj.t -> Obj.t) -> unit
+
+(** The program, as an OCaml value of MetaRocq's representation: a copy of it, if it is
+    a raw one *)
+val ml_program : 'program -> 'program

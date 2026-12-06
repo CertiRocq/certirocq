@@ -180,8 +180,12 @@ let check ~flags prog =
   info "Calling CertiRocq-compiled Coq checker";
   (* let pretty= Pretty.print_program false (Obj.magic (Caml_nat.nat_of_caml_int 100)) (Obj.magic prog) in *)
   (* let _ = info (Caml_bytestring.caml_string_of_bytestring (Obj.magic pretty)) in *)
-  let prog = fix_quoted_program prog in
-  info "Fixed quoted program";
+  (* A raw program, from the verified quoter, is already in the representation of the
+     compiled code, which reads it as it is (certirocqchk_wrapper.c) *)
+  let prog =
+    if Plugin_utils.is_raw_program prog then prog
+    else (let prog = fix_quoted_program (Plugin_utils.ml_program prog) in
+          info "Fixed quoted program"; prog) in
   (* time (str"Compilation with bootstrapped compiler") *)
   error := None;
   let res = certirocqchk_wrapper flags prog in

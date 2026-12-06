@@ -138,3 +138,39 @@ let bind_remapping_constants env sigma ~(exclude : Kernames.kername list)
     let ty = Retyping.get_type_of env sigma f in
     sigma, EConstr.mkLetIn (EConstr.annotR Names.Anonymous, f, ty, EConstr.Vars.lift 1 body))
     (sigma, c) csts
+
+(* Quotation *)
+
+type quoter = bypass:bool -> opaque_access:Global.indirect_accessor ->
+  prims:Pipeline_utils.primitives ->
+  Environ.env -> Evd.evar_map -> Constr.t -> Metarocq_template_plugin.Ast0.Env.program
+
+let verified_quoter : quoter option ref = ref None
+let verified_quoting = ref false
+
+let register_verified_quoter q = verified_quoter := Some q
+let set_verified_quoting b = verified_quoting := b
+
+let quote_term_rec ~bypass ~opaque_access ~prims env sigma c =
+  if not !verified_quoting then
+    Metarocq_template_plugin.Ast_quoter.quote_term_rec ~bypass ~opaque_access env sigma c
+  else
+    match !verified_quoter with
+    | Some q -> q ~bypass ~opaque_access ~prims env sigma c
+    | None ->
+      CErrors.user_err
+        Pp.(str "The verified quotation is not loaded (the plugin rocq-voreader-plugin.plugin).")
+
+(* Raw programs are custom blocks (runtime/certirocq_raw.h) *)
+let is_raw_program p =
+  Obj.is_block (Obj.repr p) && Obj.tag (Obj.repr p) = Obj.custom_tag
+
+let raw_to_ml : (Obj.t -> Obj.t) option ref = ref None
+
+let register_raw_to_ml f = raw_to_ml := Some f
+
+let ml_program p =
+  if not (is_raw_program p) then p
+  else match !raw_to_ml with
+    | Some f -> Obj.obj (f (Obj.repr p))
+    | None -> CErrors.anomaly Pp.(str "A raw program, but no conversion of raw programs.")

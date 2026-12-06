@@ -1,0 +1,7 @@
+; Loader.v loads the verified quoter (the plugin of ..), for the certirocq command
+(rocq.theory
+ (name CertiRocq.VoReader.Plugin)
+ (package rocq-voreader-plugin)
+ (plugins rocq-voreader-plugin.plugin)
+ (theories CertiRocq CertiRocq.VanillaPlugin Stdlib Ltac2 Equations ExtLib
+  MetaRocq.Utils MetaRocq.Common MetaRocq.Template))

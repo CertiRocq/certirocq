@@ -13,3 +13,4 @@
 (package (name rocq-certirocq-cli))
 ; The verified reader of .vo files (bootstrap/voreader)
 (package (name rocq-voreader))
+(package (name rocq-voreader-plugin))

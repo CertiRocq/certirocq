@@ -375,13 +375,14 @@ let quote_term ~opaque_access opts env sigma c =
       bind_remapping_constants env sigma ~exclude opts.extracted_inductives c
     else sigma, c
   in
+  (* constants implemented in C lose their bodies: the verified quoter removes them *)
+  let prims = quote_prims (get_global_prims () @ opts.prims) in
   let time = Unix.gettimeofday() in
-  let term = Metarocq_template_plugin.Ast_quoter.quote_term_rec ~bypass ~opaque_access env sigma (EConstr.to_constr sigma c) in
+  let term = Plugin_utils.quote_term_rec ~bypass ~opaque_access ~prims env sigma (EConstr.to_constr sigma c) in
   let time = (Unix.gettimeofday() -. time) in
   debug_msg debug (Printf.sprintf "Finished quoting in %f s.. compiling to L7." time);
-  (* constants implemented in C lose their bodies *)
-  let prims = quote_prims (get_global_prims () @ opts.prims) in
-  Obj.magic (Pipeline.strip_prim_bodies prims (Obj.magic term))
+  if Plugin_utils.is_raw_program term then term
+  else Obj.magic (Pipeline_utils.strip_prim_bodies prims (Obj.magic term))
 
 let quote ~opaque_access opts gr =
   let env = Global.env () in
@@ -402,27 +403,23 @@ module type CompilerInterface = sig
 end
 
 
-module FixRepr =
-struct
-
 (** The ML value representation of an erased quoted program does not directly match
   the one expected by CertiRocq erase function as singleton inductive types are unboxed,
   we use Obj.t surgery to transform the value.
 
   This involves the transformation of universes sets, constraints sets and the representation
-  of universe values.
-  *)
+  of universe values. [MapRepr] maps the sets of a program, given how to map one: from
+  MetaRocq's quotation to CertiRocq's representation ([FixRepr]), or back ([UnfixRepr]). *)
+module MapRepr (S : sig
+    (* [map_set f s]: the set [s], whose contents [f] maps *)
+    val map_set : (Obj.t -> Obj.t) -> Obj.t -> Obj.t
+  end) =
+struct
 
-let fix_set u =
-  let block = Obj.new_block 0 1 in
-  Obj.set_field block 0 (Obj.magic u);
-  block
+let fix_set u = S.map_set Fun.id (Obj.repr u)
 
 (* A universe (UnivLvl.t) is a non-empty set of level expressions *)
-let fix_univlvl (u : Obj.t) : Obj.t =
-  let block = Obj.new_block 0 1 in
-  Obj.set_field block 0 (fix_set u);
-  block
+let fix_univlvl (u : Obj.t) : Obj.t = S.map_set (S.map_set Fun.id) u
 
 let fix_univ u =
   let open Universes0.Universe in
@@ -453,7 +450,7 @@ let fix_constraint (c : Obj.t) : Obj.t =
             fix_univlvl (Obj.field c 1))
 
 let fix_constraint_set cstrs =
-  fix_set (fix_tree fix_constraint (Obj.repr cstrs))
+  S.map_set (fix_tree fix_constraint) (Obj.repr cstrs)
 
 let fix_term (p : Ast0.term) : Ast0.term =
   let open Ast0 in
@@ -544,14 +541,31 @@ let fix_declarations decls =
   in
   List.map fix_decl decls
 
-let fix_quoted_program (p : Ast0.Env.program) =
-  let ({ Ast0.Env.ulvls = ulvls; declarations = declarations; retroknowledge = retro }, term) = p in
-  let term = fix_term term in
-  let ulvls = fix_ulvls ulvls in
-  let declarations = fix_declarations declarations in
-  { Ast0.Env.ulvls = ulvls; declarations; retroknowledge = retro }, term
+let fix_global_env { Ast0.Env.ulvls = ulvls; declarations = declarations; retroknowledge = retro } =
+  { Ast0.Env.ulvls = fix_ulvls ulvls; declarations = fix_declarations declarations;
+    retroknowledge = retro }
+
+let fix_quoted_program ((env, term) : Ast0.Env.program) =
+  fix_global_env env, fix_term term
 
 end
+
+(* The sets of CertiRocq's representation are in a block, without the proof that they are
+   well-formed (the vanilla compiler, extracted to OCaml), or with it (the compiled ones,
+   whose results [UnfixRepr] maps back) *)
+module FixRepr = MapRepr (struct
+    let map_set f s =
+      let block = Obj.new_block 0 1 in
+      Obj.set_field block 0 (f s);
+      block
+  end)
+
+module UnfixRepr = MapRepr (struct
+    let map_set f s = f (Obj.field s 0)
+  end)
+
+let unfix_program (p : Obj.t) : Obj.t =
+  Obj.repr (UnfixRepr.fix_quoted_program (Obj.obj p))
 
 let fix_opts opts =
   Pipeline_utils.{ opts with erasure_config =
@@ -563,7 +577,7 @@ module MLCompiler : CompilerInterface with
   type name_env = BasicAst.name Term0.M.t
   let compile opts prg =
     let opts = fix_opts opts in
-    Pipeline.compile opts (FixRepr.fix_quoted_program prg)
+    Pipeline.compile opts (FixRepr.fix_quoted_program (Plugin_utils.ml_program prg))
   let printProg prog names (dest : string) (imports : import list) =
     let imports' = List.filter_map (fun i -> match i with
       | FromRelativePath s -> Some ("#include \"" ^ s ^ "\"")
@@ -672,7 +686,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
 
   let generate_glue_only ~opaque_access opts gr =
     let term = quote ~opaque_access opts gr in
-    generate_glue true opts (Ast0.Env.declarations (fst (Obj.magic term)))
+    generate_glue true opts (Ast0.Env.declarations (fst (Plugin_utils.ml_program (Obj.magic term))))
 
   let compiler_executable debug =
     toolchain (fun () ->
@@ -1049,7 +1063,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let options = make_pipeline_options opts in
     (* The vanilla pipeline, whose representation of some types differs from the
        quoter's: as in [compile] *)
-    let p = Pipeline.show_IR options (FixRepr.fix_quoted_program (Obj.magic term)) in
+    let p = Pipeline.show_IR options (FixRepr.fix_quoted_program (Plugin_utils.ml_program (Obj.magic term))) in
     match p with
     | (CompM.Ret prg, dbg) ->
       debug_msg debug "Finished compiling, printing to file.";
@@ -1082,14 +1096,16 @@ module CompileFunctor (CI : CompilerInterface) = struct
         Pp.(Printer.pr_global gr ++ str " is not an inductive type") in
     debug_msg debug "Quoting";
     let time = Unix.gettimeofday() in
-    let term = quote_term_rec ~bypass:true ~opaque_access env sigma (EConstr.to_constr sigma c) in
+    let term = Plugin_utils.ml_program
+        (quote_term_rec ~bypass:true ~opaque_access ~prims:[] env sigma (EConstr.to_constr sigma c)) in
     let time = (Unix.gettimeofday() -. time) in
     debug_msg debug (Printf.sprintf "Finished quoting in %f s.." time);
     (term, name)
 
   let glue_command ~opaque_access opts grs =
     let terms = grs |> List.rev
-                |> List.map (fun gr -> Metarocq_template_plugin.Ast0.Env.declarations (fst (quote ~opaque_access opts gr)))
+                |> List.map (fun gr -> Metarocq_template_plugin.Ast0.Env.declarations
+                               (fst (Plugin_utils.ml_program (quote ~opaque_access opts gr))))
                 |> List.concat |> nub in
     generate_glue true opts (Obj.magic terms)
 

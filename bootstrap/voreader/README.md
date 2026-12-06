@@ -8,6 +8,8 @@ checker. The directory holds:
 - `programs/`: the programs, Rocq libraries that the scripts compile to C (in
   `build/`) with `certirocq emit` (`bootstrap/certirocq`), the command that runs the
   bootstrapped compiler;
+- `plugin/`: the verified quoter of the `certirocq` command (`--quoting verified`),
+  the reader as a plugin (package `rocq-voreader-plugin`);
 - `runtime/`: their C code: the I/O primitives (`voreader_ffi.c`), the arithmetic of
   the fast modes (`remap_int.h`) and the `main` functions;
 - `build_voreader.sh`, `build_vochk.sh`, `run.sh`: the builds and the tests, run from
@@ -100,6 +102,61 @@ options change them:
 - `--no-prop-sub-type`: `Prop` is not a subtype of `Type`.
 - `--indices-matter`: the sorts of the indices count in those of the inductive
   types.
+
+## The verified quoter
+
+With `--quoting verified`, the `certirocq` command (`bootstrap/certirocq`) reads the
+definitions that it compiles, evaluates or checks with the reader, in place of
+MetaRocq's quotation of Rocq's environment:
+
+```sh
+certirocq eval --quoting verified [-Q ...] LIB.vo NAME
+certirocq check --quoting verified [-Q ...] LIB.vo
+```
+
+The command loads the plugin `rocq-voreader-plugin.plugin` (`plugin/`), which
+registers the quoter in the vanilla plugin. The quotation of a constant or of an
+inductive type is a MetaRocq program: the term that refers to it, in the
+environment of its library and of the dependencies of that library, which the
+reader reads from their .vo files (`Libraries.v`): it finds them in Rocq's load
+path and reads each one after its own dependencies. The constants that are
+implemented in C lose their bodies, as with MetaRocq's quotation
+(`Pipeline_utils.strip_prim_bodies`).
+
+The program is a raw one (`runtime/certirocq_raw.h`): it stays in the heap of the
+compiled reader, which an OCaml custom block holds, and the bootstrapped compiler or
+checker reads it from there, as it is, without copying it to the OCaml heap nor
+changing its representation (the compiled programs represent it in the same way).
+Only the OCaml code that reads programs (the vanilla compiler, the glue code) gets a
+copy of it (`Plugin_utils.ml_program`).
+
+- `theories/Libraries.v`: reading a .vo file, finding the file of a library in a
+  load path, and the environment of a library and of its dependencies, given the
+  function that reads files.
+- `plugin/Quote.v`: `quote prims lp dp r`, the program of the reference `r` (built
+  from the names of the environment, so that it does not point to the OCaml
+  arguments) in the environment of the library `dp` in the load path `lp`, without
+  the bodies of the constants `prims`. The dune rule compiles it to C with
+  `certirocq emit`.
+- `plugin/voreader_stubs.c`: runs it and gives its result as a raw program, whose
+  heap the finalizer of the custom block frees; it also copies raw programs to the
+  OCaml heap, keeping their sharing. The C code of the plugin has hidden
+  visibility: the plugins of the bootstrapped compiler and checker define the same
+  symbols.
+- `plugin/voreader_plugin.ml`: passes the primitives, Rocq's load path, the library
+  of the definition and the definition, and registers the copy of raw programs,
+  whose representation it maps back to that of MetaRocq's quotation
+  (`Certirocq.unfix_program`, the inverse of the mapping that the bootstrapped
+  compiler applies to its input). With `VOREADER_COPY=1`, the quoter gives that
+  copy instead of the raw program, to compare them.
+
+The verified quotation only quotes constants and inductive types that are not
+universe polymorphic (not the terms with which `--allow-unsafe-erasure` binds the
+constants of remapped inductive types), from compiled libraries. As it reads all
+the dependencies of the library, `check` checks the whole environment of the
+library and of its dependencies at once. Reading takes about 70 ms per library:
+5 s for the 87 libraries that `tests/cli/Programs.v` needs. `plugin/test.sh`
+compares its results with those of MetaRocq's quotation.
 
 ## Comparison with Rocq, on the .vo files given
 

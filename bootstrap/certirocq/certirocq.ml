@@ -53,6 +53,7 @@ let output = ref None
 let cc = ref None
 let verified = ref false
 let keep = ref None             (* the directory to keep the generated files in *)
+let verified_quoting = ref false (* --quoting verified *)
 (* The flags of check, MetaRocq's checker_flags: Rocq's by default *)
 let check_univs = ref true
 let prop_sub_type = ref true
@@ -80,6 +81,12 @@ let common = [
   "--keep", Arg.String (fun d -> keep := Some (absolute d)),
   "DIR  keep the generated files (C code, objects) in DIR";
   "-v", Arg.Set verbose, " print the commands run and the messages of Rocq";
+  "--quoting", Arg.Symbol (["metarocq"; "verified"], fun q -> verified_quoting := (q = "verified")),
+  " how the definitions are read: by MetaRocq's quotation of Rocq's environment\
+  \ (metarocq, the default), or by the verified reader of .vo files (verified), which\
+  \ reads the library LIB, compiled, and its dependencies from their files, and\
+  \ quotes only constants and inductive types that are not universe polymorphic; check\
+  \ then checks the whole environment of LIB and of its dependencies at once";
 ]
 
 let compile_options = [
@@ -265,6 +272,9 @@ let feeder fb =
     end
   | _ -> ()
 
+(* The plugin of the verified quoter (bootstrap/voreader/plugin) *)
+let reader_loader = "CertiRocq.VoReader.Plugin", "Loader"
+
 (* The arguments of Rocq: the load path and the libraries of -ri, the loader of the
    plugin, and the library, required and imported or, for a source file, the name of
    the library that the toplevel defines *)
@@ -272,6 +282,7 @@ let rocq_args ~loader lib =
   let root, file = loader in
   List.concat_map (fun (f, args) -> f :: args) !rocq_flags @
   ["-rifrom"; root; file] @
+  (if !verified_quoting then ["-rifrom"; fst reader_loader; snd reader_loader] else []) @
   (match lib with
    | Compiled name -> ["-ri"; name]
    | Source (_, name) -> ["-top"; (if name = "" then "Top" else name)])
@@ -299,6 +310,7 @@ let with_library ~loader lib f =
           (match lib with
            | Compiled _ -> ()
            | Source (file, _) -> ignore (Vernac.load_vernac ~echo:false ~check:true ~state file));
+          Plugin_utils.set_verified_quoting !verified_quoting;
           f lib;
           Format.pp_print_flush !Topfmt.std_ft ();
           flush_all ()
@@ -400,6 +412,21 @@ let check lib =
       in
       let checker = Bootstrapped.checker () in
       let globals = checker.module_globals mp in
+      let lib_name = Names.ModPath.to_string mp in
+      if !verified_quoting then begin
+        (* The quotation of any global of the library is its whole environment, with
+           those of its dependencies, which one check checks *)
+        let gr = match List.find_opt (fun gr -> not (Global.is_polymorphic gr)) globals with
+          | Some gr -> gr
+          | None -> die "%s has no definition that is not universe polymorphic" lib_name
+        in
+        (match checker.check ~opaque_access ~flags:(checker_flags ()) gr with
+         | () -> result (Printf.sprintf "Checked %s and its dependencies." lib_name)
+         | exception e when CErrors.noncritical e ->
+           let e = Exninfo.capture e in
+           Feedback.msg_warning (CErrors.iprint e);
+           die "the environment of %s and of its dependencies does not typecheck" lib_name)
+      end else
       let failures =
         List.filter (fun gr ->
             let name = Libnames.string_of_path (Nametab.path_of_global gr) in

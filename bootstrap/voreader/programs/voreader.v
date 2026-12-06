@@ -8,7 +8,7 @@
 From Stdlib Require Import ZArith List Uint63 PrimString.
 From CertiRocq.VanillaPlugin Require Import CertiRocqVanilla.
 From CertiRocq.VoReader Require Import IntMap Cursor Marshal VoFile Schema Schemas Kernel Decode.
-From CertiRocq.VoReader Require Translate Library.
+From CertiRocq.VoReader Require Translate Library Libraries.
 From MetaRocq.Utils Require bytestring.
 Require asthash.
 Import ListNotations.
@@ -473,33 +473,8 @@ Fixpoint print_lines (l : list string) : unit :=
   match l with [] => tt | s :: l => match print s with tt => print_lines l end end.
 
 (* The library and the table of opaque proofs of a .vo file *)
-Definition read_library (path : string) : option (compiled_library * opaque_table) :=
-  let file := of_chunks (read_file path) in
-  match read_vo file with
-  | None => None
-  | Some (_, segs) =>
-    let opaques :=
-      match find_segment "opaques" segs with
-      | None => Some []
-      | Some s =>
-        match read_segment file s with
-        | None => None
-        | Some (root, h, n) => option_map fst (dec_opaque_table h (heap_fuel n) root empty_memo)
-        end
-      end in
-    match find_segment "library" segs, opaques with
-    | Some s, Some t =>
-      match read_segment file s with
-      | None => None
-      | Some (root, h, n) =>
-        match dec_library h (heap_fuel n) root empty_memo with
-        | None => None
-        | Some (c, _) => Some (c, t)
-        end
-      end
-    | _, _ => None
-    end
-  end.
+Definition read_library : string -> option (compiled_library * opaque_table) :=
+  Libraries.parse read_file.
 
 (* The translation of the libraries of the files [paths], each in the environment of
    those before it: the hash of each declaration of the last one *)

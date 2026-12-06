@@ -10,6 +10,7 @@
 #include <caml/callback.h>
 #include <caml/threads.h>
 #include <pthread.h>
+#include "certirocq_raw.h"
 
 extern value body(struct thread_info *);
 
@@ -51,6 +52,7 @@ static size_t checker_stack_size(void) {
 CAMLprim value certirocqchk_wrapper(value flags, value prog) {
   CAMLparam2 (flags, prog);
   struct checker_call c;
+  struct certirocq_raw *raw = certirocq_raw_val(prog);
   pthread_attr_t attr;
   pthread_t thread;
   int created;
@@ -59,8 +61,9 @@ CAMLprim value certirocqchk_wrapper(value flags, value prog) {
   caml_minor_collection();
 
   // Only now that it has been promoted can the argument be read without the root
+  // A raw program is passed as it is: it is not an OCaml value, so it is never a root
   c.flags = flags;
-  c.prog = prog;
+  c.prog = raw != NULL ? raw->program : prog;
   c.res = Val_false;
   c.ran = 0;
 
@@ -74,14 +77,15 @@ CAMLprim value certirocqchk_wrapper(value flags, value prog) {
 
   if (!c.ran) {
     printf("could not run the checker on a large stack, using the current one\n"); fflush(stdout);
-    c.res = run_checker(flags, prog);
+    c.res = run_checker(flags, c.prog);
   }
 
   CAMLreturn(c.res);
 }
 
+// [prog] is not a root: it can be a raw program, and the caller keeps it alive
 static value run_checker(value flags, value prog) {
-  CAMLparam2 (flags, prog);
+  CAMLparam1 (flags);
   CAMLlocal1 (res);
   value closure;
   struct thread_info* tinfo;
