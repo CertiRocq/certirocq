@@ -73,8 +73,17 @@ let quote_environment ~opaque_access grs =
    checked once, from the empty one, each declaration in the environment of the ones
    before it *)
 let check_globals ~opaque_access ~flags grs =
-  if grs <> [] then
-    run_checker ~flags ~env_only:true (quote_environment ~opaque_access grs)
+  if grs <> [] then begin
+    let p = quote_environment ~opaque_access grs in
+    if not (Plugin_utils.is_raw_program p) then begin
+      let ({ Metarocq_template_plugin.Ast0.Env.declarations; _ }, _) =
+        (Obj.magic p : Metarocq_template_plugin.Ast0.Env.program) in
+      Feedback.msg_info
+        Pp.(str "Checking an environment of " ++ int (List.length declarations) ++
+            str " declarations")
+    end;
+    run_checker ~flags ~env_only:true p
+  end
 
 (* The constants and inductive types of the module [mp] and of its submodules, in the
    order of their declarations, with the names the kernel knows them by. Functors are

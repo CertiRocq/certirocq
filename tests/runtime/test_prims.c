@@ -650,24 +650,25 @@ static void test_gc(struct thread_info *ti)
   /* the tests above did collect */
   CHECK(collections - before >= 10);
 
-  /* Many allocations, collecting several times. As in the code CertiRocq
+  /* Many allocations, collecting several times (as many as it takes, which depends
+     on the size of the nursery, LOG_NURSERY_SIZE). As in the code CertiRocq
      generates, the values live across an allocation are kept in a frame. */
   {
     value roots[1];
     struct stack_frame frame = { roots + 1, roots, ti->fp };
-    int start = collections;
+    int start = collections, n;
     ti->fp = &frame;
     roots[0] = Str(ti, "");
-    for (int i = 0; i < 2000; i++) {
+    for (n = 0; n < 2000 || collections - start < 2; n++) {
       t = Str(ti, "ab");
       roots[0] = prim_string_cat(ti, roots[0], t);
     }
     s = roots[0];
     ti->fp = frame.prev;
     CHECK(collections - start >= 2);
-    CHECK(is_int(prim_string_length(s), 4000));
-    CHECK(prim_string_get(s, I(3998)) == I('a')
-          && prim_string_get(s, I(3999)) == I('b'));
+    CHECK(is_int(prim_string_length(s), 2 * n));
+    CHECK(prim_string_get(s, I(2 * n - 2)) == I('a')
+          && prim_string_get(s, I(2 * n - 1)) == I('b'));
   }
 }
 

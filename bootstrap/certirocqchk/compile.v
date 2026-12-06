@@ -88,6 +88,14 @@ Definition certirocqchk (cf : config.checker_flags) (env_only : bool)
 Eval compute in "Compiling MetaRocq's checker".
 Set Warnings "-primitive-turned-into-axiom".
 
+(* The comparisons of MetaRocq (of names, lists, levels) combine those of their components
+   with [compare_cont c d], which CertiRocq compiles as a function: it computes [d] even
+   when [c] decides the result. Inlining it (as its OCaml extraction does, Extraction
+   Inline), the β-reductions of erasure then compute [d] only when [c] is
+   [Eq]. *)
+From MetaRocq.Utils Require MRCompare.
+CertiRocq Extract Inline [ MetaRocq.Utils.MRCompare.compare_cont ].
+
 (* At -O 2, whose optimizations of λANF make the compiled checker faster *)
 CertiRocq Compile --time -O 2 certirocqchk.
 CertiRocq Generate Glue --output "glue" [ ].
