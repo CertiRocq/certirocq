@@ -18,7 +18,9 @@
       approximated as the quoter does ([Type], [Relevant]).
 
     The opaque proofs are discharged (kernel/cooking.ml) and substituted
-    (kernel/mod_subst.ml) as Rocq does when it reads them.
+    (kernel/mod_subst.ml) as Rocq does when it reads them; the private universes of
+    those of universe polymorphic constants are replaced by their least solutions,
+    as the quoter does.
 
     The universe instances of the occurrences of template polymorphic inductive
     types are not those of the kernel's terms (which have none): they are inferred
@@ -496,6 +498,151 @@ Definition kelim (oib : K.one_inductive_body) : allowed_eliminations :=
     end
   end.
 
+(** ** Universe substitutions in kernel terms *)
+
+Definition level_eqb (l l' : K.level) : bool :=
+  match l, l' with
+  | K.LSet, K.LSet => true
+  | K.LGlobal dp p u, K.LGlobal dp' p' u' =>
+    PrimInt63.eqb u u' && pstring_eqb p p' && dirpath_eqb dp dp'
+  | K.LVar n, K.LVar n' => PrimInt63.eqb n n'
+  | _, _ => false
+  end.
+
+Definition subst_instance_levels (f : K.level -> K.level) (u : K.instance) : K.instance :=
+  (fst u, map f (snd u)).
+
+Definition subst_universe (f : K.level -> K.level) (u : K.universe) : K.universe :=
+  map (fun lk => (f (fst lk), snd lk)) u.
+
+Definition subst_sort (f : K.level -> K.level) (s : K.sort) : K.sort :=
+  match s with
+  | K.SrtType u => K.SrtType (subst_universe f u)
+  | K.SrtQSort q u => K.SrtQSort q (subst_universe f u)
+  | s => s
+  end.
+
+(** Vars.subst_univs_level_constr, on the levels (sort qualities are not supported) *)
+Definition subst_univs_level (f : K.level -> K.level) (c : K.constr) : K.constr :=
+  let fix subst (fuel : nat) (u : unit) (c : K.constr) :=
+    match fuel with
+    | O => c
+    | S fuel =>
+      let sub := subst_instance_levels f in
+      match c with
+      | K.Sort s => K.Sort (subst_sort f s)
+      | K.Const c u => K.Const c (sub u)
+      | K.Ind i u => K.Ind i (sub u)
+      | K.Construct c u => K.Construct c (sub u)
+      | K.Case ci u params p r iv c brs =>
+        map_with_binders id (subst fuel) tt (K.Case ci (sub u) params p r iv c brs)
+      | K.Array u elems def ty => map_with_binders id (subst fuel) tt (K.Array (sub u) elems def ty)
+      | c => map_with_binders id (subst fuel) tt c
+      end
+    end in
+  subst (size c) tt c.
+
+(** ** Private universes of opaque proofs
+
+    The opaque proof of a universe polymorphic constant can have private universes
+    (Opaqueproof.PrivatePolymorphic): named levels that are neither universes of the
+    constant nor global ones, with constraints that can mention the universes of the
+    constant, global levels and [Set]. MetaRocq has no such local universes: as its
+    quoter does, each private level [p] is replaced by the least solution of the
+    constraints, the universe [max { l + n | l + n <= p }] of its lower bounds that
+    are not private (through the private ones), or [Set] if there is none. The
+    constraints with [p] on the right then hold, and the ones with [p] on the left
+    are consequences of the constraints of the constant and the global ones, which
+    Rocq keeps when it restricts the constraints of the proof to the universes of
+    its type: the proof is typed in the universes of the constant alone. *)
+
+(** The private levels and their universes, [Set] for [[]] *)
+Definition private_univs : Type := list (K.level * K.universe).
+
+Definition level_assoc {A} (l : K.level) (m : list (K.level * A)) : option A :=
+  option_map snd (find (fun la => level_eqb l (fst la)) m).
+
+(** The universe [s] with the level [l + n] (whether it changes) *)
+Fixpoint universe_join (l : K.level) (n : int) (s : K.universe) : bool * K.universe :=
+  match s with
+  | [] => (true, [(l, n)])
+  | (l', n') :: s' =>
+    if level_eqb l l' then
+      if PrimInt63.leb n n' then (false, s) else (true, (l, n) :: s')
+    else let '(b, s'') := universe_join l n s' in (b, (l', n') :: s'')
+  end.
+
+(** The lower bounds [(l, n)], [l + n <= p], of each private level [p] *)
+Definition private_bounds (privs : list K.level) (cs : K.constraints)
+  : list (K.level * list (K.level * int)) :=
+  map (fun p =>
+         (p, oset_fold (fun '(l, d, r) bs =>
+                          let bs := if level_eqb r p then
+                                      (l, match d with K.Lt => 1%uint63 | _ => 0%uint63 end) :: bs
+                                    else bs in
+                          match d with
+                          | K.Eq => if level_eqb l p then (r, 0%uint63) :: bs else bs
+                          | _ => bs
+                          end) cs [])) privs.
+
+(** A step of the Bellman-Ford iteration: the universes of the private levels from
+    their bounds, in the solution [sol] (whether it changes) *)
+Definition private_step (bounds : list (K.level * list (K.level * int))) (sol : private_univs)
+  : bool * private_univs :=
+  let get p := match level_assoc p sol with Some u => u | None => [] end in
+  let add '(b, s) l n := let '(b', s) := universe_join l n s in (orb b b', s) in
+  let res :=
+    map (fun '(p, bs) =>
+           (p, fold_left (fun acc '(l, n) =>
+                            match level_assoc l bounds with
+                            | Some _ =>
+                              fold_left (fun acc '(l', n') => add acc l' (PrimInt63.add n n'))
+                                (get l) acc
+                            | None => add acc l n
+                            end) bs (false, get p))) bounds in
+  (existsb (fun r => fst (snd r)) res, map (fun r => (fst r, snd (snd r))) res).
+
+Fixpoint private_iterate (fuel : nat) (bounds : list (K.level * list (K.level * int)))
+  (sol : private_univs) : option private_univs :=
+  match fuel with
+  | O => None
+  | S fuel =>
+    let '(changed, sol) := private_step bounds sol in
+    if changed then private_iterate fuel bounds sol else Some sol
+  end.
+
+(** The least solution of the private universes [cs], none if their constraints have
+    a cycle with a strict one (which Rocq rules out): then the proof keeps them (and
+    the checker rejects it) *)
+Definition private_solution (cs : K.context_set) : private_univs :=
+  let privs := omap_fold (fun _ ls acc => oset_fold cons ls acc) (fst cs) [] in
+  match privs with
+  | [] => []
+  | _ =>
+    let bounds := private_bounds privs (snd cs) in
+    match private_iterate (S (S (List.length privs))) bounds (map (fun p => (p, [])) privs) with
+    | Some sol => sol
+    | None => []
+    end
+  end.
+
+Definition delayed_private (d : K.delayed_universes) : private_univs :=
+  match d with
+  | K.PrivateMonomorphic => []
+  | K.PrivatePolymorphic cs => private_solution cs
+  end.
+
+(** The private level [l] as a universe variable, after the [n] universes of the
+    constant *)
+Definition private_var (n : nat) (σ : private_univs) (l : K.level) : K.level :=
+  let fix find j (σ : private_univs) :=
+    match σ with
+    | [] => l
+    | (p, _) :: σ => if level_eqb l p then K.LVar (Uint63.of_Z (Z.of_nat (n + j))) else find (S j) σ
+    end in
+  find O σ.
+
+
 Section Declarations.
 
   Context (kname : K.kername -> Kernames.kername).
@@ -567,13 +714,31 @@ Section Declarations.
                            | None => option_map (map variance) (K.mind_variance mib)
                            end |}.
 
-  (** The constant [cb], whose opaque proof, if any, is [opaque] *)
-  Definition constant_body (opaque : K.opaque -> option K.constr) (cb : K.constant_body)
-    : Env.constant_body :=
+  (** The opaque proof [c] of a constant of [n] universes, with the private universes
+      [σ]: they become the variables after those of the constant, which the
+      substitution of the translation replaces by their universes *)
+  Definition opaque_term (n : nat) (c : K.constr) (σ : private_univs) : Ast.term :=
+    match σ with
+    | [] => term c
+    | _ =>
+      subst_instance_constr
+        (map (fun i => UnivLvl.of_level (Level.lvar i)) (seq 0 n) ++ map (fun pu => ulvl (snd pu)) σ)
+        (term (subst_univs_level (private_var n σ) c))
+    end.
+
+  Definition nunivs (u : K.universes) : nat :=
+    match u with K.Monomorphic => O | K.Polymorphic ctx => List.length (snd (fst ctx)) end.
+
+  (** The constant [cb], whose opaque proof and its private universes, if any, are
+      [opaque] *)
+  Definition constant_body (opaque : K.opaque -> option (K.constr * private_univs))
+    (cb : K.constant_body) : Env.constant_body :=
     {| Env.cst_type := term (K.const_type cb);
        Env.cst_body := match K.const_body cb with
                        | K.Def c => Some (term c)
-                       | K.OpaqueDef o => option_map term (opaque o)
+                       | K.OpaqueDef o =>
+                         option_map (fun cσ => opaque_term (nunivs (K.const_universes cb)) (fst cσ) (snd cσ))
+                           (opaque o)
                        | _ => None
                        end;
        Env.cst_ulvls := ulvls_decl (K.const_universes cb);
@@ -688,15 +853,6 @@ Definition library_universes (c : K.compiled_library) : ContextSet.t :=
     of the constants and inductive types of the section to the variables they are
     abstracted over. *)
 
-Definition level_eqb (l l' : K.level) : bool :=
-  match l, l' with
-  | K.LSet, K.LSet => true
-  | K.LGlobal dp p u, K.LGlobal dp' p' u' =>
-    PrimInt63.eqb u u' && pstring_eqb p p' && dirpath_eqb dp dp'
-  | K.LVar n, K.LVar n' => PrimInt63.eqb n n'
-  | _, _ => false
-  end.
-
 (** UVars.make_instance_subst: the levels of [inst] are replaced by the variables *)
 Definition instance_subst (inst : list K.level) (l : K.level) : K.level :=
   let fix find i ls :=
@@ -705,39 +861,6 @@ Definition instance_subst (inst : list K.level) (l : K.level) : K.level :=
     | l' :: ls => if level_eqb l l' then K.LVar i else find (PrimInt63.add i 1) ls
     end in
   find 0%uint63 inst.
-
-Definition subst_instance_levels (f : K.level -> K.level) (u : K.instance) : K.instance :=
-  (fst u, map f (snd u)).
-
-Definition subst_universe (f : K.level -> K.level) (u : K.universe) : K.universe :=
-  map (fun lk => (f (fst lk), snd lk)) u.
-
-Definition subst_sort (f : K.level -> K.level) (s : K.sort) : K.sort :=
-  match s with
-  | K.SrtType u => K.SrtType (subst_universe f u)
-  | K.SrtQSort q u => K.SrtQSort q (subst_universe f u)
-  | s => s
-  end.
-
-(** Vars.subst_univs_level_constr, on the levels (sort qualities are not supported) *)
-Definition subst_univs_level (f : K.level -> K.level) (c : K.constr) : K.constr :=
-  let fix subst (fuel : nat) (u : unit) (c : K.constr) :=
-    match fuel with
-    | O => c
-    | S fuel =>
-      let sub := subst_instance_levels f in
-      match c with
-      | K.Sort s => K.Sort (subst_sort f s)
-      | K.Const c u => K.Const c (sub u)
-      | K.Ind i u => K.Ind i (sub u)
-      | K.Construct c u => K.Construct c (sub u)
-      | K.Case ci u params p r iv c brs =>
-        map_with_binders id (subst fuel) tt (K.Case ci (sub u) params p r iv c brs)
-      | K.Array u elems def ty => map_with_binders id (subst fuel) tt (K.Array (sub u) elems def ty)
-      | c => map_with_binders id (subst fuel) tt c
-      end
-    end in
-  subst (size c) tt c.
 
 Definition named_id (d : K.named_declaration) : K.id :=
   match d with K.NLocalAssum na _ | K.NLocalDef na _ _ => fst na end.
@@ -982,15 +1105,29 @@ Definition subst_mps_list (substs : list K.substitution) (c : K.constr) : K.cons
 (** The opaque proofs of the table [t] of the library [dp], discharged and
     substituted (Library.access_opaque_table) *)
 (** The table of opaque proofs [t], by their indices *)
-Definition opaque_map (t : K.opaque_table) : IntMap.tree K.constr :=
+Definition opaque_map (t : K.opaque_table) : IntMap.tree (K.constr * K.delayed_universes) :=
   fst (fold_left (fun '(m, i) p =>
-                    (match p with Some (c, _) => IntMap.set m i c | None => m end,
+                    (match p with Some cu => IntMap.set m i cu | None => m end,
                      PrimInt63.add i 1)) t (IntMap.Leaf, 0%uint63)).
 
-Definition table_opaque (dp : K.dirpath) (t : IntMap.tree K.constr) (o : K.opaque) : option K.constr :=
+(** The universes of the private levels [σ] of an opaque proof, discharged as it is
+    (their bounds can be universes of the sections) *)
+Definition cook_private (infos : list K.cooking_info) (σ : private_univs) : private_univs :=
+  match σ with
+  | [] => []
+  | _ =>
+    fold_right (fun (info : K.cooking_info) σ =>
+                  let f := instance_subst (snd (K.abstr_ausubst (snd info))) in
+                  map (fun pu => (fst pu, subst_universe f (snd pu))) σ) σ infos
+  end.
+
+Definition table_opaque (dp : K.dirpath) (t : IntMap.tree (K.constr * K.delayed_universes))
+  (o : K.opaque) : option (K.constr * private_univs) :=
   if dirpath_eqb (K.op_library o) dp then
     match IntMap.get t (K.op_index o) with
-    | Some c => Some (subst_mps_list (K.op_substs o) (cook_opaque (K.op_discharge o) c))
+    | Some (c, d) =>
+      Some (subst_mps_list (K.op_substs o) (cook_opaque (K.op_discharge o) c),
+            cook_private (K.op_discharge o) (delayed_private d))
     | None => None
     end
   else None.

@@ -24,7 +24,7 @@ Record env := {
   (* The template polymorphic inductive types *)
   env_templ : KernameMap.t TemplateInst.template_info;
   (* The tables of opaque proofs of the libraries *)
-  env_opaques : list (K.dirpath * IntMap.tree K.constr);
+  env_opaques : list (K.dirpath * IntMap.tree (K.constr * K.delayed_universes));
   env_universes : ContextSet.t;
   env_retroknowledge : Retroknowledge.t }.
 
@@ -55,8 +55,9 @@ Definition add_decl (kn : K.kername) (kn' : kername) (d : Env.global_decl) (e : 
 
 (** The opaque proofs, from the tables of the libraries, as Rocq forces them
     (Opaqueproof.force_proof): abstracted over the sections closed after them
-    (discharged), then with the module substitutions of their constants applied *)
-Definition opaque (e : env) (o : K.opaque) : option K.constr :=
+    (discharged), then with the module substitutions of their constants applied; with
+    the universes of their private levels (Translate.private_univs) *)
+Definition opaque (e : env) (o : K.opaque) : option (K.constr * Translate.private_univs) :=
   match find (fun '(dp, _) => Translate.dirpath_eqb dp (K.op_library o)) (env_opaques e) with
   | Some (dp, t) => Translate.table_opaque dp t o
   | None => None
