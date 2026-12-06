@@ -114,15 +114,23 @@ let obj_z (o : Obj.t) : Obj.t = Obj.repr (bin_z (Obj.obj o))
 
 open Kernames
 
-let rec modpath = function
-  | MPfile dp -> MPfile dp
+(* The names are returned as they are when they hold no number (as the paths of files),
+   or a number that both representations share (0), so that those that the plugins
+   share (certirocq*_plugin_wrapper.ml) stay shared: the compiled code compares them
+   in constant time when they are physically equal *)
+let rec modpath m =
+  match m with
+  | MPfile _ -> m
   | MPbound (dp, id, i) -> MPbound (dp, id, nat i)
-  | MPdot (mp, id) -> MPdot (modpath mp, id)
+  | MPdot (mp, id) -> let mp' = modpath mp in if mp' == mp then m else MPdot (mp', id)
 
-let kername ((mp, id) : kername) : kername = (modpath mp, id)
+let kername ((mp, id) as kn : kername) : kername =
+  let mp' = modpath mp in if mp' == mp then kn else (mp', id)
 
-let inductive { inductive_mind; inductive_ind } =
-  { inductive_mind = kername inductive_mind; inductive_ind = nat inductive_ind }
+let inductive ({ inductive_mind; inductive_ind } as ind) =
+  let kn = kername inductive_mind and i = nat inductive_ind in
+  if kn == inductive_mind && i == inductive_ind then ind
+  else { inductive_mind = kn; inductive_ind = i }
 
 let projection { proj_ind; proj_npars; proj_arg } =
   { proj_ind = inductive proj_ind; proj_npars = nat proj_npars; proj_arg = nat proj_arg }
