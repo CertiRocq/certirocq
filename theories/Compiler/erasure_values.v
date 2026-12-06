@@ -1624,6 +1624,43 @@ Proof.
     destruct prim as [? []]; cbn in hh |- *; trivial.
 Qed.
 
+(** *** β-reduction *)
+
+From MetaRocq.Erasure.Optimizations Require ESpecRel EBetaCorrect.
+
+(* [Gv] relates values with the same spine *)
+Lemma Gv_mkApps_inv Σ Σ' h args w :
+  ~~ EAst.isApp h -> ESpecRel.Gv Σ Σ' (EAst.mkApps h args) w ->
+  exists h' args', w = EAst.mkApps h' args' /\ ESpecRel.Gv Σ Σ' h h' /\
+    Forall2 (ESpecRel.Gv Σ Σ') args args'.
+Proof.
+  intros hna. revert w. induction args as [|a args IH] using rev_ind; intros w hv.
+  - exists w, []. split; [reflexivity|]. split; [exact hv|constructor].
+  - rewrite EAstUtils.mkApps_app in hv. cbn in hv.
+    inversion hv as [| | | | | | | | | |f f' a0 a' hf ha]; subst.
+    destruct (IH _ hf) as (h' & args' & -> & hh & hargs).
+    exists h', (args' ++ [a']). split; [now rewrite EAstUtils.mkApps_app|].
+    split; [exact hh|]. apply Forall2_app; [exact hargs|now constructor].
+Qed.
+
+Lemma betared_step Σ0 Σ Σ' v0 v v' :
+  vrel Σ0 (form_unboxed Σ0) (headed head_lazy) v0 v -> ESpecRel.Gv Σ Σ' v v' ->
+  vrel Σ0 (form_unboxed Σ0) (headed head_lazy) v0 v'.
+Proof.
+  intros h hv.
+  apply (vrel_step Σ0 (form_unboxed Σ0) _ (headed head_lazy) _ (ESpecRel.Gv Σ Σ')) with v;
+    [| | |exact h|exact hv].
+  - intros ind c params ts t t' _ _ [[ha ->]|[ha ->]] hs.
+    + exists [t']. split; [left; split; [exact ha|reflexivity]|]. now constructor.
+    + inversion hs; subst. exists args'. split; [right; split; [exact ha|reflexivity]|assumption].
+  - intros [[] p] t' hs; cbn in hs |- *; now inversion hs.
+  - intros t t' (h0 & args & -> & hh) hs.
+    apply Gv_mkApps_inv in hs as (h' & args' & -> & hh' & _);
+      [|destruct h0; cbn in hh |- *; easy].
+    exists h', args'. split; [reflexivity|].
+    destruct h0; cbn in hh; try contradiction; inversion hh'; subst; cbn; trivial.
+Qed.
+
 (** ** The passes on programs *)
 
 From MetaRocq.ErasurePlugin.transforms Require RebuildWfEnv GuardedToUnguardedFix RemoveParams
@@ -1781,6 +1818,13 @@ Section Passes.
     exact (consts_to_values_step Σ0 v0 v hP).
   Qed.
 
+  Lemma sim_betared efl hasapp :
+    sim (@EBetaCorrect.betared_transformation efl hasapp)
+      (fun p v => st_unboxed v) (fun p v => st_unboxed v).
+  Proof.
+    apply sim_obseq. intros p pr v v' _ hP _ obs. exact (betared_step Σ0 _ _ v0 v v' hP obs).
+  Qed.
+
   Lemma sim_optional {env term eval} b tr (S : Transform.program env term -> term -> Prop) :
     (b = true -> sim tr S S) -> sim (@ETransform.optional_self_transform env term eval b tr) S S.
   Proof. destruct b; [intros h; exact (h eq_refl)|intros _; apply sim_skipped]. Qed.
@@ -1873,11 +1917,11 @@ Section Passes.
   Qed.
 
   Lemma sim_post econf opts :
-    enable_unsafe econf = no_unsafe_passes -> cse_only opts ->
+    inductives_extraction (enable_unsafe econf) = false -> cse_only opts ->
     sim (certirocq_post_metarocq_pipeline econf opts)
       (fun p v => st_lazy p.1 v) (fun p v => st_fun v).
   Proof.
-    destruct econf as [unsafe ? ? ? ? ?]. intros hunsafe hopts. cbn in hunsafe. subst unsafe.
+    destruct econf as [[? extr ?] ? ? ? ? ?]. intros hunsafe hopts. cbn in hunsafe. subst extr.
     rewrite /certirocq_post_metarocq_pipeline. cbv zeta.
     cbn [Erasure.no_unsafe_passes Erasure.make_unsafe_passes Erasure.betared
       Erasure.inductives_extraction Erasure.enable_unsafe].
@@ -1885,7 +1929,8 @@ Section Passes.
     eapply sim_compose; [|apply sim_lazy].
     eapply sim_compose; [|apply sim_consts].
     eapply sim_compose; [|apply sim_lbox_optimizations; exact hopts].
-    eapply sim_compose; [|apply sim_skipped].
+    eapply sim_compose; [|apply sim_betared].
+    eapply sim_compose; [|apply sim_betared].
     eapply sim_compose; [|apply sim_skipped].
     eapply sim_compose; [|apply sim_unbox].
     apply sim_rebuild.
@@ -1980,7 +2025,7 @@ Section Passes.
 
   Lemma sim_erasure_pipeline econf opts :
     ∥ WcbvEval.value Σ0 v0 ∥ ->
-    enable_typed_erasure econf = false -> enable_unsafe econf = no_unsafe_passes ->
+    enable_typed_erasure econf = false -> inductives_extraction (enable_unsafe econf) = false ->
     cse_only opts ->
     sim (erasure_pipeline econf opts)
       (fun p v => p.1 = [] /\ p.2.1 = Σ0 /\ v = v0) (fun p v => st_fun v).
@@ -1999,7 +2044,7 @@ End Passes.
     erased program evaluates to a value that has the shape of the value of the Rocq program. *)
 Theorem erased_value (o : Options) (p : Ast.Env.program) hwt hmap v0 :
   enable_typed_erasure (erasure_config o) = false ->
-  enable_unsafe (erasure_config o) = no_unsafe_passes ->
+  inductives_extraction (enable_unsafe (erasure_config o)) = false ->
   Pipeline_utils.inductives_mapping o = [] ->
   cse_only (lbox_optimizations o) ->
   eval_template_program_mapping (Pipeline_utils.inductives_mapping o, p) v0 ->

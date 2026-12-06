@@ -77,7 +77,7 @@ Valid options:\n\
 --time                     : Time the main compilation phases.\n\
 --time-anf                 : Time LambdaANF optimization subphases.\n\
 --anf-variant N            : Select an experimental LambdaANF pipeline variant.\n\
---allow-unsafe-erasure     : Allow unsafe MetaRocq erasure passes: unboxing, inductive extraction and beta-reduction.\n\
+--allow-unverified-remappings : Allow remapping inductive types to constants (CertiRocq Extract Inductive To Constants). That the constants behave as the constructors and eliminators of the inductive type is not verified.\n\
 --typed-erasure            : Use MetaRocq typed erasure and dearging.\n\
 --lbox-opt NAME            : Enable a verified LambdaBox optimisation of MetaRocq after erasure (repeatable): specialize (instance specialisation), cse (common subexpression elimination), iota (generalised iota), case_id (identity cases), fix_eta, case_fun, let_fun (LambdaBox simplifications), lift_constants (lifting closed constructor values to constants), or all. cse is slow on large terms (e.g. unary numbers). Not supported by CompileIO.\n\
 --bypass-qed               : Allow quotation to inspect Qed-opaque constants.\n\
@@ -99,7 +99,7 @@ See https://github.com/CertiRocq/certirocq/wiki/The-CertiRocq-plugin for more de
 (** The constants that [CertiRocq Extract Inductive To Constants] maps constructors and
     eliminators to are bound in front of the program to compile, as
     [let _ := c1 in ... let _ := cn in p], when the remapping is enabled
-    (--allow-unsafe-erasure).
+    (--allow-unverified-remappings).
 
     The remapping happens after erasure, which keeps only the declarations that the
     program uses: without these bindings, constants that the program does not mention

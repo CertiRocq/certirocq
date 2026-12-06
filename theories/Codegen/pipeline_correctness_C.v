@@ -234,7 +234,7 @@ Definition verified_options (o : Options) : Prop :=
   Pipeline_utils.inductives_mapping o = [] /\
   (* The untyped erasure, without the unsafe passes *)
   enable_typed_erasure (erasure_config o) = false /\
-  enable_unsafe (erasure_config o) = no_unsafe_passes /\
+  inductives_extraction (enable_unsafe (erasure_config o)) = false /\
   (* No [Unbox Constructors]: their layout is not that of OCaml *)
   unboxed_ctors o = [] /\
   (* Of the λ□ optimisations, at most the common subexpression elimination, which keeps the

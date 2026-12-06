@@ -211,8 +211,8 @@ CertiRocq Generate Glue --output "glue_sha_fast" [ bool, list ].
 
 (* Eval compute in "Compiling lazy factorial (using unsafe passes)".
 
-CertiRocq Compile --allow-unsafe-erasure --output-suffix "_default" lazy_factorial.
-CertiRocq Compile --allow-unsafe-erasure -O 0 --output-suffix "_O0" lazy_factorial.
-CertiRocq Compile --allow-unsafe-erasure --cps --output-suffix "_cps" lazy_factorial.
+CertiRocq Compile --allow-unverified-remappings --output-suffix "_default" lazy_factorial.
+CertiRocq Compile --allow-unverified-remappings -O 0 --output-suffix "_O0" lazy_factorial.
+CertiRocq Compile --allow-unverified-remappings --cps --output-suffix "_cps" lazy_factorial.
 
 CertiRocq Generate Glue --output "glue_lazy_factorial" [ bool, list ]. *)

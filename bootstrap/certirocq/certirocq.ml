@@ -112,9 +112,10 @@ let compile_options = [
   \ are axioms, which is enough for proofs, which erasure removes, but not for a\
   \ computation (check always checks them, with their bodies)";
   "--time", Arg.Unit (fun () -> add_compiler_arg O.TIME), " time the phases of CertiRocq";
-  "--allow-unsafe-erasure", Arg.Unit (fun () -> add_compiler_arg O.UNSAFE_ERASURE),
-  " allow the unsafe passes of erasure, which the remapping of inductive types to\
-  \ constants (CertiRocq Extract Inductive To Constants) needs";
+  "--allow-unverified-remappings", Arg.Unit (fun () -> add_compiler_arg O.UNVERIFIED_REMAPPINGS),
+  " allow remapping inductive types to constants (CertiRocq Extract Inductive To Constants):\
+  \ that the constants behave as the constructors and eliminators of the inductive type is not\
+  \ verified";
 ]
 
 let cc_options = [

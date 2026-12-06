@@ -119,7 +119,7 @@ Corollary CertiRocq_pipeline_string (next_id : positive) (dbg : bool) (o : Optio
   direct o = true ->
   wf_eprogram (certirocq_flags env_flags) (erased_program o p hwt hmap) ->
   enable_typed_erasure (erasure_config o) = false ->
-  enable_unsafe (erasure_config o) = Erasure.no_unsafe_passes ->
+  inductives_extraction (enable_unsafe (erasure_config o)) = false ->
   Pipeline_utils.inductives_mapping o = [] ->
   ErasureFirstorder.axiom_free p.1 ->
   ∥ @Typing.typing config.extraction_checker_flags (Ast.Env.empty_ext p.1) [] p.2

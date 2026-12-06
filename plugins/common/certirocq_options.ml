@@ -1,7 +1,7 @@
 type command_args =
  | TYPED_ERASURE
  | NO_INLINING
- | UNSAFE_ERASURE
+ | UNVERIFIED_REMAPPINGS
  | BYPASS_QED
  | CPS
  | TIME
@@ -42,7 +42,7 @@ type lbox_optimizations =
 type options =
   { typed_erasure : bool;
     no_inlining : bool;
-    unsafe_erasure : bool;
+    unverified_remappings : bool;
     bypass_qed : bool;
     cps : bool;
     time : bool;
@@ -145,7 +145,8 @@ let check_verified o =
   in
   if o.cps then refuse "the CPS translation (--cps)";
   if o.typed_erasure then refuse "the typed erasure (--typed-erasure)";
-  if o.unsafe_erasure then refuse "the unsafe erasure (--allow-unsafe-erasure)";
+  if o.unverified_remappings then
+    refuse "the remapping of inductive types to constants (--allow-unverified-remappings)";
   if o.prims <> [] then refuse "extracting constants to C (Extract Constants)";
   if { o.lbox_opts with common_subexpressions = false } <> no_lbox_optimizations then
     refuse "a LambdaBox optimisation other than the common subexpression elimination (--lbox-opt)";
@@ -154,7 +155,7 @@ let check_verified o =
 let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : options =
   { typed_erasure = false;
     no_inlining = false;
-    unsafe_erasure = false;
+    unverified_remappings = false;
     bypass_qed = false;
     cps = false;
     time = false;
@@ -183,7 +184,7 @@ let make_options ~build_dir ~inductives_mapping ~extracted_inductives
     | [] -> o
     | TYPED_ERASURE :: xs -> aux {o with typed_erasure = true} xs
     | NO_INLINING :: xs -> aux {o with no_inlining = true} xs
-    | UNSAFE_ERASURE :: xs -> aux {o with unsafe_erasure = true} xs
+    | UNVERIFIED_REMAPPINGS :: xs -> aux {o with unverified_remappings = true} xs
     | BYPASS_QED :: xs -> aux {o with bypass_qed = true} xs
     | CPS :: xs -> aux {o with cps = true} xs
     | TIME :: xs -> aux {o with time = true} xs

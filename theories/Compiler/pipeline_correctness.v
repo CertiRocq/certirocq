@@ -783,7 +783,7 @@ Qed.
     the representation of inductive values. *)
 Lemma erasure_obseq_firstorder (o : Options) (p : Ast.Env.program) hwt hmap i u args v v_er :
   enable_typed_erasure (erasure_config o) = false ->
-  enable_unsafe (erasure_config o) = no_unsafe_passes ->
+  inductives_extraction (enable_unsafe (erasure_config o)) = false ->
   Pipeline_utils.inductives_mapping o = [] ->
   ErasureFirstorder.axiom_free p.1 ->
   ∥ @Template.Typing.typing config.extraction_checker_flags (Ast.Env.empty_ext p.1) [] p.2
@@ -827,7 +827,7 @@ Theorem CertiRocq_pipeline_firstorder (next_id : positive) (dbg : bool) (o : Opt
   wf_eprogram (certirocq_flags env_flags) (erased_program o p hwt hmap) ->
   (* Only the verified erasure passes are used, without inductive mappings *)
   enable_typed_erasure (erasure_config o) = false ->
-  enable_unsafe (erasure_config o) = no_unsafe_passes ->
+  inductives_extraction (enable_unsafe (erasure_config o)) = false ->
   Pipeline_utils.inductives_mapping o = [] ->
   (* The source program computes a value of a first-order inductive type *)
   ErasureFirstorder.axiom_free p.1 ->

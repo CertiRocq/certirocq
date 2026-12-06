@@ -1,7 +1,7 @@
 type command_args =
  | TYPED_ERASURE
  | NO_INLINING
- | UNSAFE_ERASURE
+ | UNVERIFIED_REMAPPINGS
  | BYPASS_QED
  | CPS
  | TIME
@@ -42,7 +42,7 @@ type lbox_optimizations =
 type options =
   { typed_erasure : bool;
     no_inlining : bool;
-    unsafe_erasure : bool;
+    unverified_remappings : bool;
     bypass_qed : bool;
     cps : bool;
     time : bool;

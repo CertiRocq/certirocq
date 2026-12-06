@@ -293,14 +293,16 @@ let make_options (l : command_args list) (pr : prim list) (fname : string) : opt
     ~extracted_inductives:(get_global_inductives_constant_mapping ())
     l pr fname
 
-let make_unsafe_passes b =
+(* The only unsafe pass of CertiRocq's erasure is the extraction of inductive types to
+   constants (--allow-unverified-remappings): it is not verified that the constants behave
+   as the constructors and eliminators of the inductive type. The post-pipeline
+   ([certirocq_post_metarocq_pipeline]) always runs the unboxing and the beta-reductions,
+   which are verified, and ignores these two flags. *)
+let unsafe_passes inductives_extraction =
   let open Erasure0 in
-  { unboxing = b;
-    betared = b;
-    inductives_extraction = b }
-
-let all_unsafe_passes = make_unsafe_passes true
-let no_unsafe_passes = make_unsafe_passes false
+  { unboxing = false;
+    betared = false;
+    inductives_extraction }
 
 let quote_inductives_mapping l =
   List.map (fun (hd, (na, cstrs)) -> (hd, (bytestring_of_string na, List.map (fun i -> coq_nat_of_int i) cstrs))) l
@@ -329,7 +331,7 @@ let make_pipeline_options (opts : options) =
   let erasure_config =
       Erasure0.({
         enable_typed_erasure = opts.typed_erasure;
-        enable_unsafe = if opts.unsafe_erasure then all_unsafe_passes else no_unsafe_passes;
+        enable_unsafe = unsafe_passes opts.unverified_remappings;
         dearging_config = default_dearging_config;
         inlining = not (opts.no_inlining);
         inlined_constants = Obj.magic (get_global_inlinings_mapping ());
@@ -370,7 +372,7 @@ let quote_term ~opaque_access opts env sigma c =
   (* With the remapping of inductives, the constants that it introduces come first (see
      [Plugin_utils.bind_remapping_constants]) *)
   let sigma, c =
-    if opts.unsafe_erasure then
+    if opts.unverified_remappings then
       let exclude = List.map (fun ((kn, _), _, _) -> kn) (get_global_prims () @ opts.prims) in
       bind_remapping_constants env sigma ~exclude opts.extracted_inductives c
     else sigma, c

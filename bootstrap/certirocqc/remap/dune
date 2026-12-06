@@ -1,8 +1,8 @@
 ; The unverified-remap variant of the bootstrapped compiler: the compiler, compiled to C
 ; as in .., but with its numbers (nat, positive, N, Z) remapped to integers of
-; arbitrary size (plugins/plugin/RemapBig.v, runtime/remap_big.h), which needs the
-; unsafe erasure. Its plugin, rocq-certirocqc.remap-plugin, is built from the sources
-; of .., but for Repr, which converts the numbers of its inputs and outputs.
+; arbitrary size (plugins/plugin/RemapBig.v, runtime/remap_big.h), which needs
+; --allow-unverified-remappings. Its plugin, rocq-certirocqc.remap-plugin, is built from
+; the sources of .., but for Repr, which converts the numbers of its inputs and outputs.
 
 ; As in .., the theories that the rule below needs, relative to this directory
 (rule
@@ -22,15 +22,13 @@
      -v
      "roots=%{workspace_root}/theories/Compiler/pipeline.vo %{workspace_root}/theories/Common/Pipeline_utils.vo")))))
 
-; The compilation of .., with the remapping
-; At -O 2, whose inlining specializes the eliminators of the numbers to their branches,
-; instead of passing them closures (as it does at -O 1, for a few of them)
+; The compilation of .., with the remapping, at the same optimization level
 (rule
  (targets compile.v)
  (deps ../compile.v)
  (action
   (system
-   "sed 's/^CertiRocq Compile --time -O [0-9]* certirocqc\\./(* The numbers are integers of arbitrary size, and the bytes compared in C *)\\nFrom CertiRocq.Plugin Require Import RemapBig PrimBytes.\\nCertiRocq Compile --time -O 2 --allow-unsafe-erasure certirocqc./' ../compile.v > compile.v && grep -q RemapBig compile.v")))
+   "sed 's/^\\(CertiRocq Compile --time -O [0-9]*\\) certirocqc\\./(* The numbers are integers of arbitrary size, the bytes compared in C *)\\nFrom CertiRocq.Plugin Require Import RemapBig PrimBytes.\\n\\1 --allow-unverified-remappings certirocqc./' ../compile.v > compile.v && grep -q RemapBig compile.v")))
 
 (rule
  (targets

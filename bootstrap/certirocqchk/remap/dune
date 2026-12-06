@@ -1,18 +1,16 @@
 ; The unverified-remap variant of the bootstrapped checker: MetaRocq's checker, compiled
 ; to C as in .., but with its numbers (nat, positive, N, Z) remapped to integers of
-; arbitrary size (plugins/plugin/RemapBig.v, runtime/remap_big.h), which needs the
-; unsafe erasure. Its plugin, rocq-certirocqchk.remap-plugin, is built from the sources
-; of .., but for Repr, which converts the numbers of the programs that it checks.
+; arbitrary size (plugins/plugin/RemapBig.v, runtime/remap_big.h), which needs
+; --allow-unverified-remappings. Its plugin, rocq-certirocqchk.remap-plugin, is built from
+; the sources of .., but for Repr, which converts the numbers of the programs that it checks.
 
-; The compilation of .., with the remapping
-; At -O 2, whose inlining specializes the eliminators of the numbers to their branches,
-; instead of passing them closures (as it does at -O 1, for a few of them)
+; The compilation of .., with the remapping, at the same optimization level
 (rule
  (targets compile.v)
  (deps ../compile.v)
  (action
   (system
-   "sed 's/^CertiRocq Compile --time -O [0-9]* certirocqchk\\./(* The numbers are integers of arbitrary size, and the bytes compared in C *)\\nFrom CertiRocq.Plugin Require Import RemapBig PrimBytes.\\nCertiRocq Compile --time -O 2 --allow-unsafe-erasure certirocqchk./' ../compile.v > compile.v && grep -q RemapBig compile.v")))
+   "sed 's/^\\(CertiRocq Compile --time -O [0-9]*\\) certirocqchk\\./(* The numbers are integers of arbitrary size, the bytes compared in C *)\\nFrom CertiRocq.Plugin Require Import RemapBig PrimBytes.\\n\\1 --allow-unverified-remappings certirocqchk./' ../compile.v > compile.v && grep -q RemapBig compile.v")))
 
 (rule
  (targets

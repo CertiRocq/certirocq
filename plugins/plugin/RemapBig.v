@@ -1,6 +1,6 @@
 (* The natural and binary numbers nat, positive, N and Z remapped to integers of
    arbitrary size, small ones unboxed and big ones computed by GMP (runtime/remap_big.h):
-   requiring this library makes CertiRocq compile them so, with --allow-unsafe-erasure,
+   requiring this library makes CertiRocq compile them so, with --allow-unverified-remappings,
    instead of as trees of constructors. The bootstrapped compiler and checker of the
    unverified-remap variant are compiled with it (bootstrap/*/remap).
 
@@ -12,7 +12,7 @@
      application of its eliminator to the scrutinee and to the branches, as functions of
      the arguments of their constructors (a constant constructor's branch takes one
      argument, which it ignores): [CertiRocq Extract Inductive To Constants], applied by
-     the erasure pipeline when it is given --allow-unsafe-erasure.
+     the erasure pipeline when it is given --allow-unverified-remappings.
    - The usual operations on these types (Pos.add, Z.compare, Nat.sub, ...) are
      implemented in C, by [CertiRocq Register], so that they do not go through the
      constructors and eliminators. Those that can return a new big number allocate it,

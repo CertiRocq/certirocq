@@ -134,10 +134,9 @@ Program Definition certirocq_post_metarocq_pipeline econf (opts : Optimizations.
        Inlining.inline_transformation efl' final_wcbv_flags
          (extracted_constants econf.(extracted_inductives)) eq_refl eq_refl ▷
        Inlining.forget_inlining_info_transformation efl' final_wcbv_flags) ▷
-  (* Heuristically do it twice for more beta-normal terms *)
-  ETransform.optional_self_transform econf.(enable_unsafe).(Erasure.betared)
-    (EBetaCorrect.betared_transformation efl' (hasapp := eq_refl) ▷
-     EBetaCorrect.betared_transformation efl' (hasapp := eq_refl)) ▷
+  (* β-reduction (verified), heuristically twice for more β-normal terms *)
+  EBetaCorrect.betared_transformation efl' (hasapp := eq_refl) ▷
+  EBetaCorrect.betared_transformation efl' (hasapp := eq_refl) ▷
   (* The optional λ□ optimisations: [efl'] is [EExtraFlags.extra_env_flags] and
      [final_wcbv_flags] is [EImplementBox.block_wcbv_flags], by conversion *)
   Optimizations.optimize_transforms (certirocq_optimizations opts) ▷
@@ -155,7 +154,7 @@ Qed.
 Next Obligation.
 Proof.
   (* The input of the optimisations: [efl'] is [EExtraFlags.extra_env_flags] *)
-  destruct (betared (enable_unsafe econf)), (Optimizations.specialize_instances opts); cbn in *;
+  destruct (Optimizations.specialize_instances opts); cbn in *;
     first [exact H | exact (proj1 H) | tauto].
 Qed.
 

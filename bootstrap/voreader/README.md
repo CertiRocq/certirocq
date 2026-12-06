@@ -158,7 +158,7 @@ after a declaration that does not typecheck, without it, and reports all of them
   copy instead of the raw program, to compare them.
 
 The verified quotation only quotes constants and inductive types (not the terms with
-which `--allow-unsafe-erasure` binds the constants of remapped inductive types),
+which `--allow-unverified-remappings` binds the constants of remapped inductive types),
 from compiled libraries. As Rocq's `Evd.fresh_global` does for MetaRocq's quotation, it
 gives a universe polymorphic one an instance of fresh levels, which it declares in the
 universes of the program with the constraints of the definition on them

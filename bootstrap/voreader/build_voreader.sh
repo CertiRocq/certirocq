@@ -39,8 +39,8 @@ reader() {
   prefixed "$c" "$obj" "$prefix"
 }
 reader voreader voreader_
-# --allow-unsafe-erasure enables the remapping of the inductive types to constants
-reader voreader_fast voreader_fast_ --allow-unsafe-erasure -ri remap_nat
+# --allow-unverified-remappings enables the remapping of the inductive types to constants
+reader voreader_fast voreader_fast_ --allow-unverified-remappings -ri remap_nat
 
 # shellcheck disable=SC2086
 $CC -o build/voreader build/voreader_main.o build/voreader.main.o build/voreader_fast.main.o \

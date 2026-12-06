@@ -14,7 +14,7 @@
      application of its eliminator to the scrutinee and to the branches, as functions of
      the arguments of their constructors (a constant constructor's branch takes one
      argument, which it ignores): [CertiRocq Extract Inductive To Constants], applied by
-     the erasure pipeline when it is given --allow-unsafe-erasure.
+     the erasure pipeline when it is given --allow-unverified-remappings.
    - The usual operations on these types (Pos.add, Z.compare, ...) are implemented in C
      on the integers (remap_int.c), by [CertiRocq Register], so that they do not go
      through the constructors and eliminators.

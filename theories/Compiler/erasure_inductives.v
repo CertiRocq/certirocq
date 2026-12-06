@@ -321,13 +321,14 @@ Ltac unfold_post_pass :=
        ConstsToValues.consts_to_values_transformation EConstantsToValues.consts_to_values_program
        ImplementLazyForce.implement_lazy_force_transformation
        EImplementLazyForce.implement_lazy_force_program
-       ImplementBox.implement_box_transformation EImplementBox.implement_box_program].
+       ImplementBox.implement_box_transformation EImplementBox.implement_box_program
+       EBetaCorrect.betared_transformation EBeta.betared_program].
 
 Lemma post_pipeline_shapes econf opts :
-  enable_unsafe econf = no_unsafe_passes ->
+  inductives_extraction (enable_unsafe econf) = false ->
   keeps_shapes (certirocq_post_metarocq_pipeline econf opts).
 Proof.
-  destruct econf as [unsafe ? ? ? ? ?]. intros hunsafe. cbn in hunsafe. subst unsafe.
+  destruct econf as [[? extr ?] ? ? ? ? ?]. intros hunsafe. cbn in hunsafe. subst extr.
   unfold certirocq_post_metarocq_pipeline.
   have ho := optimize_shapes opts.
   (* The λ□ optimisations, by [optimize_shapes] *)
@@ -338,9 +339,11 @@ Proof.
   - unfold_post_pass.
     shape_by_lookup (EUnboxing.lookup_env_map_snd (EEnvMap.GlobalContextMap.global_decls p.1)
                        (EUnboxing.unbox_decl p.1) kn).
-  (* The unsafe passes are skipped *)
+  (* The extraction of inductive types (unsafe) is skipped *)
   - exact id.
-  - exact id.
+  (* β-reduction, twice *)
+  - unfold_post_pass. shape_by_lookup (EBetaCorrect.lookup_env_betared p.1 kn).
+  - unfold_post_pass. shape_by_lookup (EBetaCorrect.lookup_env_betared p.1 kn).
   (* Constants to values *)
   - unfold_post_pass.
     shape_by_lookup (EUnboxing.lookup_env_map_snd p.1
@@ -376,7 +379,7 @@ Qed.
 
 Theorem erased_program_shape (o : Options) (p : Ast.Env.program) hwt hmap kn sh :
   enable_typed_erasure (erasure_config o) = false ->
-  enable_unsafe (erasure_config o) = no_unsafe_passes ->
+  inductives_extraction (enable_unsafe (erasure_config o)) = false ->
   Pipeline_utils.inductives_mapping o = [] ->
   erased_shape (erased_program o p hwt hmap).1 kn = Some sh -> template_shape p.1 kn = Some sh.
 Proof.
