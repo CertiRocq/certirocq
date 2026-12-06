@@ -6,7 +6,7 @@ open Ast0
 open Toplevel0
 open Pipeline_utils
 
-external certirocqchk_wrapper : Ast0.Env.program -> bool = "certirocqchk_wrapper"
+external certirocqchk_wrapper : Config0.checker_flags -> Ast0.Env.program -> bool = "certirocqchk_wrapper"
 let info s = Feedback.msg_info (Pp.str s)
 
 let msg_info s =
@@ -14,10 +14,19 @@ let msg_info s =
   Feedback.msg_info (str s)
   
 let _ = Callback.register "rocq_msg_info" msg_info
-let user_error s = 
-  CErrors.user_err (str (Caml_bytestring.caml_string_of_bytestring s))
-  
+(* The compiled code calls it on a thread of its own, where an exception would not be
+   caught: the error is raised once the code has returned *)
+let error = ref None
+
+let user_error s =
+  if !error = None then error := Some (Caml_bytestring.caml_string_of_bytestring s)
+
 let _ = Callback.register "rocq_user_error" user_error
+
+let raise_error () =
+  match !error with
+  | None -> ()
+  | Some s -> error := None; CErrors.user_err (str s)
 
 let msg_debug s = 
   Feedback.msg_debug (str (Caml_bytestring.caml_string_of_bytestring s))
@@ -167,13 +176,15 @@ let fix_quoted_program (p : Ast0.Env.program) =
   let declarations = fix_declarations declarations in
   { Ast0.Env.ulvls = ulvls; declarations; retroknowledge = retro }, term
 
-let check prog =
+let check ~flags prog =
   info "Calling CertiRocq-compiled Coq checker";
   (* let pretty= Pretty.print_program false (Obj.magic (Caml_nat.nat_of_caml_int 100)) (Obj.magic prog) in *)
   (* let _ = info (Caml_bytestring.caml_string_of_bytestring (Obj.magic pretty)) in *)
   let prog = fix_quoted_program prog in
   info "Fixed quoted program";
   (* time (str"Compilation with bootstrapped compiler") *)
-  let res = certirocqchk_wrapper prog in
+  error := None;
+  let res = certirocqchk_wrapper flags prog in
   info "CertiRocq Checker ran";
+  raise_error ();
   res

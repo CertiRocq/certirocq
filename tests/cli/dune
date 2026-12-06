@@ -9,7 +9,7 @@
 ; the vanilla plugin, whose interfaces it needs.
 (rocq.theory
  (name CertiRocq.Tests.cli)
- (modules Programs Benchmarks)
+ (modules Programs Benchmarks Flags)
  (theories Stdlib Flocq MenhirLib compcert CertiRocq.Tests.lib))
 
 (rule
@@ -19,6 +19,7 @@
   run.sh
   Programs.vo
   Benchmarks.vo
+  Flags.vo
   source/Programs.v
   (glob_files expected/*.txt)
   %{bin:certirocq}

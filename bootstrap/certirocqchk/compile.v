@@ -19,11 +19,25 @@ From MetaRocq.ErasurePlugin Require Import Erasure.
 (*   sq. destruct H; split; eauto. destruct p0; split; eauto. eapply BDToPCUIC.infering_typing; tea. eapply w. constructor. *)
 (* Qed. *)
 
-#[local,program] Instance assume_normalization {nor} : @PCUICSN.Normalization config.default_checker_flags nor.
+(* The checker takes its flags (MetaRocq's config.checker_flags) from the command: the
+   default ones are Rocq's (config.default_checker_flags), but Rocq's libraries need the
+   eta rules for functions and primitive records (with_eta, as MetaRocq UnsafeCheck),
+   and Rocq's options -indices-matter and -type-in-type change two others (indices_matter
+   and check_univs); prop_sub_type is MetaRocq's. Only Rocq's flags are verified. *)
+
+(* Normalization needs the universes to be checked: without them (-type-in-type), it
+   is assumed, as with them *)
+Definition normalizing (cf : config.checker_flags) : @PCUICSN.normalizing_flags cf :=
+  match config.check_univs as b return config.check_univs = b -> _ with
+  | true => fun e => @PCUICSN.Build_normalizing_flags cf e
+  | false => fun _ => todo "normalization without checking the universes"
+  end eq_refl.
+
+#[local,program] Instance assume_normalization {cf nor} : @PCUICSN.Normalization cf nor.
 Next Obligation. todo "we should write a Template Monad program to prove normalization for the particular program being inferred, rather than axiomatizing it". Qed.
 #[local] Existing Instance PCUICSN.normalization.
 
-Program Definition infer_and_pretty_print_template_program (cf := config.default_checker_flags) {guard : abstract_guard_impl}
+Program Definition infer_and_pretty_print_template_program {cf : config.checker_flags} {guard : abstract_guard_impl}
   {nor : normalizing_flags}
   (p : Ast.Env.program) φ
   : string + string :=
@@ -38,11 +52,13 @@ Program Definition infer_and_pretty_print_template_program (cf := config.default
     inr ("Type error: " ^ string_of_type_error Σ e ^ ", while checking " ^ id)
   end.
 
-Definition certirocqchk (p : Template.Ast.Env.program) : bool :=
+(* [certirocqchk cf p]: whether [p] is well-typed, with the flags [cf] *)
+Definition certirocqchk (cf : config.checker_flags) (p : Template.Ast.Env.program) : bool :=
   let () := msg_info "running type checking on whole program" in
-  match infer_and_pretty_print_template_program 
-    (guard := Erasure.fake_guard_impl) 
-    (nor := PCUICSN.default_normalizing)
+  match infer_and_pretty_print_template_program
+    (cf := cf)
+    (guard := Erasure.fake_guard_impl)
+    (nor := normalizing cf)
     p Levels.Monomorphic_ctx with
   | inl ty => let () := msg_notice ty in true
   | inr err => let () := user_error err in false

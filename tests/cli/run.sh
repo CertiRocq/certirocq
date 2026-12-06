@@ -127,6 +127,14 @@ expect_output eval_source_demo1 eval_source_demo1 eval source/Programs.v demo1
 
 expect_output check_Programs check_Programs check Programs.vo
 expect_output check_source_Programs check_source_Programs check source/Programs.v
+# The flags of the checker: Flags.v needs --eta and --type-in-type, and fails with
+# --indices-matter or --no-prop-sub-type (without --type-in-type, which does not check
+# the universes at all)
+expect_error check_Flags "2 of the 8 definitions" check Flags.vo
+expect_output check_Flags_flags check_Flags_flags check --eta --type-in-type Flags.vo
+expect_output check_Flags_no_check_univs check_Flags_flags check --eta --no-check-univs Flags.vo
+expect_error check_Flags_indices_matter "Flags.index_type: Type error" check --eta --indices-matter Flags.vo
+expect_error check_Flags_prop_sub_type "Flags.prop_type: Type error" check --eta --no-prop-sub-type Flags.vo
 
 # Compilation
 

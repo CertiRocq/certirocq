@@ -11,7 +11,8 @@ type compiler = {
 
 type checker = {
   module_globals : Names.ModPath.t -> Names.GlobRef.t list;
-  check : opaque_access:Global.indirect_accessor -> Names.GlobRef.t -> unit;
+  check : opaque_access:Global.indirect_accessor ->
+          flags:Config0.checker_flags -> Names.GlobRef.t -> unit;
 }
 
 let the_compiler = ref None

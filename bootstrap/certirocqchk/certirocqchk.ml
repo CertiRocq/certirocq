@@ -9,6 +9,19 @@ open Metarocq_template_plugin.Ast_quoter
 open AstCommon
 open Plugin_utils
 
+type flag = Eta | Indices_matter | Type_in_type | No_prop_sub_type
+
+let checker_flags flags =
+  let open Config0 in
+  List.fold_left (fun f -> function
+      | Eta -> { f with with_eta = true }
+      | Indices_matter -> { f with indices_matter = true }
+      | Type_in_type -> { f with check_univs = false }
+      | No_prop_sub_type -> { f with prop_sub_type = false })
+    { check_univs = true; prop_sub_type = true; indices_matter = false;
+      lets_in_constructor_types = true; with_eta = false }
+    flags
+
 let quote ~opaque_access gr =
   let env = Global.env () in
   let sigma = Evd.from_env env in
@@ -22,10 +35,10 @@ let quote ~opaque_access gr =
                ~bypass:true ~opaque_access env sigma (EConstr.to_constr sigma c) in
   term
 
-let check ~opaque_access gr =
+let check ~opaque_access ~flags gr =
   (* Quote Coq term *)
   let p = quote ~opaque_access gr in
-  let b = Certirocqchk_plugin_wrapper.check (Obj.magic p) (* Go through a type equality *) in
+  let b = Certirocqchk_plugin_wrapper.check ~flags (Obj.magic p) (* Go through a type equality *) in
   if b then () else CErrors.user_err Pp.(str"The program does not typecheck")
 
 (* The constants and inductive types of the module [mp] and of its submodules, in the
@@ -56,12 +69,12 @@ and module_globals mp =
   | Declarations.NoFunctor struc -> structure_globals mp struc
   | Declarations.MoreFunctor _ -> []
 
-let check_module ~opaque_access mp =
+let check_module ~opaque_access ~flags mp =
   let globals = module_globals mp in
   let failures =
     List.filter (fun gr ->
         let name = Printer.pr_global gr in
-        match check ~opaque_access gr with
+        match check ~opaque_access ~flags gr with
         | () -> Feedback.msg_notice Pp.(name ++ str ": ok"); false
         | exception e when CErrors.noncritical e ->
           let e = Exninfo.capture e in

@@ -12,13 +12,24 @@ open Certirocq
 open G_certirocq_vanilla
 }
 
+(* The flags of the checker (Certirocqchk.checker_flags): --eta, --indices-matter,
+   --type-in-type (or --no-check-univs), --no-prop-sub-type *)
+VERNAC ARGUMENT EXTEND chk_flags
+| [ "--eta" chk_flags(l) ] -> { Certirocqchk.Eta :: l }
+| [ "--indices-matter" chk_flags(l) ] -> { Certirocqchk.Indices_matter :: l }
+| [ "--type-in-type" chk_flags(l) ] -> { Certirocqchk.Type_in_type :: l }
+| [ "--no-check-univs" chk_flags(l) ] -> { Certirocqchk.Type_in_type :: l }
+| [ "--no-prop-sub-type" chk_flags(l) ] -> { Certirocqchk.No_prop_sub_type :: l }
+| [ ] -> { [] }
+END
+
 VERNAC COMMAND EXTEND CertiRocqCheck CLASSIFIED AS QUERY STATE opaque_access
-| [ "CertiRocqCheck" global(gr) ] -> {
+| [ "CertiRocqCheck" chk_flags(l) global(gr) ] -> {
     let gr = Nametab.global gr in
-    Certirocqchk.check gr
+    Certirocqchk.check ~flags:(Certirocqchk.checker_flags l) gr
   }
-| [ "CertiRocqCheck" "Module" global(m) ] -> {
-    Certirocqchk.check_module (Nametab.locate_module m)
+| [ "CertiRocqCheck" "Module" chk_flags(l) global(m) ] -> {
+    Certirocqchk.check_module ~flags:(Certirocqchk.checker_flags l) (Nametab.locate_module m)
   }
 (* | [ "CertiRocqCheck" "--help" ] -> { *)
     (* Feedback.msg_info (str help_msg) *)

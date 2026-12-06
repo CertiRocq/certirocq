@@ -14,10 +14,19 @@ let msg_info s =
   Feedback.msg_info (str s)
   
 let _ = Callback.register "rocq_msg_info" msg_info
-let user_error s = 
-  CErrors.user_err (str (Caml_bytestring.caml_string_of_bytestring s))
-  
+(* The compiled code calls it on a thread of its own, where an exception would not be
+   caught: the error is raised once the code has returned *)
+let error = ref None
+
+let user_error s =
+  if !error = None then error := Some (Caml_bytestring.caml_string_of_bytestring s)
+
 let _ = Callback.register "rocq_user_error" user_error
+
+let raise_error () =
+  match !error with
+  | None -> ()
+  | Some s -> error := None; CErrors.user_err (str s)
 
 let msg_debug s = 
   Feedback.msg_debug (str (Caml_bytestring.caml_string_of_bytestring s))
@@ -195,7 +204,9 @@ let compile opts prog =
   let prog = fix_quoted_program prog in
   info "Fixed quoted program";
   (* time (str"Compilation with bootstrapped compiler") *)
+  error := None;
   let res = certirocq_pipeline opts prog in
   info "Certirocq pipeline ran";
+  raise_error ();
   (* print_obj 10 (Obj.repr (fst res)); *)
   res

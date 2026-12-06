@@ -28,8 +28,10 @@ type checker = {
   module_globals : Names.ModPath.t -> Names.GlobRef.t list;
   (** The constants and inductive types of a module (or of the library being
       defined) and of its submodules, in the order of their declarations *)
-  check : opaque_access:Global.indirect_accessor -> Names.GlobRef.t -> unit;
-  (** Checks a global, and fails if it does not typecheck *)
+  check : opaque_access:Global.indirect_accessor ->
+          flags:Config0.checker_flags -> Names.GlobRef.t -> unit;
+  (** Checks a global, and fails if it does not typecheck, with the flags [flags] of
+      MetaRocq's checker *)
 }
 
 val register_compiler : compiler -> unit

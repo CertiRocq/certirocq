@@ -53,6 +53,11 @@ let output = ref None
 let cc = ref None
 let verified = ref false
 let keep = ref None             (* the directory to keep the generated files in *)
+(* The flags of check, MetaRocq's checker_flags: Rocq's by default *)
+let check_univs = ref true
+let prop_sub_type = ref true
+let indices_matter = ref false
+let eta = ref false
 let build_dir = ref "."         (* the directory of the C code of emit *)
 let glue = ref None             (* the file name of the glue code of emit *)
 (* The options of the compiler, in order: a later one overrides an earlier one, as
@@ -106,6 +111,23 @@ let only_compile = [
   "EXE  the executable (default: NAME); with emit, of one definition: FILE, the base\
   \ name of the C files";
 ]
+
+let only_check = [
+  "--eta", Arg.Set eta,
+  " the eta rules for functions and primitive records, as MetaRocq UnsafeCheck: they\
+  \ are not verified, but Rocq's libraries need them";
+  "--indices-matter", Arg.Set indices_matter,
+  " the indices of inductive types count in their universes, as Rocq's -indices-matter";
+  "--type-in-type", Arg.Clear check_univs,
+  " do not check the universes, as Rocq's -type-in-type";
+  "--no-check-univs", Arg.Clear check_univs, " the same as --type-in-type";
+  "--no-prop-sub-type", Arg.Clear prop_sub_type, " Prop is not a subtype of Type";
+]
+
+let checker_flags () =
+  { Config0.check_univs = !check_univs;
+    prop_sub_type = !prop_sub_type; indices_matter = !indices_matter;
+    lets_in_constructor_types = true; with_eta = !eta }
 
 let only_emit = [
   "-d", Arg.String (fun d -> build_dir := d), "DIR  the directory of the C code (default: .)";
@@ -381,7 +403,7 @@ let check lib =
       let failures =
         List.filter (fun gr ->
             let name = Libnames.string_of_path (Nametab.path_of_global gr) in
-            match checker.check ~opaque_access gr with
+            match checker.check ~opaque_access ~flags:(checker_flags ()) gr with
             | () -> result (name ^ ": ok"); false
             | exception e when CErrors.noncritical e ->
               let e = Exninfo.capture e in
@@ -435,7 +457,7 @@ let () =
   let argv = Array.to_list Sys.argv in
   let help () =
     print_endline (Arg.usage_string
-                     (Arg.align (common @ compile_options @ cc_options @ only_compile @ only_emit))
+                     (Arg.align (common @ compile_options @ cc_options @ only_compile @ only_emit @ only_check))
                      usage);
     exit 0
   in
@@ -449,7 +471,7 @@ let () =
           | "compile" -> compile_options @ cc_options @ only_compile
           | "eval" -> compile_options @ cc_options
           | "emit" -> compile_options @ only_compile @ only_emit
-          | _ -> []))
+          | _ -> only_check))
     in
     (try
        Arg.parse_argv ~current:(ref 0) (Array.of_list (prog :: rest)) specs
