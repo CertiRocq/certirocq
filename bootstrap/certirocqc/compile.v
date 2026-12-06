@@ -8,5 +8,7 @@ From CertiRocq.CertiRocqC.Compiler Require Import CertiRocqC.
 
 Set Warnings "-primitive-turned-into-axiom".
 
-CertiRocq Compile --time -O 1 certirocqc.
+(* At -O 2, whose optimizations of λANF make the compiled compiler faster (it compiles
+   itself about 20 % faster than at -O 1) *)
+CertiRocq Compile --time -O 2 certirocqc.
 CertiRocq Generate Glue --output "glue" [ ].
