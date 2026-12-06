@@ -10,7 +10,7 @@
  (deps ../compile.v)
  (action
   (system
-   "sed 's/^\\(CertiRocq Compile --time -O [0-9]*\\) certirocqchk\\./(* The numbers are integers of arbitrary size, the bytes compared in C *)\\nFrom CertiRocq.Plugin Require Import RemapBig PrimBytes.\\n\\1 --allow-unverified-remappings certirocqchk./' ../compile.v > compile.v && grep -q RemapBig compile.v")))
+   "sed 's/^\\(CertiRocq Compile --time -O [0-9]*\\) certirocqchk\\./(* The numbers are integers of arbitrary size, the bytestrings primitive strings, the bytes compared in C *)\\nFrom CertiRocq.Plugin Require Import RemapBig RemapString PrimBytes.\\n\\1 --allow-unverified-remappings certirocqchk./' ../compile.v > compile.v && grep -q RemapBig compile.v")))
 
 (rule
  (targets

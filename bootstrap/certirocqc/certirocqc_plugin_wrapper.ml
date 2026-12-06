@@ -117,7 +117,7 @@ let idents : (Bs.t * int) BsTbl.t = BsTbl.create 4096
 let share_ident_h (s : Bs.t) : Bs.t * int =
   match BsTbl.find_opt idents s with
   | Some p -> p
-  | None -> let p = (s, BsHash.hash s) in BsTbl.add idents s p; p
+  | None -> let p = (Repr.bytestring s, BsHash.hash s) in BsTbl.add idents s p; p
 
 let share_ident s = fst (share_ident_h s)
 
@@ -305,4 +305,4 @@ let compile opts prog =
   info "Certirocq pipeline ran";
   raise_error ();
   (* print_obj 10 (Obj.repr res); *)
-  Repr.cprogram res, log
+  Repr.cprogram res, Repr.out_bytestring log

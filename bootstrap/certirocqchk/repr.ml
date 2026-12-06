@@ -4,3 +4,6 @@
 
 let reads_raw_programs = true
 let program p = p
+
+(* Bytestrings are lists of bytes, as in the extracted code *)
+let bytestring s = s

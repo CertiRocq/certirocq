@@ -120,7 +120,7 @@ let idents : (Bs.t * int) BsTbl.t = BsTbl.create 4096
 let share_ident_h (s : Bs.t) : Bs.t * int =
   match BsTbl.find_opt idents s with
   | Some p -> p
-  | None -> let p = (s, BsHash.hash s) in BsTbl.add idents s p; p
+  | None -> let p = (Repr.bytestring s, BsHash.hash s) in BsTbl.add idents s p; p
 
 let share_ident s = fst (share_ident_h s)
 
@@ -272,7 +272,7 @@ let fix_quoted_program (p : Ast0.Env.program) =
 
 (* MetaRocq's dirpath of a library: its identifiers, innermost first, as Ast_quoter *)
 let quote_dirpath dp =
-  List.map (fun id -> Caml_bytestring.bytestring_of_caml_string (Names.Id.to_string id))
+  List.map (fun id -> Repr.bytestring (Caml_bytestring.bytestring_of_caml_string (Names.Id.to_string id)))
     (Names.DirPath.repr dp)
 
 let check ~flags ~env_only ?library prog =

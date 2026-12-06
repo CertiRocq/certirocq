@@ -6,3 +6,7 @@ let reads_raw_programs = true
 let options o = o
 let program p = p
 let cprogram r = r
+
+(* Bytestrings are lists of bytes, as in the extracted code *)
+let bytestring s = s
+let out_bytestring s = s

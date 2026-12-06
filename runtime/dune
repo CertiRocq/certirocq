@@ -115,6 +115,7 @@
   (certirocq_gmp.h as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gmp.h)
   (prim_bytes.h as coq/user-contrib/CertiRocq/Plugin/runtime/prim_bytes.h)
   (remap_big.h as coq/user-contrib/CertiRocq/Plugin/runtime/remap_big.h)
+  (remap_string.h as coq/user-contrib/CertiRocq/Plugin/runtime/remap_string.h)
   (gc_stack.c as coq/user-contrib/CertiRocq/Plugin/runtime/gc_stack.c)
   (certirocq_gc.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gc.c)
   (certirocq_run_main.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_run_main.c)
