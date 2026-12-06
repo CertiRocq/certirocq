@@ -59,6 +59,7 @@ let check_univs = ref true
 let prop_sub_type = ref true
 let indices_matter = ref false
 let eta = ref false
+let scope = ref Bootstrapped.Closure (* --scope *)
 let build_dir = ref "."         (* the directory of the C code of emit *)
 let glue = ref None             (* the file name of the glue code of emit *)
 (* The options of the compiler, in order: a later one overrides an earlier one, as
@@ -85,8 +86,9 @@ let common = [
   " how the definitions are read: by MetaRocq's quotation of Rocq's environment\
   \ (metarocq, the default), or by the verified reader of .vo files (verified), which\
   \ reads the library LIB, compiled, and its dependencies from their files, and\
-  \ quotes only constants and inductive types that are not universe polymorphic; check\
-  \ then checks the whole environment of LIB and of its dependencies at once";
+  \ quotes only constants and inductive types (giving a universe polymorphic one an\
+  \ instance of its own); check then checks the whole environment of LIB and of its\
+  \ dependencies at once";
 ]
 
 let compile_options = [
@@ -129,6 +131,16 @@ let only_check = [
   " do not check the universes, as Rocq's -type-in-type";
   "--no-check-univs", Arg.Clear check_univs, " the same as --type-in-type";
   "--no-prop-sub-type", Arg.Clear prop_sub_type, " Prop is not a subtype of Type";
+  "--scope", Arg.Symbol (["closure"; "library"; "all"], fun s ->
+      scope := (match s with
+          | "library" -> Bootstrapped.Library
+          | "all" -> Bootstrapped.All
+          | _ -> Bootstrapped.Closure)),
+  " the declarations checked: closure, those of the library and of its dependencies\
+  \ that it needs (the default; with --quoting verified, as all); library, only those\
+  \ of the library, the others being trusted, as Rocq when it compiles the library and\
+  \ rocqchk -norec; all, those of the library and of all its dependencies, as rocqchk\
+  \ (needs --quoting verified)";
 ]
 
 let checker_flags () =
@@ -415,7 +427,7 @@ let check lib =
       let lib_name = Names.ModPath.to_string mp in
       (* One check of the environment of the library: its declarations and those of its
          dependencies, each once *)
-      match checker.check_globals ~opaque_access ~flags:(checker_flags ()) globals with
+      match checker.check_scope ~opaque_access ~flags:(checker_flags ()) ~scope:!scope mp globals with
       | () -> result (Printf.sprintf "Checked %d definitions of %s." (List.length globals) lib_name)
       | exception e when CErrors.noncritical e ->
         let e = Exninfo.capture e in

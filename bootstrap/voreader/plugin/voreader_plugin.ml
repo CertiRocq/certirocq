@@ -36,19 +36,17 @@ let loadpath () =
 let copy = Sys.getenv_opt "VOREADER_COPY" = Some "1"
 
 let quoter ~bypass:_ ~opaque_access:_ ~prims env sigma c : Ast0.Env.program =
-  let gr, u =
+  (* The instance of a universe polymorphic reference is not passed: the reader gives it
+     one of its own (Quote.v) *)
+  let gr =
     match Constr.kind c with
-    | Constr.Const (kn, u) -> GlobRef.ConstRef kn, u
-    | Constr.Ind (ind, u) -> GlobRef.IndRef ind, u
+    | Constr.Const (kn, _) -> GlobRef.ConstRef kn
+    | Constr.Ind (ind, _) -> GlobRef.IndRef ind
     | _ ->
       CErrors.user_err
         Pp.(str "The verified quotation quotes only constants and inductive types, not " ++
             Printer.pr_constr_env env sigma c ++ str ".")
   in
-  if not (UVars.Instance.is_empty u) then
-    CErrors.user_err
-      Pp.(str "The verified quotation does not quote universe polymorphic " ++
-          Printer.pr_global gr ++ str ".");
   let lib = ModPath.dp (match gr with
       | GlobRef.ConstRef kn -> Constant.modpath kn
       | GlobRef.IndRef (mind, _) -> MutInd.modpath mind

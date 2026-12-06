@@ -24,6 +24,16 @@ type compiler = {
   (** Evaluates a definition of a first-order type, and returns its value *)
 }
 
+(** The declarations that the check of a library checks, in its environment:
+    - [Closure]: those of the library and of its dependencies that it needs (with the
+      verified quotation, whose environment is the whole of the library and of its
+      dependencies, as [All]);
+    - [Library]: those of the library, the others being trusted, as Rocq's kernel when
+      it compiles the library, and rocqchk -norec;
+    - [All]: those of the library and of all its dependencies, as rocqchk (only with
+      the verified quotation) *)
+type scope = Closure | Library | All
+
 type checker = {
   module_globals : Names.ModPath.t -> Names.GlobRef.t list;
   (** The constants and inductive types of a module (or of the library being
@@ -32,11 +42,14 @@ type checker = {
           flags:Config0.checker_flags -> Names.GlobRef.t -> unit;
   (** Checks a global, and fails if it does not typecheck, with the flags [flags] of
       MetaRocq's checker *)
-  check_globals : opaque_access:Global.indirect_accessor ->
-                  flags:Config0.checker_flags -> Names.GlobRef.t list -> unit;
-  (** Checks globals and their dependencies, and fails at the first declaration that
-      does not typecheck: their environment is checked once, from the empty one, each
-      declaration in the environment of the ones before it *)
+  check_scope : opaque_access:Global.indirect_accessor ->
+                flags:Config0.checker_flags -> scope:scope ->
+                Names.ModPath.t -> Names.GlobRef.t list -> unit;
+  (** [check_scope ~scope mp globals] checks the globals [globals] of the module [mp]
+      and their dependencies, the declarations that [scope] selects: their environment
+      is checked once, from the empty one, each declaration in the environment of the
+      ones before it. A declaration that does not typecheck is left out, and the check
+      goes on; then it fails, with all of them. *)
 }
 
 val register_compiler : compiler -> unit

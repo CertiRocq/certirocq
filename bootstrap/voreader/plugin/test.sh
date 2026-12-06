@@ -31,17 +31,31 @@ eval_ok() {
 eval_ok "$CLI/Programs.vo" demo1
 eval_ok "$CLI/Programs.vo" list_sum
 eval_ok CertiRocq.Tests.cli.Benchmarks binom
+# A universe polymorphic definition, to which the reader gives an instance
+eval_ok "$CLI/Programs.vo" poly_demo
+
+# The check of the declarations of a library alone, the others trusted, in the
+# environment of the library and of all its dependencies
+# shellcheck disable=SC2086
+if "$CERTIROCQ" check --quoting verified --scope library $FLAGS "$CLI/Programs.vo" > "$TMP/check.out" 2> "$TMP/check.err" \
+    && cmp -s "$TMP/check.out" "$CLI/expected/check_Programs.txt"; then
+    check "check --scope library" ok
+else
+    check "check --scope library" failed; cat "$TMP/check.out" "$TMP/check.err" >&2
+fi
 
 # The same C code with both quotations
-for q in metarocq verified; do
-    mkdir "$TMP/$q"
-    # shellcheck disable=SC2086
-    "$CERTIROCQ" emit --quoting "$q" $FLAGS -d "$TMP/$q" "$CLI/Programs.vo" demo2 > /dev/null 2> "$TMP/emit.$q.err" \
-        || cat "$TMP/emit.$q.err" >&2
+for d in demo2 poly_demo; do
+    for q in metarocq verified; do
+        mkdir -p "$TMP/$q"
+        # shellcheck disable=SC2086
+        "$CERTIROCQ" emit --quoting "$q" $FLAGS -d "$TMP/$q" "$CLI/Programs.vo" "$d" > /dev/null 2> "$TMP/emit.$q.err" \
+            || cat "$TMP/emit.$q.err" >&2
+    done
+    if cmp -s "$TMP/metarocq/CertiRocq.Tests.cli.Programs.$d.c" "$TMP/verified/CertiRocq.Tests.cli.Programs.$d.c"; then
+        check "emit $d" ok
+    else
+        check "emit $d" failed
+    fi
 done
-if cmp -s "$TMP/metarocq/CertiRocq.Tests.cli.Programs.demo2.c" "$TMP/verified/CertiRocq.Tests.cli.Programs.demo2.c"; then
-    check "emit demo2" ok
-else
-    check "emit demo2" failed
-fi
 exit $FAILED

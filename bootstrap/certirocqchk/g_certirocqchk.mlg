@@ -23,13 +23,22 @@ VERNAC ARGUMENT EXTEND chk_flags
 | [ ] -> { [] }
 END
 
+(* The declarations that CertiRocqCheck Module checks (Certirocqchk.scope): --closure
+   (the default), --library, --all *)
+VERNAC ARGUMENT EXTEND chk_scope
+| [ "--closure" ] -> { Certirocqchk.Closure }
+| [ "--library" ] -> { Certirocqchk.Library }
+| [ "--all" ] -> { Certirocqchk.All }
+| [ ] -> { Certirocqchk.Closure }
+END
+
 VERNAC COMMAND EXTEND CertiRocqCheck CLASSIFIED AS QUERY STATE opaque_access
 | [ "CertiRocqCheck" chk_flags(l) global(gr) ] -> {
     let gr = Nametab.global gr in
     Certirocqchk.check ~flags:(Certirocqchk.checker_flags l) gr
   }
-| [ "CertiRocqCheck" "Module" chk_flags(l) global(m) ] -> {
-    Certirocqchk.check_module ~flags:(Certirocqchk.checker_flags l) (Nametab.locate_module m)
+| [ "CertiRocqCheck" "Module" chk_flags(l) chk_scope(s) global(m) ] -> {
+    Certirocqchk.check_module ~flags:(Certirocqchk.checker_flags l) ~scope:s (Nametab.locate_module m)
   }
 (* | [ "CertiRocqCheck" "--help" ] -> { *)
     (* Feedback.msg_info (str help_msg) *)

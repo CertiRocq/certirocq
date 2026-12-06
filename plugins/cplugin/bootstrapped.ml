@@ -9,12 +9,15 @@ type compiler = {
             Certirocq.options -> Names.GlobRef.t -> Constr.t;
 }
 
+type scope = Closure | Library | All
+
 type checker = {
   module_globals : Names.ModPath.t -> Names.GlobRef.t list;
   check : opaque_access:Global.indirect_accessor ->
           flags:Config0.checker_flags -> Names.GlobRef.t -> unit;
-  check_globals : opaque_access:Global.indirect_accessor ->
-                  flags:Config0.checker_flags -> Names.GlobRef.t list -> unit;
+  check_scope : opaque_access:Global.indirect_accessor ->
+                flags:Config0.checker_flags -> scope:scope ->
+                Names.ModPath.t -> Names.GlobRef.t list -> unit;
 }
 
 let the_compiler = ref None

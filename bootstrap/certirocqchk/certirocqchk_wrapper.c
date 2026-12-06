@@ -22,19 +22,20 @@ extern value call(struct thread_info *, value, value);
 #define DEFAULT_STACK_SIZE_MB 4096
 
 struct checker_call {
-  value flags, env_only, prog, res; /* The result and [env_only] are booleans, which need
-                                       no root, and so is [flags] while the stub that holds
-                                       it as a parameter runs */
+  value flags, env_only, scope, prog, res; /* The result and [env_only] are booleans,
+                                              which need no root, and so are [flags] and
+                                              [scope] while the stub that holds them as
+                                              parameters runs */
   int ran;
 };
 
-static value run_checker(value flags, value env_only, value prog);
+static value run_checker(value flags, value env_only, value scope, value prog);
 
 static void *checker_thread(void *arg) {
   struct checker_call *c = arg;
   if (!caml_c_thread_register()) return NULL;
   caml_acquire_runtime_system();
-  c->res = run_checker(c->flags, c->env_only, c->prog);
+  c->res = run_checker(c->flags, c->env_only, c->scope, c->prog);
   c->ran = 1;
   caml_release_runtime_system();
   caml_c_thread_unregister();
@@ -47,12 +48,14 @@ static size_t checker_stack_size(void) {
   return (mb > 0 ? mb : DEFAULT_STACK_SIZE_MB) * 1024 * 1024;
 }
 
-// external certirocqchk_wrapper : Config0.checker_flags -> bool -> Ast0.Env.program -> bool = "certirocqchk_wrapper"
+// external certirocqchk_wrapper :
+//   Config0.checker_flags -> bool -> Obj.t -> Ast0.Env.program -> bool = "certirocqchk_wrapper"
 // [flags]: MetaRocq's config.checker_flags, a record of booleans, which the unverified
 // pipeline represents as OCaml does, as [env_only]: whether only the environment of the
-// program is checked.
-CAMLprim value certirocqchk_wrapper(value flags, value env_only, value prog) {
-  CAMLparam3 (flags, env_only, prog);
+// program is checked, and [scope], MetaRocq's [option dirpath]: the library whose
+// declarations are checked, or all of them.
+CAMLprim value certirocqchk_wrapper(value flags, value env_only, value scope, value prog) {
+  CAMLparam4 (flags, env_only, scope, prog);
   struct checker_call c;
   struct certirocq_raw *raw = certirocq_raw_val(prog);
   pthread_attr_t attr;
@@ -66,6 +69,7 @@ CAMLprim value certirocqchk_wrapper(value flags, value env_only, value prog) {
   // A raw program is passed as it is: it is not an OCaml value, so it is never a root
   c.flags = flags;
   c.env_only = env_only;
+  c.scope = scope;
   c.prog = raw != NULL ? raw->program : prog;
   c.res = Val_false;
   c.ran = 0;
@@ -80,15 +84,15 @@ CAMLprim value certirocqchk_wrapper(value flags, value env_only, value prog) {
 
   if (!c.ran) {
     printf("could not run the checker on a large stack, using the current one\n"); fflush(stdout);
-    c.res = run_checker(flags, env_only, c.prog);
+    c.res = run_checker(flags, env_only, scope, c.prog);
   }
 
   CAMLreturn(c.res);
 }
 
 // [prog] is not a root: it can be a raw program, and the caller keeps it alive
-static value run_checker(value flags, value env_only, value prog) {
-  CAMLparam1 (flags);
+static value run_checker(value flags, value env_only, value scope, value prog) {
+  CAMLparam2 (flags, scope);
   CAMLlocal1 (res);
   value closure;
   struct thread_info* tinfo;
@@ -102,6 +106,7 @@ static value run_checker(value flags, value env_only, value prog) {
   closure = body(tinfo);
   closure = call(tinfo, closure, flags);
   closure = call(tinfo, closure, env_only);
+  closure = call(tinfo, closure, scope);
   res = call(tinfo, closure, prog);
   printf("checker returned a value\n"); fflush(stdout);
   end = clock();

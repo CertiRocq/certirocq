@@ -14,13 +14,22 @@ val check : opaque_access:Global.indirect_accessor ->
 (** Checks a global, with the flags [flags] *)
 
 val check_globals : opaque_access:Global.indirect_accessor ->
-  flags:Config0.checker_flags -> Names.GlobRef.t list -> unit
-(** Checks globals and their dependencies, and fails at the first declaration that does
-    not typecheck: their environment is checked once, from the empty one, each declaration
-    in the environment of the ones before it *)
+  flags:Config0.checker_flags -> ?library:Names.DirPath.t -> Names.GlobRef.t list -> unit
+(** Checks globals and their dependencies: their environment is checked once, from the
+    empty one, each declaration in the environment of the ones before it. With
+    [library], only the declarations of that library are checked, the others are
+    trusted. A declaration that does not typecheck is left out, and the check goes on;
+    then it fails, with all of them. *)
+
+(** The declarations that the check of a module checks (Bootstrapped.scope) *)
+type scope = Bootstrapped.scope = Closure | Library | All
+
+val check_scope : opaque_access:Global.indirect_accessor ->
+  flags:Config0.checker_flags -> scope:scope -> Names.ModPath.t -> Names.GlobRef.t list -> unit
+(** [check_scope ~scope mp globals] checks the globals [globals] of the module [mp], as
+    [check_globals], with the declarations that [scope] selects *)
 
 val check_module : opaque_access:Global.indirect_accessor ->
-  flags:Config0.checker_flags -> Names.ModPath.t -> unit
+  flags:Config0.checker_flags -> ?scope:scope -> Names.ModPath.t -> unit
 (** Checks the constants and inductive types of a module and of its submodules, with
-    their dependencies (as [check_globals]), and fails at the first declaration that does
-    not typecheck *)
+    their dependencies (as [check_scope], by default with the scope [Closure]) *)

@@ -10,8 +10,8 @@
 
 From Stdlib Require Import PrimString Uint63 List.
 From CertiRocq.VanillaPlugin Require Import CertiRocqVanilla.
-From MetaRocq.Utils Require Import ReflectEq.
-From MetaRocq.Common Require Import Kernames.
+From MetaRocq.Utils Require Import ReflectEq bytestring.
+From MetaRocq.Common Require Import Kernames Levels Universes.
 From MetaRocq.Template Require Import Ast.
 From CertiRocq.Common Require Pipeline_utils.
 From CertiRocq.VoReader Require Kernel Library Libraries Translate.
@@ -33,16 +33,60 @@ Inductive error :=
 | Unreadable (dp : Kernel.dirpath)
 | Not_found.
 
-(** The name of the environment that is [kn] *)
-Definition env_name (Σ : Env.global_env) (kn : kername) : option kername :=
-  option_map fst (find (fun '(kn', _) => eqb kn kn') (Env.declarations Σ)).
+(** The declaration of the environment that is [kn], with its name *)
+Definition env_decl (Σ : Env.global_env) (kn : kername) : option (kername * Env.global_decl) :=
+  find (fun '(kn', _) => eqb kn kn') (Env.declarations Σ).
 
-Definition reference_term (Σ : Env.global_env) (r : reference) : option term :=
-  match r with
-  | Const kn => option_map (fun kn => tConst kn []) (env_name Σ kn)
-  | Ind kn i =>
-    option_map (fun kn => tInd {| inductive_mind := kn; inductive_ind := Translate.nat_of_int i |} [])
-      (env_name Σ kn)
+(** ** The instance of a universe polymorphic reference
+
+    As Rocq's [Evd.fresh_global], which gives MetaRocq's quotation the instance of the
+    reference: fresh levels, declared in the universes of the program with the
+    constraints of the reference on them. They are global levels of no library, hence
+    fresh in the environment, whose levels all belong to a library (Rocq names its
+    global levels after the library that declares them). Template polymorphic
+    inductive types are universe polymorphic in the translation (Translate.v), so they
+    get an instance too. *)
+
+Definition fresh_level (i : int) : Level.t :=
+  Level.level (UGlobal.make [] "quote" i).
+
+Fixpoint fresh_levels (n : nat) (i : int) : list Level.t :=
+  match n with
+  | O => []
+  | S n => fresh_level i :: fresh_levels n (PrimInt63.add i 1%uint63)
+  end.
+
+(** The instance of a reference whose universes are [u], and the universes that it
+    adds to those of the environment *)
+Definition fresh_instance (u : ulvls_decl) : Instance.t * ContextSet.t :=
+  match u with
+  | Monomorphic_ctx => ([], ContextSet.empty)
+  | Polymorphic_ctx (names, cstrs) =>
+    let ls := fresh_levels (List.length names) 0%uint63 in
+    let inst := map UnivLvl.of_level ls in
+    (inst, (fold_right LevelSet.add LevelSet.empty ls, subst_instance_cstrs inst cstrs))
+  end.
+
+Definition decl_ulvls (d : Env.global_decl) : ulvls_decl :=
+  match d with
+  | Env.ConstantDecl cb => Env.cst_ulvls cb
+  | Env.InductiveDecl mib => Env.ind_ulvls mib
+  end.
+
+(** The program of the reference [r] in the environment [Σ] *)
+Definition reference_program (Σ : Env.global_env) (r : reference) : option Env.program :=
+  let kn := match r with Const kn | Ind kn _ => kn end in
+  match env_decl Σ kn with
+  | None => None
+  | Some (kn, d) =>
+    let '(u, cs) := fresh_instance (decl_ulvls d) in
+    let t := match r with
+             | Const _ => tConst kn u
+             | Ind _ i => tInd {| inductive_mind := kn; inductive_ind := Translate.nat_of_int i |} u
+             end in
+    Some ({| Env.ulvls := ContextSet.union cs (Env.ulvls Σ);
+             Env.declarations := Env.declarations Σ;
+             Env.retroknowledge := Env.retroknowledge Σ |}, t)
   end.
 
 Definition quote (prims : Pipeline_utils.primitives) (lp : Libraries.loadpath)
@@ -50,9 +94,8 @@ Definition quote (prims : Pipeline_utils.primitives) (lp : Libraries.loadpath)
   match Libraries.load read_file lp dp with
   | inr d => inr (Unreadable d)
   | inl e =>
-    let Σ := Library.global_env e in
-    match reference_term Σ r with
-    | Some t => inl (Pipeline_utils.strip_prim_bodies prims (Σ, t))
+    match reference_program (Library.global_env e) r with
+    | Some p => inl (Pipeline_utils.strip_prim_bodies prims p)
     | None => inr Not_found
     end
   end.

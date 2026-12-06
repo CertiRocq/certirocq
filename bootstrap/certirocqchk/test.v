@@ -25,9 +25,12 @@ Module M.
   Inductive tree := leaf | node (l r : tree).
 End M.
 CertiRocqCheck Module M.
+(* Only the declarations of this library, those of Corelib trusted *)
+CertiRocqCheck Module --library M.
 Module Bad.
   Definition ok_def := M.four.
   Definition eta_fun (f : nat -> nat) : f = (fun x => f x) := eq_refl.
 End Bad.
+(* The check goes on after eta_fun, and reports it *)
 Fail CertiRocqCheck Module Bad.
 CertiRocqCheck Module --eta Bad.

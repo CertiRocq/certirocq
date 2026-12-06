@@ -130,6 +130,13 @@ changing its representation (the compiled programs represent it in the same way)
 Only the OCaml code that reads programs (the vanilla compiler, the glue code) gets a
 copy of it (`Plugin_utils.ml_program`).
 
+As this environment is the whole of the library and of its dependencies, `certirocq
+check --quoting verified` checks what rocqchk checks; with `--scope library`, only the
+declarations of the library are checked, the others trusted, as Rocq's kernel does
+when it compiles the library (and rocqchk -norec). MetaRocq's quotation only gives the
+declarations that the library needs, and `--scope all` refuses it. The check goes on
+after a declaration that does not typecheck, without it, and reports all of them.
+
 - `theories/Libraries.v`: reading a .vo file, finding the file of a library in a
   load path, and the environment of a library and of its dependencies, given the
   function that reads files.
@@ -150,9 +157,12 @@ copy of it (`Plugin_utils.ml_program`).
   compiler applies to its input). With `VOREADER_COPY=1`, the quoter gives that
   copy instead of the raw program, to compare them.
 
-The verified quotation only quotes constants and inductive types that are not
-universe polymorphic (not the terms with which `--allow-unsafe-erasure` binds the
-constants of remapped inductive types), from compiled libraries. As it reads all
+The verified quotation only quotes constants and inductive types (not the terms with
+which `--allow-unsafe-erasure` binds the constants of remapped inductive types),
+from compiled libraries. As Rocq's `Evd.fresh_global` does for MetaRocq's quotation, it
+gives a universe polymorphic one an instance of fresh levels, which it declares in the
+universes of the program with the constraints of the definition on them
+(`plugin/Quote.v`). As it reads all
 the dependencies of the library, `check` checks the whole environment of the
 library and of its dependencies at once. Reading takes about 70 ms per library:
 5 s for the 87 libraries that `tests/cli/Programs.v` needs. `plugin/test.sh`

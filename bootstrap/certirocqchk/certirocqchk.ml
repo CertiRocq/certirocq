@@ -35,8 +35,8 @@ let quote ~opaque_access gr =
                ~bypass:true ~opaque_access ~prims:[] env sigma (EConstr.to_constr sigma c) in
   term
 
-let run_checker ~flags ~env_only p =
-  let b = Certirocqchk_plugin_wrapper.check ~flags ~env_only
+let run_checker ~flags ~env_only ?library p =
+  let b = Certirocqchk_plugin_wrapper.check ~flags ~env_only ?library
             (Obj.magic p) (* Go through a type equality *) in
   if b then () else CErrors.user_err Pp.(str"The program does not typecheck")
 
@@ -48,16 +48,12 @@ let check ~opaque_access ~flags gr =
    quoted term, the application of the first global to the others (with fresh instances
    of their universes, declared as in [quote]), only collects them: it is not checked. The
    verified quotation (--quoting verified) quotes only globals, and its quotation of any
-   global that is not universe polymorphic is the environment of the whole library, with
-   those of its dependencies. *)
+   global is the environment of the whole library, with those of its dependencies. *)
 let quote_environment ~opaque_access grs =
-  if Plugin_utils.verified_quoting () then
-    match List.find_opt (fun gr -> not (Global.is_polymorphic gr)) grs with
-    | Some gr -> quote ~opaque_access gr
-    | None ->
-      CErrors.user_err
-        Pp.(str "The verified quotation needs a definition that is not universe polymorphic.")
-  else
+  match grs with
+  | [] -> assert false
+  | gr :: _ when Plugin_utils.verified_quoting () -> quote ~opaque_access gr
+  | _ ->
   let env = Global.env () in
   let sigma = Evd.from_env env in
   let sigma, cs = List.fold_left_map (fun sigma gr -> Evd.fresh_global env sigma gr) sigma grs in
@@ -69,10 +65,27 @@ let quote_environment ~opaque_access grs =
   Plugin_utils.quote_term_rec
     ~bypass:true ~opaque_access ~prims:[] env sigma (EConstr.to_constr sigma term)
 
+(* The declarations that the check of a library checks, in its environment:
+   - [Closure]: those of the library and of its dependencies that it needs, the
+     environment that MetaRocq's quotation gives (with the verified quotation, as
+     [All]);
+   - [Library]: those of the library, the others being trusted, as Rocq's kernel when it
+     compiles the library, and rocqchk -norec;
+   - [All]: those of the library and of all its dependencies, as rocqchk. Only the
+     verified quotation (--quoting verified) gives that environment. *)
+type scope = Bootstrapped.scope = Closure | Library | All
+
+let library_of_modpath mp =
+  let rec root = function
+    | Names.ModPath.MPfile dp -> dp
+    | Names.ModPath.MPbound _ -> CErrors.anomaly Pp.(str "Checking a functor parameter")
+    | Names.ModPath.MPdot (mp, _) -> root mp in
+  root mp
+
 (* Checks the globals [grs] and their dependencies, as rocqchk: their environment is
    checked once, from the empty one, each declaration in the environment of the ones
-   before it *)
-let check_globals ~opaque_access ~flags grs =
+   before it; with [library], only the declarations of that library *)
+let check_globals ~opaque_access ~flags ?library grs =
   if grs <> [] then begin
     let p = quote_environment ~opaque_access grs in
     if not (Plugin_utils.is_raw_program p) then begin
@@ -82,8 +95,19 @@ let check_globals ~opaque_access ~flags grs =
         Pp.(str "Checking an environment of " ++ int (List.length declarations) ++
             str " declarations")
     end;
-    run_checker ~flags ~env_only:true p
+    run_checker ~flags ~env_only:true ?library p
   end
+
+(* The globals of the module [mp], with the declarations the scope checks *)
+let check_scope ~opaque_access ~flags ~scope mp globals =
+  if scope = All && not (Plugin_utils.verified_quoting ()) then
+    CErrors.user_err
+      Pp.(str "Checking all the dependencies of a library needs the verified quotation\
+              \ (--quoting verified)");
+  let library = match scope with
+    | Library -> Some (library_of_modpath mp)
+    | Closure | All -> None in
+  check_globals ~opaque_access ~flags ?library globals
 
 (* The constants and inductive types of the module [mp] and of its submodules, in the
    order of their declarations, with the names the kernel knows them by. Functors are
@@ -113,12 +137,12 @@ and module_globals mp =
   | Declarations.NoFunctor struc -> structure_globals mp struc
   | Declarations.MoreFunctor _ -> []
 
-let check_module ~opaque_access ~flags mp =
+let check_module ~opaque_access ~flags ?(scope=Closure) mp =
   let globals = module_globals mp in
-  check_globals ~opaque_access ~flags globals;
+  check_scope ~opaque_access ~flags ~scope mp globals;
   Feedback.msg_notice
     Pp.(str "Checked " ++ int (List.length globals) ++ str " definitions of " ++
         Names.ModPath.print mp ++ str ".")
 
 (* For the certirocq command, which does not link this plugin *)
-let () = Bootstrapped.register_checker { Bootstrapped.module_globals; check; check_globals }
+let () = Bootstrapped.register_checker { Bootstrapped.module_globals; check; check_scope }

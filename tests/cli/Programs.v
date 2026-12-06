@@ -59,5 +59,12 @@ Definition intxy (x y w : nat) (l : list nat) :=
 
 Definition rec_clos2 := intxy 1 2 3 (List.repeat 0 2).
 
+(* A universe polymorphic program: the verified quotation (--quoting verified) gives it
+   an instance of its own *)
+#[universes(polymorphic)]
+Definition poly_pair@{u} {A : Type@{u}} (x y : A) : list A := [x; y].
+#[universes(polymorphic)]
+Definition poly_demo@{u} : list bool := poly_pair@{u} true false ++ demo2.
+
 (* The definition that certirocq compile compiles by default *)
 Definition main := list_sum.

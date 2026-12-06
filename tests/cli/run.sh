@@ -127,11 +127,18 @@ expect_output eval_source_demo1 eval_source_demo1 eval source/Programs.v demo1
 
 expect_output check_Programs check_Programs check Programs.vo
 expect_output check_source_Programs check_source_Programs check source/Programs.v
+# The declarations checked (--scope): only those of the library, the others trusted,
+# as Rocq when it compiles it; all those of its dependencies only with --quoting verified
+expect_output check_library_Programs check_Programs check --scope library Programs.vo
+expect_error check_all_metarocq "needs the verified quotation" check --scope all Programs.vo
 # The flags of the checker: Flags.v needs --eta and --type-in-type, and fails with
 # --indices-matter or --no-prop-sub-type (without --type-in-type, which does not check
-# the universes at all). The check of the environment stops at the first declaration
-# that does not typecheck.
+# the universes at all). The check of the environment goes on after a declaration that
+# does not typecheck, and reports all of them: without the flags, eta_fun and
+# type_in_set.
 expect_error check_Flags "while checking CertiRocq.Tests.cli.Flags.eta_fun" check Flags.vo
+expect_error check_Flags_all_errors "while checking CertiRocq.Tests.cli.Flags.type_in_set" check Flags.vo
+expect_error check_Flags_count "2 of the" check Flags.vo
 expect_output check_Flags_flags check_Flags_flags check --eta --type-in-type Flags.vo
 expect_output check_Flags_no_check_univs check_Flags_flags check --eta --no-check-univs Flags.vo
 expect_error check_Flags_indices_matter "CertiRocq.Tests.cli.Flags.index_type" check --eta --indices-matter Flags.vo
