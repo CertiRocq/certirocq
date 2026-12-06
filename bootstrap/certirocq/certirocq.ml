@@ -413,36 +413,14 @@ let check lib =
       let checker = Bootstrapped.checker () in
       let globals = checker.module_globals mp in
       let lib_name = Names.ModPath.to_string mp in
-      if !verified_quoting then begin
-        (* The quotation of any global of the library is its whole environment, with
-           those of its dependencies, which one check checks *)
-        let gr = match List.find_opt (fun gr -> not (Global.is_polymorphic gr)) globals with
-          | Some gr -> gr
-          | None -> die "%s has no definition that is not universe polymorphic" lib_name
-        in
-        (match checker.check ~opaque_access ~flags:(checker_flags ()) gr with
-         | () -> result (Printf.sprintf "Checked %s and its dependencies." lib_name)
-         | exception e when CErrors.noncritical e ->
-           let e = Exninfo.capture e in
-           Feedback.msg_warning (CErrors.iprint e);
-           die "the environment of %s and of its dependencies does not typecheck" lib_name)
-      end else
-      let failures =
-        List.filter (fun gr ->
-            let name = Libnames.string_of_path (Nametab.path_of_global gr) in
-            match checker.check ~opaque_access ~flags:(checker_flags ()) gr with
-            | () -> result (name ^ ": ok"); false
-            | exception e when CErrors.noncritical e ->
-              let e = Exninfo.capture e in
-              Feedback.msg_warning Pp.(str name ++ str ": " ++ CErrors.iprint e);
-              true)
-          globals
-      in
-      let n = List.length globals in
-      let lib = Names.ModPath.to_string mp in
-      match failures with
-      | [] -> result (Printf.sprintf "Checked %d definitions of %s." n lib)
-      | _ -> die "%d of the %d definitions of %s do not typecheck" (List.length failures) n lib)
+      (* One check of the environment of the library: its declarations and those of its
+         dependencies, each once *)
+      match checker.check_globals ~opaque_access ~flags:(checker_flags ()) globals with
+      | () -> result (Printf.sprintf "Checked %d definitions of %s." (List.length globals) lib_name)
+      | exception e when CErrors.noncritical e ->
+        let e = Exninfo.capture e in
+        Feedback.msg_warning (CErrors.iprint e);
+        die "the definitions of %s, or their dependencies, do not typecheck" lib_name)
 
 let eval lib def =
   let compiler = set_cc () in

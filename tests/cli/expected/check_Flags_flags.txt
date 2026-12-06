@@ -1,9 +1,1 @@
-CertiRocq.Tests.cli.Flags.eta_fun: ok
-CertiRocq.Tests.cli.Flags.index_type: ok
-CertiRocq.Tests.cli.Flags.index_type_rect: ok
-CertiRocq.Tests.cli.Flags.index_type_ind: ok
-CertiRocq.Tests.cli.Flags.index_type_rec: ok
-CertiRocq.Tests.cli.Flags.index_type_sind: ok
-CertiRocq.Tests.cli.Flags.prop_type: ok
-CertiRocq.Tests.cli.Flags.type_in_set: ok
 Checked 8 definitions of CertiRocq.Tests.cli.Flags.

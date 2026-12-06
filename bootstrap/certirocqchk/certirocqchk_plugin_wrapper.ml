@@ -6,7 +6,7 @@ open Ast0
 open Toplevel0
 open Pipeline_utils
 
-external certirocqchk_wrapper : Config0.checker_flags -> Ast0.Env.program -> bool = "certirocqchk_wrapper"
+external certirocqchk_wrapper : Config0.checker_flags -> bool -> Ast0.Env.program -> bool = "certirocqchk_wrapper"
 let info s = Feedback.msg_info (Pp.str s)
 
 let msg_info s =
@@ -176,7 +176,7 @@ let fix_quoted_program (p : Ast0.Env.program) =
   let declarations = fix_declarations declarations in
   { Ast0.Env.ulvls = ulvls; declarations; retroknowledge = retro }, term
 
-let check ~flags prog =
+let check ~flags ~env_only prog =
   info "Calling CertiRocq-compiled Coq checker";
   (* let pretty= Pretty.print_program false (Obj.magic (Caml_nat.nat_of_caml_int 100)) (Obj.magic prog) in *)
   (* let _ = info (Caml_bytestring.caml_string_of_bytestring (Obj.magic pretty)) in *)
@@ -188,7 +188,7 @@ let check ~flags prog =
           info "Fixed quoted program"; prog) in
   (* time (str"Compilation with bootstrapped compiler") *)
   error := None;
-  let res = certirocqchk_wrapper flags prog in
+  let res = certirocqchk_wrapper flags env_only prog in
   info "CertiRocq Checker ran";
   raise_error ();
   res

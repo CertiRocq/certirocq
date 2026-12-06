@@ -16,3 +16,18 @@ Fail CertiRocqCheck --indices-matter index_type.
 Definition prop_type : Type := True.
 CertiRocqCheck prop_type.
 Fail CertiRocqCheck --no-prop-sub-type prop_type.
+
+(* The definitions of a module and their dependencies, through one check of their
+   environment *)
+Module M.
+  Definition two := S (S O).
+  Definition four := two + two.
+  Inductive tree := leaf | node (l r : tree).
+End M.
+CertiRocqCheck Module M.
+Module Bad.
+  Definition ok_def := M.four.
+  Definition eta_fun (f : nat -> nat) : f = (fun x => f x) := eq_refl.
+End Bad.
+Fail CertiRocqCheck Module Bad.
+CertiRocqCheck Module --eta Bad.

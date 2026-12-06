@@ -129,12 +129,13 @@ expect_output check_Programs check_Programs check Programs.vo
 expect_output check_source_Programs check_source_Programs check source/Programs.v
 # The flags of the checker: Flags.v needs --eta and --type-in-type, and fails with
 # --indices-matter or --no-prop-sub-type (without --type-in-type, which does not check
-# the universes at all)
-expect_error check_Flags "2 of the 8 definitions" check Flags.vo
+# the universes at all). The check of the environment stops at the first declaration
+# that does not typecheck.
+expect_error check_Flags "while checking CertiRocq.Tests.cli.Flags.eta_fun" check Flags.vo
 expect_output check_Flags_flags check_Flags_flags check --eta --type-in-type Flags.vo
 expect_output check_Flags_no_check_univs check_Flags_flags check --eta --no-check-univs Flags.vo
-expect_error check_Flags_indices_matter "Flags.index_type: Type error" check --eta --indices-matter Flags.vo
-expect_error check_Flags_prop_sub_type "Flags.prop_type: Type error" check --eta --no-prop-sub-type Flags.vo
+expect_error check_Flags_indices_matter "CertiRocq.Tests.cli.Flags.index_type" check --eta --indices-matter Flags.vo
+expect_error check_Flags_prop_sub_type "while checking CertiRocq.Tests.cli.Flags.prop_type" check --eta --no-prop-sub-type Flags.vo
 
 # Compilation
 

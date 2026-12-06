@@ -42,6 +42,9 @@ val register_verified_quoter : quoter -> unit
     when a term is quoted *)
 val set_verified_quoting : bool -> unit
 
+(** Whether the verified quoter is chosen *)
+val verified_quoting : unit -> bool
+
 (** The quotation of a term, by the chosen quoter. The constants [prims] are implemented
     in C: the verified quoter removes their bodies ([Pipeline_utils.strip_prim_bodies]),
     MetaRocq's leaves it to the caller. *)

@@ -32,6 +32,11 @@ type checker = {
           flags:Config0.checker_flags -> Names.GlobRef.t -> unit;
   (** Checks a global, and fails if it does not typecheck, with the flags [flags] of
       MetaRocq's checker *)
+  check_globals : opaque_access:Global.indirect_accessor ->
+                  flags:Config0.checker_flags -> Names.GlobRef.t list -> unit;
+  (** Checks globals and their dependencies, and fails at the first declaration that
+      does not typecheck: their environment is checked once, from the empty one, each
+      declaration in the environment of the ones before it *)
 }
 
 val register_compiler : compiler -> unit

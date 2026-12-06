@@ -35,11 +35,46 @@ let quote ~opaque_access gr =
                ~bypass:true ~opaque_access ~prims:[] env sigma (EConstr.to_constr sigma c) in
   term
 
-let check ~opaque_access ~flags gr =
-  (* Quote Coq term *)
-  let p = quote ~opaque_access gr in
-  let b = Certirocqchk_plugin_wrapper.check ~flags (Obj.magic p) (* Go through a type equality *) in
+let run_checker ~flags ~env_only p =
+  let b = Certirocqchk_plugin_wrapper.check ~flags ~env_only
+            (Obj.magic p) (* Go through a type equality *) in
   if b then () else CErrors.user_err Pp.(str"The program does not typecheck")
+
+let check ~opaque_access ~flags gr =
+  run_checker ~flags ~env_only:false (quote ~opaque_access gr)
+
+(* The environment of the globals [grs]: their declarations and those of their
+   dependencies, each once, in the order of their dependencies, quoted together. The
+   quoted term, the application of the first global to the others (with fresh instances
+   of their universes, declared as in [quote]), only collects them: it is not checked. The
+   verified quotation (--quoting verified) quotes only globals, and its quotation of any
+   global that is not universe polymorphic is the environment of the whole library, with
+   those of its dependencies. *)
+let quote_environment ~opaque_access grs =
+  if Plugin_utils.verified_quoting () then
+    match List.find_opt (fun gr -> not (Global.is_polymorphic gr)) grs with
+    | Some gr -> quote ~opaque_access gr
+    | None ->
+      CErrors.user_err
+        Pp.(str "The verified quotation needs a definition that is not universe polymorphic.")
+  else
+  let env = Global.env () in
+  let sigma = Evd.from_env env in
+  let sigma, cs = List.fold_left_map (fun sigma gr -> Evd.fresh_global env sigma gr) sigma grs in
+  let env =
+    Environ.push_context_set ~strict:true (Evd.universe_context_set sigma) env in
+  let term = match cs with
+    | [] -> assert false
+    | c :: cs -> EConstr.mkApp (c, Array.of_list cs) in
+  Plugin_utils.quote_term_rec
+    ~bypass:true ~opaque_access ~prims:[] env sigma (EConstr.to_constr sigma term)
+
+(* Checks the globals [grs] and their dependencies, as rocqchk: their environment is
+   checked once, from the empty one, each declaration in the environment of the ones
+   before it *)
+let check_globals ~opaque_access ~flags grs =
+  if grs <> [] then
+    run_checker ~flags ~env_only:true (quote_environment ~opaque_access grs)
 
 (* The constants and inductive types of the module [mp] and of its submodules, in the
    order of their declarations, with the names the kernel knows them by. Functors are
@@ -71,26 +106,10 @@ and module_globals mp =
 
 let check_module ~opaque_access ~flags mp =
   let globals = module_globals mp in
-  let failures =
-    List.filter (fun gr ->
-        let name = Printer.pr_global gr in
-        match check ~opaque_access ~flags gr with
-        | () -> Feedback.msg_notice Pp.(name ++ str ": ok"); false
-        | exception e when CErrors.noncritical e ->
-          let e = Exninfo.capture e in
-          Feedback.msg_warning Pp.(name ++ str ": " ++ CErrors.iprint e); true)
-      globals
-  in
-  let n = List.length globals in
-  match failures with
-  | [] ->
-    Feedback.msg_notice
-      Pp.(str "Checked " ++ int n ++ str " definitions of " ++ Names.ModPath.print mp ++ str ".")
-  | _ ->
-    CErrors.user_err
-      Pp.(int (List.length failures) ++ str " of the " ++ int n ++ str " definitions of " ++
-          Names.ModPath.print mp ++ str " do not typecheck: " ++
-          prlist_with_sep pr_comma Printer.pr_global failures ++ str ".")
+  check_globals ~opaque_access ~flags globals;
+  Feedback.msg_notice
+    Pp.(str "Checked " ++ int (List.length globals) ++ str " definitions of " ++
+        Names.ModPath.print mp ++ str ".")
 
 (* For the certirocq command, which does not link this plugin *)
-let () = Bootstrapped.register_checker { Bootstrapped.module_globals; check }
+let () = Bootstrapped.register_checker { Bootstrapped.module_globals; check; check_globals }

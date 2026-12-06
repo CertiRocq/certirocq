@@ -150,9 +150,10 @@ let verified_quoting = ref false
 
 let register_verified_quoter q = verified_quoter := Some q
 let set_verified_quoting b = verified_quoting := b
+let verified_quoting () = !verified_quoting
 
 let quote_term_rec ~bypass ~opaque_access ~prims env sigma c =
-  if not !verified_quoting then
+  if not (verified_quoting ()) then
     Metarocq_template_plugin.Ast_quoter.quote_term_rec ~bypass ~opaque_access env sigma c
   else
     match !verified_quoter with

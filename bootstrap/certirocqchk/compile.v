@@ -52,14 +52,35 @@ Program Definition infer_and_pretty_print_template_program {cf : config.checker_
     inr ("Type error: " ^ string_of_type_error Σ e ^ ", while checking " ^ id)
   end.
 
-(* [certirocqchk cf p]: whether [p] is well-typed, with the flags [cf] *)
-Definition certirocqchk (cf : config.checker_flags) (p : Template.Ast.Env.program) : bool :=
-  let () := msg_info "running type checking on whole program" in
-  match infer_and_pretty_print_template_program
-    (cf := cf)
-    (guard := Erasure.fake_guard_impl)
-    (nor := normalizing cf)
-    p Levels.Monomorphic_ctx with
+(* The well-formedness of a global environment alone: its declarations are checked one
+   after the other, each in the environment of those before it, from the empty one *)
+Program Definition check_template_env {cf : config.checker_flags} {guard : abstract_guard_impl}
+  {nor : normalizing_flags} (Σ : Ast.Env.global_env) : string + string :=
+  let Σ' := PCUICProgram.trans_env_env (TemplateToPCUIC.trans_global_env (clean_global_env Σ)) in
+  match check_wf_env optimized_abstract_env_impl Σ' return string + string with
+  | CorrectDecl _ => inl "Environment is well-formed"
+  | EnvError Σ (AlreadyDeclared id) =>
+    inr ("Already declared: " ^ id)
+  | EnvError Σ (IllFormedDecl id e) =>
+    inr ("Type error: " ^ string_of_type_error Σ e ^ ", while checking " ^ id)
+  end.
+
+(* [certirocqchk cf env_only p]: whether [p] is well-typed, with the flags [cf], or only
+   its environment when [env_only] (its term is then ignored) *)
+Definition certirocqchk (cf : config.checker_flags) (env_only : bool)
+  (p : Template.Ast.Env.program) : bool :=
+  let result :=
+    if env_only then
+      let () := msg_info "running type checking on the environment" in
+      check_template_env (cf := cf) (guard := Erasure.fake_guard_impl) (nor := normalizing cf) p.1
+    else
+      let () := msg_info "running type checking on whole program" in
+      infer_and_pretty_print_template_program
+        (cf := cf)
+        (guard := Erasure.fake_guard_impl)
+        (nor := normalizing cf)
+        p Levels.Monomorphic_ctx in
+  match result with
   | inl ty => let () := msg_notice ty in true
   | inr err => let () := user_error err in false
   end.

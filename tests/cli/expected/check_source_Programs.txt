@@ -1,13 +1,1 @@
-CertiRocq.Tests.cli.source.Programs.demo1: ok
-CertiRocq.Tests.cli.source.Programs.repeat2: ok
-CertiRocq.Tests.cli.source.Programs.demo2: ok
-CertiRocq.Tests.cli.source.Programs.list_sum: ok
-CertiRocq.Tests.cli.source.Programs.loop_add: ok
-CertiRocq.Tests.cli.source.Programs.clos_loop: ok
-CertiRocq.Tests.cli.source.Programs.clos: ok
-CertiRocq.Tests.cli.source.Programs.addxy: ok
-CertiRocq.Tests.cli.source.Programs.rec_clos: ok
-CertiRocq.Tests.cli.source.Programs.intxy: ok
-CertiRocq.Tests.cli.source.Programs.rec_clos2: ok
-CertiRocq.Tests.cli.source.Programs.main: ok
 Checked 12 definitions of CertiRocq.Tests.cli.source.Programs.

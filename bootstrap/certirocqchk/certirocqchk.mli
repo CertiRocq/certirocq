@@ -13,7 +13,14 @@ val check : opaque_access:Global.indirect_accessor ->
   flags:Config0.checker_flags -> Names.GlobRef.t -> unit
 (** Checks a global, with the flags [flags] *)
 
+val check_globals : opaque_access:Global.indirect_accessor ->
+  flags:Config0.checker_flags -> Names.GlobRef.t list -> unit
+(** Checks globals and their dependencies, and fails at the first declaration that does
+    not typecheck: their environment is checked once, from the empty one, each declaration
+    in the environment of the ones before it *)
+
 val check_module : opaque_access:Global.indirect_accessor ->
   flags:Config0.checker_flags -> Names.ModPath.t -> unit
-(** Checks the constants and inductive types of a module and of its submodules, and
-    fails if one of them does not typecheck *)
+(** Checks the constants and inductive types of a module and of its submodules, with
+    their dependencies (as [check_globals]), and fails at the first declaration that does
+    not typecheck *)
