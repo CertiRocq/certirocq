@@ -45,6 +45,21 @@ val set_verified_quoting : bool -> unit
 (** Whether the verified quoter is chosen *)
 val verified_quoting : unit -> bool
 
+(** Whether MetaRocq's quotation shares the quoted values of shared kernel subterms, for
+    the commands that are not given [--quote-sharing] themselves: the certirocq command
+    sets it with its option [--quote-sharing] *)
+val set_quote_sharing : bool -> unit
+
+(** [with_quote_sharing sharing f] runs [f] with MetaRocq's option
+    [MetaRocq Quotation Sharing] on, if [sharing] or [set_quote_sharing true], and
+    restores the option afterwards; otherwise it runs [f] with the option as it is
+    (off by default). With the option on, MetaRocq's quotation caches the quoted value
+    of each kernel subterm by physical equality, so that a shared subterm is quoted
+    once and gives one shared quoted value: it saves much time and memory on large
+    proofs, and costs some on small terms. The verified quoter ignores the option. It
+    fails if MetaRocq does not have the option (it has it from MetaRocq#1387). *)
+val with_quote_sharing : bool -> (unit -> 'a) -> 'a
+
 (** The quotation of a term, by the chosen quoter. The constants [prims] are implemented
     in C: the verified quoter removes their bodies ([Pipeline_utils.strip_prim_bodies]),
     MetaRocq's leaves it to the caller. *)

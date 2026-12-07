@@ -17,6 +17,7 @@ type command_args =
  | C_BACKEND
  | LBOX_OPT of string
  | VERIFIED
+ | QUOTE_SHARING
 
 type prim = ((Kernames.kername * Kernames.ident) * int * bool)
 
@@ -60,6 +61,7 @@ type options =
     c_backend : bool; (* CompileIO: print C even with COMPCERT_BACKEND=1 *)
     lbox_opts : lbox_optimizations;
     verified : bool;
+    quote_sharing : bool; (* MetaRocq's quotation shares the quoted values of shared subterms *)
   }
 
 let no_lbox_optimizations =
@@ -171,6 +173,7 @@ let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : op
     c_backend = false;
     lbox_opts = no_lbox_optimizations;
     verified = false;
+    quote_sharing = false;
   }
 
 let make_options ~build_dir ~inductives_mapping ~extracted_inductives
@@ -196,6 +199,7 @@ let make_options ~build_dir ~inductives_mapping ~extracted_inductives
     | C_BACKEND :: xs -> aux {o with c_backend = true} xs
     | LBOX_OPT s :: xs -> aux {o with lbox_opts = set_lbox_opt o.lbox_opts s} xs
     | VERIFIED :: xs -> aux {o with verified = true} xs
+    | QUOTE_SHARING :: xs -> aux {o with quote_sharing = true} xs
   in
   let opts =
     { (default_options ~build_dir ~inductives_mapping ~extracted_inductives ())

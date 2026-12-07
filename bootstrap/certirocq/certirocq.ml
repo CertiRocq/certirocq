@@ -54,6 +54,7 @@ let cc = ref None
 let verified = ref false
 let keep = ref None             (* the directory to keep the generated files in *)
 let verified_quoting = ref false (* --quoting verified *)
+let quote_sharing = ref false   (* --quote-sharing *)
 (* The flags of check, MetaRocq's checker_flags: Rocq's by default *)
 let check_univs = ref true
 let prop_sub_type = ref true
@@ -89,6 +90,10 @@ let common = [
   \ quotes only constants and inductive types (giving a universe polymorphic one an\
   \ instance of its own); check then checks the whole environment of LIB and of its\
   \ dependencies at once";
+  "--quote-sharing", Arg.Set quote_sharing,
+  " MetaRocq's quotation (--quoting metarocq) quotes a subterm that the kernel shares once,\
+  \ and shares its quoted value (the option MetaRocq Quotation Sharing, which needs\
+  \ MetaRocq#1387): much faster on large proofs, a bit slower on small terms";
 ]
 
 let compile_options = [
@@ -323,6 +328,7 @@ let with_library ~loader lib f =
            | Compiled _ -> ()
            | Source (file, _) -> ignore (Vernac.load_vernac ~echo:false ~check:true ~state file));
           Plugin_utils.set_verified_quoting !verified_quoting;
+          Plugin_utils.set_quote_sharing !quote_sharing;
           f lib;
           Format.pp_print_flush !Topfmt.std_ft ();
           flush_all ()
@@ -427,7 +433,8 @@ let check lib =
       let lib_name = Names.ModPath.to_string mp in
       (* One check of the environment of the library: its declarations and those of its
          dependencies, each once *)
-      match checker.check_scope ~opaque_access ~flags:(checker_flags ()) ~scope:!scope mp globals with
+      match Plugin_utils.with_quote_sharing !quote_sharing (fun () ->
+          checker.check_scope ~opaque_access ~flags:(checker_flags ()) ~scope:!scope mp globals) with
       | () -> result (Printf.sprintf "Checked %d definitions of %s." (List.length globals) lib_name)
       | exception e when CErrors.noncritical e ->
         let e = Exninfo.capture e in

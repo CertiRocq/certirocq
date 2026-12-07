@@ -119,6 +119,7 @@ ARGUMENT EXTEND cargs
 | [ "--c-backend" ] -> { C_BACKEND }
 | [ "--lbox-opt" preident(s) ] -> { LBOX_OPT(s) }
 | [ "--verified" ] -> { VERIFIED }
+| [ "--quote-sharing" ] -> { QUOTE_SHARING }
 END
 
 VERNAC ARGUMENT EXTEND extract_cnst

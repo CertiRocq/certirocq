@@ -13,13 +13,15 @@ open G_certirocq_vanilla
 }
 
 (* The flags of the checker (Certirocqchk.checker_flags): --eta, --indices-matter,
-   --type-in-type (or --no-check-univs), --no-prop-sub-type *)
+   --type-in-type (or --no-check-univs), --no-prop-sub-type; and --quote-sharing, the
+   option of the quotation of the checked program (Plugin_utils.with_quote_sharing) *)
 VERNAC ARGUMENT EXTEND chk_flags
 | [ "--eta" chk_flags(l) ] -> { Certirocqchk.Eta :: l }
 | [ "--indices-matter" chk_flags(l) ] -> { Certirocqchk.Indices_matter :: l }
 | [ "--type-in-type" chk_flags(l) ] -> { Certirocqchk.Type_in_type :: l }
 | [ "--no-check-univs" chk_flags(l) ] -> { Certirocqchk.Type_in_type :: l }
 | [ "--no-prop-sub-type" chk_flags(l) ] -> { Certirocqchk.No_prop_sub_type :: l }
+| [ "--quote-sharing" chk_flags(l) ] -> { Certirocqchk.Quote_sharing :: l }
 | [ ] -> { [] }
 END
 
@@ -35,10 +37,13 @@ END
 VERNAC COMMAND EXTEND CertiRocqCheck CLASSIFIED AS QUERY STATE opaque_access
 | [ "CertiRocqCheck" chk_flags(l) global(gr) ] -> {
     let gr = Nametab.global gr in
-    Certirocqchk.check ~flags:(Certirocqchk.checker_flags l) gr
+    Plugin_utils.with_quote_sharing (Certirocqchk.quote_sharing l) (fun () ->
+      Certirocqchk.check ~flags:(Certirocqchk.checker_flags l) gr)
   }
 | [ "CertiRocqCheck" "Module" chk_flags(l) chk_scope(s) global(m) ] -> {
-    Certirocqchk.check_module ~flags:(Certirocqchk.checker_flags l) ~scope:s (Nametab.locate_module m)
+    Plugin_utils.with_quote_sharing (Certirocqchk.quote_sharing l) (fun () ->
+      Certirocqchk.check_module ~flags:(Certirocqchk.checker_flags l) ~scope:s
+        (Nametab.locate_module m))
   }
 (* | [ "CertiRocqCheck" "--help" ] -> { *)
     (* Feedback.msg_info (str help_msg) *)

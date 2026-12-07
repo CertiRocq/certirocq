@@ -378,7 +378,8 @@ let quote_term ~opaque_access opts env sigma c =
   (* constants implemented in C lose their bodies: the verified quoter removes them *)
   let prims = quote_prims (get_global_prims () @ opts.prims) in
   let time = Unix.gettimeofday() in
-  let term = Plugin_utils.quote_term_rec ~bypass ~opaque_access ~prims env sigma (EConstr.to_constr sigma c) in
+  let term = Plugin_utils.with_quote_sharing opts.quote_sharing (fun () ->
+    Plugin_utils.quote_term_rec ~bypass ~opaque_access ~prims env sigma (EConstr.to_constr sigma c)) in
   let time = (Unix.gettimeofday() -. time) in
   debug_msg debug (Printf.sprintf "Finished quoting in %f s.. compiling to L7." time);
   if Plugin_utils.is_raw_program term then term
@@ -1097,7 +1098,8 @@ module CompileFunctor (CI : CompilerInterface) = struct
     debug_msg debug "Quoting";
     let time = Unix.gettimeofday() in
     let term = Plugin_utils.ml_program
-        (quote_term_rec ~bypass:true ~opaque_access ~prims:[] env sigma (EConstr.to_constr sigma c)) in
+        (Plugin_utils.with_quote_sharing opts.quote_sharing (fun () ->
+           quote_term_rec ~bypass:true ~opaque_access ~prims:[] env sigma (EConstr.to_constr sigma c))) in
     let time = (Unix.gettimeofday() -. time) in
     debug_msg debug (Printf.sprintf "Finished quoting in %f s.." time);
     (term, name)

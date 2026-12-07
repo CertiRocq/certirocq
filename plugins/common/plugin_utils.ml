@@ -81,6 +81,7 @@ Valid options:\n\
 --typed-erasure            : Use MetaRocq typed erasure and dearging.\n\
 --lbox-opt NAME            : Enable a verified LambdaBox optimisation of MetaRocq after erasure (repeatable): specialize (instance specialisation), cse (common subexpression elimination), iota (generalised iota), case_id (identity cases), fix_eta, case_fun, let_fun (LambdaBox simplifications), lift_constants (lifting closed constructor values to constants), or all. cse is slow on large terms (e.g. unary numbers). Not supported by CompileIO.\n\
 --bypass-qed               : Allow quotation to inspect Qed-opaque constants.\n\
+--quote-sharing            : Quote a subterm that the kernel shares once, and share its quoted value (MetaRocq's option MetaRocq Quotation Sharing, which needs MetaRocq#1387): much faster on large proofs, a bit slower on small terms.\n\
 --build-dir DIR            : Write generated files under DIR.\n\
 --entry-point S            : Use S as the generated top-level function name.\n\
 --verified                 : Use only the verified passes (direct style, untyped and safe erasure), without the constants implemented in C and the representations of inductives registered with the plugin. To compile and link, CompCert is required.\n\
@@ -151,6 +152,26 @@ let verified_quoting = ref false
 let register_verified_quoter q = verified_quoter := Some q
 let set_verified_quoting b = verified_quoting := b
 let verified_quoting () = !verified_quoting
+
+(* MetaRocq's option [MetaRocq Quotation Sharing] (MetaRocq#1387), set locally around
+   the quotations of the commands given [--quote-sharing] *)
+let quote_sharing_option = ["MetaRocq"; "Quotation"; "Sharing"]
+let quote_sharing = ref false
+let set_quote_sharing b = quote_sharing := b
+
+let with_quote_sharing sharing f =
+  if not (sharing || !quote_sharing) then f () else
+  match Goptions.get_option_value quote_sharing_option with
+  | None ->
+    CErrors.user_err
+      Pp.(str "Option --quote-sharing: this MetaRocq does not share the quoted values of\
+              \ shared subterms (the option MetaRocq Quotation Sharing, from MetaRocq#1387).")
+  | Some get ->
+    let was = match get () with Goptions.BoolValue b -> b | _ -> false in
+    let set b =
+      Goptions.set_bool_option_value_gen ~locality:Goptions.OptLocal quote_sharing_option b in
+    set true;
+    Fun.protect ~finally:(fun () -> set was) f
 
 let quote_term_rec ~bypass ~opaque_access ~prims env sigma c =
   if not (verified_quoting ()) then

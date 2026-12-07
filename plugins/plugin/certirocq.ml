@@ -369,7 +369,8 @@ let quote_term ~opaque_access opts env sigma c =
     else sigma, c
   in
   let time = Unix.gettimeofday() in
-  let term = Metarocq_template_plugin.Ast_quoter.quote_term_rec ~bypass ~opaque_access env sigma (EConstr.to_constr sigma c) in
+  let term = Plugin_utils.with_quote_sharing opts.quote_sharing (fun () ->
+    Metarocq_template_plugin.Ast_quoter.quote_term_rec ~bypass ~opaque_access env sigma (EConstr.to_constr sigma c)) in
   let time = (Unix.gettimeofday() -. time) in
   debug_msg debug (Printf.sprintf "Finished quoting in %f s.. compiling to L7." time);
   (* constants implemented in C lose their bodies *)
@@ -939,7 +940,8 @@ module CompileFunctor (CI : CompilerInterface) = struct
         Pp.(Printer.pr_global gr ++ str " is not an inductive type") in
     debug_msg debug "Quoting";
     let time = Unix.gettimeofday() in
-    let term = quote_term_rec ~bypass:true ~opaque_access ~prims:[] env sigma (EConstr.to_constr sigma c) in
+    let term = Plugin_utils.with_quote_sharing opts.quote_sharing (fun () ->
+      quote_term_rec ~bypass:true ~opaque_access ~prims:[] env sigma (EConstr.to_constr sigma c)) in
     let time = (Unix.gettimeofday() -. time) in
     debug_msg debug (Printf.sprintf "Finished quoting in %f s.." time);
     (term, name)

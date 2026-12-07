@@ -4,8 +4,12 @@ open Certirocq_vanilla_plugin
     the options [--eta] (the eta rules for functions and primitive records, as MetaRocq
     UnsafeCheck: they are not verified, but Rocq's libraries need them),
     [--indices-matter] and [--type-in-type] (or [--no-check-univs]; as Rocq's
-    -indices-matter and -type-in-type), and [--no-prop-sub-type] (Prop is not a subtype of Type) *)
-type flag = Eta | Indices_matter | Type_in_type | No_prop_sub_type
+    -indices-matter and -type-in-type), and [--no-prop-sub-type] (Prop is not a subtype of Type).
+    [Quote_sharing] ([--quote-sharing]) is not one: it is the option of the quotation of the
+    checked program (see [Plugin_utils.with_quote_sharing]), which [checker_flags] ignores *)
+type flag = Eta | Indices_matter | Type_in_type | No_prop_sub_type | Quote_sharing
+
+val quote_sharing : flag list -> bool
 
 val checker_flags : flag list -> Config0.checker_flags
 

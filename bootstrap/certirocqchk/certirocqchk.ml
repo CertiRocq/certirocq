@@ -9,7 +9,9 @@ open Metarocq_template_plugin.Ast_quoter
 open AstCommon
 open Plugin_utils
 
-type flag = Eta | Indices_matter | Type_in_type | No_prop_sub_type
+type flag = Eta | Indices_matter | Type_in_type | No_prop_sub_type | Quote_sharing
+
+let quote_sharing flags = List.mem Quote_sharing flags
 
 let checker_flags flags =
   let open Config0 in
@@ -17,7 +19,8 @@ let checker_flags flags =
       | Eta -> { f with with_eta = true }
       | Indices_matter -> { f with indices_matter = true }
       | Type_in_type -> { f with check_univs = false }
-      | No_prop_sub_type -> { f with prop_sub_type = false })
+      | No_prop_sub_type -> { f with prop_sub_type = false }
+      | Quote_sharing -> f)
     { check_univs = true; prop_sub_type = true; indices_matter = false;
       lets_in_constructor_types = true; with_eta = false }
     flags

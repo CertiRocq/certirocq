@@ -17,6 +17,7 @@ type command_args =
  | C_BACKEND
  | LBOX_OPT of string
  | VERIFIED
+ | QUOTE_SHARING
 
 type prim = ((Kernames.kername * Kernames.ident) * int * bool)
 
@@ -60,6 +61,7 @@ type options =
     c_backend : bool; (* CompileIO: print C even with COMPCERT_BACKEND=1 *)
     lbox_opts : lbox_optimizations;
     verified : bool;
+    quote_sharing : bool; (* MetaRocq's quotation shares the quoted values of shared subterms *)
     (** Only the verified passes of the pipeline (see [verified_options] in
         theories/Codegen/pipeline_correctness_C.v), without the registered constants
         implemented in C and representations of inductive types. *)
