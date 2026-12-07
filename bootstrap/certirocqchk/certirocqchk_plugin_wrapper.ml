@@ -90,14 +90,101 @@ let fix_constraint (c : Obj.t) : Obj.t =
 let fix_constraint_set cstrs =
   fix_set (fix_tree fix_constraint (Obj.repr cstrs))
 
+(** Sharing of names. MetaRocq's quotation builds a new string for each occurrence of an
+    identifier: the program has as many copies of each name as it has references to it.
+    They are shared here, at the quotation of the program, so that the program holds
+    each name once, and so that, in the unverified-remap variants, the comparisons of
+    bytestrings in C (runtime/prim_bytes.h, plugins/plugin/PrimBytes.v), which stop at
+    the tails that two strings share, compare equal identifiers in constant time. *)
+
+module Bs = Bytestring.String
+
+module BsHash = struct
+  type t = Bs.t
+  let rec hash_aux h = function
+    | Bs.EmptyString -> h
+    | Bs.String (b, s) -> hash_aux ((h * 31 + (Obj.magic b : int)) land max_int) s  (* a byte is a constant constructor *)
+  let hash s = hash_aux 0 s
+  let rec equal s s' =
+    s == s' ||
+    match s, s' with
+    | Bs.String (b, s), Bs.String (b', s') -> b = b' && equal s s'
+    | _, _ -> false
+end
+
+module BsTbl = Hashtbl.Make (BsHash)
+
+(* The shared identifiers, with their hashes *)
+let idents : (Bs.t * int) BsTbl.t = BsTbl.create 4096
+
+let share_ident_h (s : Bs.t) : Bs.t * int =
+  match BsTbl.find_opt idents s with
+  | Some p -> p
+  | None -> let p = (s, BsHash.hash s) in BsTbl.add idents s p; p
+
+let share_ident s = fst (share_ident_h s)
+
+(* Module paths and kernel names are shared too, so that the comparisons of the names of
+   one module walk the same memory. Their parts are shared first: the tables compare
+   them physically. *)
+module MpTbl = Hashtbl.Make (struct
+  type t = int * Kernames.modpath
+  let hash (h, _) = h
+  let equal (h, mp) (h', mp') =
+    h = h' &&
+    let open Kernames in
+    match mp, mp' with
+    | MPfile dp, MPfile dp' -> List.equal (==) dp dp'
+    | MPdot (mp, id), MPdot (mp', id') -> mp == mp' && id == id'
+    | _, _ -> false
+end)
+
+module KnTbl = Hashtbl.Make (struct
+  type t = int * Kernames.kername
+  let hash (h, _) = h
+  let equal (h, (mp, id)) (h', (mp', id')) = h = h' && mp == mp' && id == id'
+end)
+
+let modpaths : (Kernames.modpath * int) MpTbl.t = MpTbl.create 1024
+let kernames : Kernames.kername KnTbl.t = KnTbl.create 4096
+
+let mix h h' = (h * 65599 + h') land max_int
+
+let hashcons_mp h mp =
+  match MpTbl.find_opt modpaths (h, mp) with
+  | Some p -> p
+  | None -> MpTbl.add modpaths (h, mp) (mp, h); (mp, h)
+
+let rec share_modpath (mp : Kernames.modpath) : Kernames.modpath * int =
+  let open Kernames in
+  match mp with
+  | MPfile dp ->
+    let l = List.map share_ident_h dp in
+    hashcons_mp (List.fold_left (fun h (_, h') -> mix h h') 1 l) (MPfile (List.map fst l))
+  | MPbound (dp, id, i) ->  (* rare: not shared, but for its identifiers *)
+    (MPbound (List.map share_ident dp, share_ident id, i), 2)
+  | MPdot (mp, id) ->
+    let mp, h = share_modpath mp and id, h' = share_ident_h id in
+    hashcons_mp (mix (mix h h') 3) (MPdot (mp, id))
+
+let share_kn ((mp, id) : Kernames.kername) : Kernames.kername =
+  let mp, h = share_modpath mp and id, h' = share_ident_h id in
+  let h = mix h h' and kn = (mp, id) in
+  match KnTbl.find_opt kernames (h, kn) with
+  | Some kn -> kn
+  | None -> KnTbl.add kernames (h, kn) kn; kn
+
+let share_ind (i : Kernames.inductive) : Kernames.inductive =
+  { i with Kernames.inductive_mind = share_kn i.Kernames.inductive_mind }
+
 let fix_term (p : Ast0.term) : Ast0.term =
   let open List in
   let rec aux p = 
   match p with
   | Coq_tRel _ | Coq_tVar _ -> p
-  | Coq_tConst (kn, u) -> Coq_tConst (kn, fix_instance u)
-  | Coq_tInd (ind, u) -> Coq_tInd (ind, fix_instance u)
-  | Coq_tConstruct (ind, k, u) -> Coq_tConstruct (ind, k, fix_instance u)
+  | Coq_tConst (kn, u) -> Coq_tConst (share_kn kn, fix_instance u)
+  | Coq_tInd (ind, u) -> Coq_tInd (share_ind ind, fix_instance u)
+  | Coq_tConstruct (ind, k, u) -> Coq_tConstruct (share_ind ind, k, fix_instance u)
   | Coq_tEvar (k, l) -> Coq_tEvar (k, map aux l)
   | Coq_tUniv u -> Coq_tUniv (fix_univ u)
   | Coq_tCast (t, k, t') -> Coq_tCast (aux t, k, aux t')
@@ -105,8 +192,10 @@ let fix_term (p : Ast0.term) : Ast0.term =
   | Coq_tLambda (na, t, t') -> Coq_tLambda (na, aux t, aux t')
   | Coq_tLetIn (na, t, b, t') -> Coq_tLetIn (na, aux t, aux b, aux t')
   | Coq_tApp (t, l) -> Coq_tApp (aux t, map aux l)
-  | Coq_tCase (ci, p, c, brs) -> Coq_tCase (ci, aux_pred p, aux c, map aux_branch brs)
-  | Coq_tProj (p, t) -> Coq_tProj (p, aux t)
+  | Coq_tCase (ci, p, c, brs) ->
+    Coq_tCase ({ ci with ci_ind = share_ind ci.ci_ind }, aux_pred p, aux c, map aux_branch brs)
+  | Coq_tProj (p, t) ->
+    Coq_tProj ({ p with Kernames.proj_ind = share_ind p.Kernames.proj_ind }, aux t)
   | Coq_tFix (mfix, i) -> Coq_tFix (map aux_def mfix, i)
   | Coq_tCoFix (mfix, i) -> Coq_tCoFix (map aux_def mfix, i)
   | Coq_tInt i -> Coq_tInt i
@@ -168,11 +257,13 @@ let fix_declarations decls =
       ind_bodies = List.map fix_ind_body ind_bodies; 
       ind_ulvls = fix_ulvls_decl ind_ulvls; 
       ind_variance}
-    in (kn, decl')
+    in (share_kn kn, decl')
   in
   List.map fix_decl decls
 
 let fix_quoted_program (p : Ast0.Env.program) = 
+  (* the tables hold the names of the last program only *)
+  BsTbl.reset idents; MpTbl.reset modpaths; KnTbl.reset kernames;
   let ({ Ast0.Env.ulvls = ulvls; declarations = declarations; retroknowledge = retro }, term) = p in
   let term = fix_term term in
   let ulvls = fix_ulvls ulvls in
