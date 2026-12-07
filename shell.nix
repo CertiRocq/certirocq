@@ -12,7 +12,8 @@
 #  - pyrocq (`pyrocq-server`), the Rocq document manager used by rocq-mcp
 #    (>= 0.4.0), which needs OCaml >= 5.3;
 #  - the OCaml language server (`ocamllsp`), for the plugins;
-#  - clang, GMP, Node.js and Python, for the C and Wasm tests.
+#  - clang, GMP, Node.js and Python, for the C and Wasm tests;
+#  - samply, the sampling profiler (`samply record CMD`).
 #
 # Nothing of it is in the binary caches: the first nix-shell builds OCaml,
 # Rocq, the libraries and MetaRocq (a few hours).  CertiRocq itself is built
@@ -43,6 +44,7 @@ let
     in shell.overrideAttrs (o: {
       nativeBuildInputs = (o.nativeBuildInputs or [ ]) ++ [
         rocqPackages.vsrocq-language-server
+        shell.passthru.pkgs.samply
       ];
       passthru = (o.passthru or { }) // {
         inherit (rocqPackages) vsrocq-language-server coq-lsp;
@@ -142,6 +144,9 @@ let
       # For the Wasm tests
       pkgs.nodejs_22
       pkgs.python3
+      # The sampling profiler (`samply record CMD`): its call stacks need the
+      # frame pointers that the generated C is compiled with
+      pkgs.samply
     ];
     buildInputs = [
       rocqPackages.rocq-core
