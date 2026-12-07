@@ -31,12 +31,16 @@ Import Transform.
     up to relations of MetaRocq ([ESpecRel.gchain], [ELboxOptsSimStatic.obs],
     [ELiftConstants.lift_rel]) for which there is no lemma yet that they keep the heads and
     constructors of values: the results on the shape of values ([erased_value]) are stated
-    without them. *)
+    without them.
 
-Definition cse_only (opts : Optimizations.optimizations) : Prop :=
-  Optimizations.specialize_instances opts = false /\
-  Optimizations.lambdabox_simplifications opts = ELboxOpts.no_lbox_opts /\
-  Optimizations.lift_constants opts = false.
+    The inlining of the recursors ([recursor_inlining.v]) is allowed too: as any inlining of
+    constants, it keeps the shape of values (see [inline_unboxed_step]). *)
+
+Definition cse_only (opts : LboxOptimizations) : Prop :=
+  let o := metarocq_optimizations opts in
+  Optimizations.specialize_instances o = false /\
+  Optimizations.lambdabox_simplifications o = ELboxOpts.no_lbox_opts /\
+  Optimizations.lift_constants o = false.
 
 (** ** Following values through passes *)
 
@@ -1307,6 +1311,20 @@ Proof.
     + destruct prim as [? []]; cbn in hh |- *; trivial.
 Qed.
 
+(* After unboxing *)
+Lemma inline_unboxed_step Σ0 inls v0 v :
+  vrel Σ0 (form_unboxed Σ0) (headed head_lazy) v0 v ->
+  vrel Σ0 (form_unboxed Σ0) (headed head_lazy) v0 (EInlining.inline inls v).
+Proof.
+  apply unboxed_step_fun.
+  - apply EInlining.inline_mkApps.
+  - reflexivity.
+  - intros [[] p]; reflexivity.
+  - intros h hh. destruct h as [| | | | | | | |ind n block_args| | | | |prim| |]; cbn in hh |- *;
+      try contradiction; trivial.
+    destruct prim as [? []]; cbn in hh |- *; trivial.
+Qed.
+
 (** *** Constructors as blocks *)
 
 Lemma chop_all {A} (l : list A) n : n = #|l| -> chop n l = (l, []).
@@ -1825,6 +1843,14 @@ Section Passes.
     apply sim_obseq. intros p pr v v' _ hP _ obs. exact (betared_step Σ0 _ _ v0 v v' hP obs).
   Qed.
 
+  Lemma sim_recursors efl wfl excluded hApp hBox :
+    sim (recursor_inlining_transformation efl wfl excluded hApp hBox)
+      (fun p v => st_unboxed v) (fun p v => st_unboxed v).
+  Proof.
+    apply sim_obseq. intros p pr v v' _ hP _ obs. cbn in obs |- *. subst v'.
+    exact (inline_unboxed_step Σ0 _ v0 v hP).
+  Qed.
+
   Lemma sim_optional {env term eval} b tr (S : Transform.program env term -> term -> Prop) :
     (b = true -> sim tr S S) -> sim (@ETransform.optional_self_transform env term eval b tr) S S.
   Proof. destruct b; [intros h; exact (h eq_refl)|intros _; apply sim_skipped]. Qed.
@@ -1834,10 +1860,11 @@ Section Passes.
     sim (Optimizations.optimize_transforms (certirocq_optimizations opts))
       (fun p v => st_unboxed v) (fun p v => st_unboxed v).
   Proof.
-    destruct opts as [spec cse lbox lift ib il]. intros (h1 & h2 & h3). cbn in h1, h2, h3.
+    destruct opts as [[spec cse lbox lift ib il] rec]. intros (h1 & h2 & h3). cbn in h1, h2, h3.
     subst spec lbox lift.
     rewrite /Optimizations.optimize_transforms. cbv zeta.
-    cbn [certirocq_optimizations Optimizations.specialize_instances Optimizations.common_subexpressions
+    cbn [certirocq_optimizations metarocq_optimizations
+      Optimizations.specialize_instances Optimizations.common_subexpressions
       Optimizations.lambdabox_simplifications Optimizations.lift_constants Optimizations.implement_boxes
       Optimizations.implement_lazy_force ELboxOpts.no_lbox_opts ELboxOpts.lbox_iota ELboxOpts.lbox_case_id
       ELboxOpts.any_lbox_opts ELboxOpts.without_case_id ELboxOpts.lbox_fix_eta ELboxOpts.lbox_case_fun
@@ -1931,6 +1958,7 @@ Section Passes.
     eapply sim_compose; [|apply sim_lbox_optimizations; exact hopts].
     eapply sim_compose; [|apply sim_betared].
     eapply sim_compose; [|apply sim_betared].
+    eapply sim_compose; [|apply sim_optional => _; apply sim_recursors].
     eapply sim_compose; [|apply sim_skipped].
     eapply sim_compose; [|apply sim_unbox].
     apply sim_rebuild.

@@ -235,6 +235,33 @@ CertiRocq Compile --lbox-opt cse --output-suffix "_lboxcse" cse.
 CertiRocq Compile --lbox-opt all --output-suffix "_lboxall" cse.
 CertiRocq Compile --lbox-opt all --cps --output-suffix "_lboxcps" cse.
 
+(* The inlining of the recursors ([--lbox-opt recursors]): [nat_rect], [nat_rec], [list_rect],
+   [list_rec] and the recursor of a local inductive type become local fixpoints *)
+Inductive rtree := RLeaf (n : nat) | RNode (l r : rtree).
+
+Fixpoint full (d : nat) : rtree :=
+  match d with
+  | 0 => RLeaf 1
+  | S d => RNode (full d) (RLeaf d)
+  end.
+
+Definition rec_sum (n : nat) : nat := nat_rect (fun _ => nat) 0 (fun k acc => k + acc) n.
+Definition rec_len {A} (l : list A) : nat := list_rect (fun _ => nat) 0 (fun _ _ n => S n) l.
+Definition rec_map (f : nat -> nat) (l : list nat) : list nat :=
+  list_rec (fun _ => list nat) [] (fun x _ r => f x :: r) l.
+Definition rtree_sum (t : rtree) : nat := rtree_rect (fun _ => nat) (fun n => n) (fun _ a _ b => a + b) t.
+
+Definition recs : list nat :=
+  [rec_sum 100; rec_len (seq 0 1000); fold_left Nat.add (rec_map S (seq 0 10)) 0;
+   rtree_sum (full 30); nat_rec (fun _ => nat) 7 (fun _ x => (x * 3) mod 101) 50].
+
+CertiRocq Compile --output-suffix "_default" recs.
+CertiRocq Compile --lbox-opt recursors --output-suffix "_rec" recs.
+CertiRocq Compile -O 2 --lbox-opt recursors --output-suffix "_recO2" recs.
+CertiRocq Compile --lbox-opt recursors --cps --output-suffix "_reccps" recs.
+CertiRocq Compile --lbox-opt all --lbox-opt nocse --output-suffix "_lbox" recs.
+CertiRocq Compile --verified --lbox-opt recursors --output-suffix "_recverified" recs.
+
 (* Unboxed constructors: the argument of [Small], an integer, is its value, and so is the
    argument of [W] when it is [None]. [Some _] and the functions under [F] are pointers,
    so [W] and [F] stay boxed for them. The values are the same with and without

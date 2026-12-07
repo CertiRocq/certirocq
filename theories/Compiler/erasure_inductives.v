@@ -315,6 +315,13 @@ Qed.
 
 (** ** CertiRocq's passes after MetaRocq *)
 
+Lemma recursors_shapes b efl wfl excluded hApp hBox :
+  keeps_shapes (ETransform.optional_self_transform b
+    (recursor_inlining_transformation efl wfl excluded hApp hBox)).
+Proof.
+  apply keeps_shapes_optional, keeps_shapes_minductive. apply recursor_inlining_minductive.
+Qed.
+
 Ltac unfold_post_pass :=
   cbn [transform fst decls_of decls_list decls_map
        Unboxing.unbox_transformation EUnboxing.unbox_program
@@ -331,8 +338,9 @@ Proof.
   destruct econf as [[? extr ?] ? ? ? ? ?]. intros hunsafe. cbn in hunsafe. subst extr.
   unfold certirocq_post_metarocq_pipeline.
   have ho := optimize_shapes opts.
-  (* The λ□ optimisations, by [optimize_shapes] *)
-  repeat (first [exact ho | apply keeps_shapes_compose]); intros p pr kn sh.
+  (* The λ□ optimisations, by [optimize_shapes], and the inlining of the recursors *)
+  repeat (first [exact ho | apply recursors_shapes | apply keeps_shapes_compose]);
+    intros p pr kn sh.
   (* Rebuilding the lookup table *)
   - exact id.
   (* Unboxing *)

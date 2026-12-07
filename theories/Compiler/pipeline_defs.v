@@ -70,7 +70,7 @@ Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
     specialisation, CSE or constant lifting may treat the input together with the function). *)
 Definition erase_program_wt (econf : Erasure.erasure_configuration) (p : Ast.Env.program)
   (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥) : eprogram :=
-  Transform.run (@certirocq_untyped_pipeline guard econf Optimizations.no_optimizations) ([], p)
+  Transform.run (@certirocq_untyped_pipeline guard econf no_lbox_optimizations) ([], p)
     (certirocq_untyped_pipeline_pre econf _ [] p (wf_template_inductives_mapping_nil _) hwt).
 
 Definition erased_wt (o : Options) (p : Ast.Env.program)

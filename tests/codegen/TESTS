@@ -14,6 +14,12 @@ cse_default
 cse_lboxcse
 cse_lboxall
 cse_lboxcps
+recs_default
+recs_rec
+recs_recO2
+recs_reccps
+recs_lbox
+recs_recverified
 unboxed_default
 unboxed_on
 unboxed_O0

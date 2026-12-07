@@ -182,13 +182,13 @@ Proof. rewrite /EBeta.betared_env. apply: map_ext => -[]. reflexivity. Qed.
 
 (** Without optimisations, the block of the λ□ optimisations keeps the value *)
 Lemma no_optimizations_obseq p pr p' v v' :
-  Transform.obseq (Optimizations.optimize_transforms (certirocq_optimizations Optimizations.no_optimizations))
+  Transform.obseq (Optimizations.optimize_transforms (certirocq_optimizations no_lbox_optimizations))
     p pr p' v v' -> v' = v.
 Proof.
   rewrite /Optimizations.optimize_transforms. cbv zeta. intros obs.
   repeat (apply ErasureFirstorder.obseq_compose_inv in obs as (? & obs & ?)).
   cbn [Transform.obseq ETransform.optional_self_transform certirocq_optimizations
-       Optimizations.no_optimizations
+       no_lbox_optimizations metarocq_optimizations Optimizations.no_optimizations
        Optimizations.specialize_instances Optimizations.common_subexpressions
        Optimizations.lambdabox_simplifications Optimizations.lift_constants
        Optimizations.implement_boxes Optimizations.implement_lazy_force
@@ -202,8 +202,8 @@ Qed.
 Lemma post_pipeline_erel econf (p : eprogram) pr p' C s v v' :
   inductives_extraction (enable_unsafe econf) = false ->
   fo_erel_block C s v ->
-  Transform.obseq (certirocq_post_metarocq_pipeline econf Optimizations.no_optimizations) p pr p' v v' ->
-  fo_erel_block C (unbox_fo (Transform.transform (certirocq_post_metarocq_pipeline econf Optimizations.no_optimizations) p pr).1 s) v'.
+  Transform.obseq (certirocq_post_metarocq_pipeline econf no_lbox_optimizations) p pr p' v v' ->
+  fo_erel_block C (unbox_fo (Transform.transform (certirocq_post_metarocq_pipeline econf no_lbox_optimizations) p pr).1 s) v'.
 Proof.
   destruct econf as [[? extr ?] ? ? ? ? ?]. intros hunsafe hrel. cbn in hunsafe. subst extr.
   unfold certirocq_post_metarocq_pipeline in pr |- *.
@@ -213,6 +213,7 @@ Proof.
     apply no_optimizations_obseq in H end.
   cbn [Transform.obseq RebuildWfEnv.rebuild_wf_env_transform
        CoInductiveToInductive.coinductive_to_inductive_transformation Unboxing.unbox_transformation
+       no_lbox_optimizations inline_recursors
        ETransform.optional_self_transform ConstsToValues.consts_to_values_transformation
        ImplementLazyForce.implement_lazy_force_transformation
        ImplementBox.implement_box_transformation EBetaCorrect.betared_transformation
@@ -382,7 +383,7 @@ Lemma post_app_eval econf (q q0 : eprogram) pr pr0 u C s v :
   inductives_extraction (enable_unsafe econf) = false ->
   q.2 = EAst.tApp q0.2 u -> extends q0.1 q.1 -> bblock q0.1 u ->
   eval_eprogram final_wcbv_flags q v -> fo_erel_block C s v ->
-  let P := certirocq_post_metarocq_pipeline econf Optimizations.no_optimizations in
+  let P := certirocq_post_metarocq_pipeline econf no_lbox_optimizations in
   extends (Transform.transform P q0 pr0).1 (Transform.transform P q pr).1 /\
   exists v', ∥ @EWcbvEval.eval final_wcbv_flags (Transform.transform P q pr).1
       (EAst.tApp (Transform.transform P q0 pr0).2
@@ -573,7 +574,7 @@ Qed.
 (** The post-MetaRocq passes do not change the inductive declarations. *)
 Lemma post_lcpa econf (q : eprogram) pr i n :
   inductives_extraction (enable_unsafe econf) = false ->
-  lookup_constructor_pars_args (Transform.transform (certirocq_post_metarocq_pipeline econf Optimizations.no_optimizations) q pr).1 i n =
+  lookup_constructor_pars_args (Transform.transform (certirocq_post_metarocq_pipeline econf no_lbox_optimizations) q pr).1 i n =
   lookup_constructor_pars_args q.1 i n.
 Proof.
   destruct econf as [[? extr ?] ? ? ? ? ?]. move=> hunsafe. cbn in hunsafe. subst extr.
@@ -583,7 +584,8 @@ Proof.
        ImplementBox.implement_box_transformation ImplementLazyForce.implement_lazy_force_transformation
        ConstsToValues.consts_to_values_transformation
        ETransform.optional_self_transform
-       Optimizations.optimize_transforms certirocq_optimizations Optimizations.no_optimizations
+       Optimizations.optimize_transforms certirocq_optimizations no_lbox_optimizations
+       metarocq_optimizations inline_recursors Optimizations.no_optimizations
        Optimizations.specialize_instances Optimizations.common_subexpressions
        Optimizations.lambdabox_simplifications Optimizations.lift_constants
        Optimizations.implement_boxes Optimizations.implement_lazy_force
@@ -764,10 +766,10 @@ Section ErasureAppFO.
   Lemma erased_program_split X
     (hX : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags X ∥) :
     exists prM prE, erased_wt o X hX =
-      Transform.transform (certirocq_post_metarocq_pipeline (erasure_config o) Optimizations.no_optimizations)
+      Transform.transform (certirocq_post_metarocq_pipeline (erasure_config o) no_lbox_optimizations)
         (Transform.transform M (imap, X) prM) prE.
   Proof.
-    have pr := @certirocq_untyped_pipeline_pre guard (erasure_config o) Optimizations.no_optimizations [] X
+    have pr := @certirocq_untyped_pipeline_pre guard (erasure_config o) no_lbox_optimizations [] X
       (wf_template_inductives_mapping_nil _) hX.
     rewrite (erased_wt_run _ _ _ pr). move: pr.
     rewrite /certirocq_untyped_pipeline Himap => pr.
@@ -832,7 +834,7 @@ Section ErasureAppFO.
       exact: post_lcpa Hunsafe. }
     have [hext' [v' [hev' hrel']]] := post_app_eval _ _ _ prE prP' _ _ _ _ Hunsafe heq hext hfob hevM hrel.
     by exists (Transform.transform (certirocq_post_metarocq_pipeline (erasure_config o)
-      Optimizations.no_optimizations) _ prE).1, v'.
+      no_lbox_optimizations) _ prE).1, v'.
   Qed.
   End FromMapping.
 

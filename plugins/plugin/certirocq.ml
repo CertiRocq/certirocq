@@ -304,19 +304,23 @@ let quote_prims l =
                                      prim_arity = nat_of_caml_int ar;
                                      prim_alloc = b}) l
 
-(* The λ□ optimisations of MetaRocq; CertiRocq always implements boxes and lazy/force itself *)
-let quote_lbox_optimizations (o : Certirocq_options.lbox_optimizations) : Optimizations.optimizations =
-  { Optimizations.specialize_instances = o.Certirocq_options.specialize_instances;
-    Optimizations.common_subexpressions = o.Certirocq_options.common_subexpressions;
-    Optimizations.lambdabox_simplifications =
-      { ELboxOpts.lbox_fix_eta = o.Certirocq_options.lbox_fix_eta;
-        ELboxOpts.lbox_case_fun = o.Certirocq_options.lbox_case_fun;
-        ELboxOpts.lbox_case_id = o.Certirocq_options.lbox_case_id;
-        ELboxOpts.lbox_let_fun = o.Certirocq_options.lbox_let_fun;
-        ELboxOpts.lbox_iota = o.Certirocq_options.lbox_iota };
-    Optimizations.lift_constants = o.Certirocq_options.lift_constants;
-    Optimizations.implement_boxes = false;
-    Optimizations.implement_lazy_force = false }
+(* The λ□ optimisations: the inlining of the recursors and MetaRocq's; CertiRocq always
+   implements boxes and lazy/force itself *)
+let quote_lbox_optimizations (o : Certirocq_options.lbox_optimizations)
+  : Recursor_inlining.coq_LboxOptimizations =
+  { Recursor_inlining.inline_recursors = o.Certirocq_options.inline_recursors;
+    Recursor_inlining.metarocq_optimizations =
+      { Optimizations.specialize_instances = o.Certirocq_options.specialize_instances;
+        Optimizations.common_subexpressions = o.Certirocq_options.common_subexpressions;
+        Optimizations.lambdabox_simplifications =
+          { ELboxOpts.lbox_fix_eta = o.Certirocq_options.lbox_fix_eta;
+            ELboxOpts.lbox_case_fun = o.Certirocq_options.lbox_case_fun;
+            ELboxOpts.lbox_case_id = o.Certirocq_options.lbox_case_id;
+            ELboxOpts.lbox_let_fun = o.Certirocq_options.lbox_let_fun;
+            ELboxOpts.lbox_iota = o.Certirocq_options.lbox_iota };
+        Optimizations.lift_constants = o.Certirocq_options.lift_constants;
+        Optimizations.implement_boxes = false;
+        Optimizations.implement_lazy_force = false } }
 
 (* [~unboxing:false] ignores the [CertiRocq Unbox Constructors] registrations *)
 let make_pipeline_options ?(unboxing = true) (opts : options) =

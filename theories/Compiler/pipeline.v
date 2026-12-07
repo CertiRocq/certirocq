@@ -86,7 +86,7 @@ Section Pipeline.
 
   (* Erasure needs [hwt] and [hmap]. Extraction drops these proofs. *)
   Program Definition erase_program (econf : Erasure.erasure_configuration)
-          (opts : Optimizations.optimizations) imap
+          (opts : LboxOptimizations) imap
           (p : Ast.Env.program)
           (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
           (hmap : is_true (wf_template_inductives_mapping (fst p) imap))
@@ -102,7 +102,7 @@ Section Pipeline.
   Qed.
 
   Definition compile_LambdaBoxEAst (econf : Erasure.erasure_configuration)
-    (opts : Optimizations.optimizations) imap
+    (opts : LboxOptimizations) imap
     (p : Ast.Env.program)
     (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
     (hmap : is_true (wf_template_inductives_mapping (fst p) imap))
@@ -148,7 +148,7 @@ Definition pipeline_Wasm (o : Options) (p : Template.Ast.Env.program)
 
 Definition default_opts : Options :=
   {| erasure_config := Erasure.default_erasure_config;
-     lbox_optimizations := Optimizations.no_optimizations;
+     lbox_optimizations := no_lbox_optimizations;
      inductives_mapping := [];
      direct := true;
      c_args := 5;
@@ -165,7 +165,7 @@ Definition default_opts : Options :=
 
 Definition make_opts
            (erasure_config : Erasure.erasure_configuration)
-           (lbox_optimizations : Optimizations.optimizations) (* λ□ optimisations *)
+           (lbox_optimizations : LboxOptimizations) (* λ□ optimisations *)
            (im : EProgram.inductives_mapping)
            (cps : bool)                              (* CPS or direct *)
            (args : nat)                              (* number of C args *)

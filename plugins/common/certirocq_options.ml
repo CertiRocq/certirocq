@@ -27,9 +27,11 @@ type inductives_mapping = inductive_mapping list
 type extract_inductive = { cstrs : Kernames.kername list; elim : Kernames.kername }
 type extract_inductives = (Kernames.kername * extract_inductive list) list
 
-(** MetaRocq's optional λ□ optimisations ([Optimizations.optimizations]), all off by default *)
+(** The optional λ□ optimisations ([recursor_inlining.LboxOptimizations]), all off by default:
+    MetaRocq's ([Optimizations.optimizations]) and the inlining of the recursors *)
 type lbox_optimizations =
-  { specialize_instances : bool;
+  { inline_recursors : bool;
+    specialize_instances : bool;
     common_subexpressions : bool;
     lbox_iota : bool;
     lbox_case_id : bool;
@@ -65,7 +67,8 @@ type options =
   }
 
 let no_lbox_optimizations =
-  { specialize_instances = false;
+  { inline_recursors = false;
+    specialize_instances = false;
     common_subexpressions = false;
     lbox_iota = false;
     lbox_case_id = false;
@@ -76,7 +79,8 @@ let no_lbox_optimizations =
   }
 
 let all_lbox_optimizations =
-  { specialize_instances = true;
+  { inline_recursors = true;
+    specialize_instances = true;
     common_subexpressions = true;
     lbox_iota = true;
     lbox_case_id = true;
@@ -90,13 +94,14 @@ let any_lbox_optimization o = o <> no_lbox_optimizations
 
 (* The λ□ optimisations, by name *)
 let lbox_opt_passes =
-  ["specialize"; "cse"; "iota"; "case_id"; "fix_eta"; "case_fun"; "let_fun"; "lift_constants"]
+  ["recursors"; "specialize"; "cse"; "iota"; "case_id"; "fix_eta"; "case_fun"; "let_fun"; "lift_constants"]
 
 let lbox_opt_names =
   lbox_opt_passes @ ["all"] @ List.map (fun n -> "no" ^ n) lbox_opt_passes
 
 let set_lbox_pass (o : lbox_optimizations) (name : string) (b : bool) : lbox_optimizations option =
   match name with
+  | "recursors" -> Some { o with inline_recursors = b }
   | "specialize" -> Some { o with specialize_instances = b }
   | "cse" -> Some { o with common_subexpressions = b }
   | "iota" -> Some { o with lbox_iota = b }
@@ -148,8 +153,10 @@ let check_verified o =
   if o.unverified_remappings then
     refuse "the remapping of inductive types to constants (--allow-unverified-remappings)";
   if o.prims <> [] then refuse "extracting constants to C (Extract Constants)";
-  if { o.lbox_opts with common_subexpressions = false } <> no_lbox_optimizations then
-    refuse "a LambdaBox optimisation other than the common subexpression elimination (--lbox-opt)";
+  if { o.lbox_opts with common_subexpressions = false; inline_recursors = false }
+     <> no_lbox_optimizations then
+    refuse "a LambdaBox optimisation other than the common subexpression elimination and \
+            the inlining of the recursors (--lbox-opt)";
   { o with inductives_mapping = [] }
 
 let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : options =

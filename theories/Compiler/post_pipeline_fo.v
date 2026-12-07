@@ -24,7 +24,7 @@ From MetaRocq.ErasurePlugin Require ErasureFirstorder.
 From MetaRocq.ErasurePlugin.transforms Require Import Optimizations OptimizationsFirstorder.
 From MetaRocq.ErasurePlugin.transforms Require RebuildWfEnv Unboxing ConstsToValues
   ImplementLazyForce ImplementBox.
-From CertiRocq Require Import metarocq_pipeline.
+From CertiRocq Require Import metarocq_pipeline recursor_inlining.
 
 
 Import ErasureFirstorder (unbox_fo, is_unboxable_ctor).
@@ -191,6 +191,18 @@ Section Passes.
       rewrite /lookup_minductive EBetaCorrect.lookup_env_betared.
       by case: lookup_env => [[]|].
   Qed.
+
+  (** The inlining of the recursors keeps first-order values, which have no constants, and the
+      inductive types *)
+  Lemma si_recursors efl wfl excluded hApp hBox :
+    fo_triple (recursor_inlining_transformation efl wfl excluded hApp hBox)
+      (fo_si Σ0 w) (fo_si Σ0 w).
+  Proof.
+    apply fo_triple_si. intros p pr v v' _ [Hfo _] _ Hobs. cbn [Transform.obseq
+      recursor_inlining_transformation] in Hobs. subst v'. split.
+    - exact (recursor_inlining_firstorder excluded p v Hfo).
+    - apply same_inductives_eq => kn. apply recursor_inlining_minductive.
+  Qed.
 End Passes.
 
 (** ** Unboxing *)
@@ -253,6 +265,8 @@ Proof.
   eapply fo_triple_compose; [|apply fo_triple_unboxed => Σ0 w'; apply si_optimize].
   eapply fo_triple_compose; [|apply fo_triple_unboxed => Σ0 w'; apply si_betared].
   eapply fo_triple_compose; [|apply fo_triple_unboxed => Σ0 w'; apply si_betared].
+  eapply fo_triple_compose;
+    [|apply fo_triple_unboxed => Σ0 w'; apply fo_triple_optional; [now auto|apply si_recursors]].
   eapply fo_triple_compose; [|apply fo_triple_optional_off; reflexivity].
   eapply fo_triple_compose; [|apply si_unbox].
   apply si_rebuild.

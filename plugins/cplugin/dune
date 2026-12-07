@@ -19,7 +19,7 @@
   ELboxOptsWf ELiftConstants ELiftSubst Environment EnvironmentTyping
   EnvMap EOptimizePropDiscr EPretty EPrimitive EProgram EPushForce
   EqDecInstances Equalities Erasure Erasure0 ErasureFunction
-  ErasureFunctionProperties EReflect ERemapInductives ERemapLiterals ERemoveParams
+  ErasureFunctionProperties EReflect ERecursorInlining ERemapInductives ERemapLiterals ERemoveParams
   EReorderCstrs Errors0 ESpineView eta_rec EtaExpand ETransform EUnboxing
   eval EWcbvEval EWellformed ExAst Extract ExtractionCorrectness Fin
   FloatOps Floats FMapAVL FMapFacts FMapInterface FMapList freshen
@@ -42,7 +42,7 @@
   PCUICTransform PCUICTyping PCUICWfEnv PCUICWfEnvImpl PeanoNat pipeline
   Pipeline_utils POrderedType PosDef PrimFloat PrimInt63 Primitive
   PrimString PrimStringAxioms PushForce RebuildWfEnv Reflect ReflectEq
-  remap_literals RemoveMatchOnBox RemoveParams Rename rename0 ReorderCstrs ResultMonad
+  remap_literals RemoveMatchOnBox RemoveParams Rename rename0 ReorderCstrs recursor_inlining ResultMonad
   Round SemiLattice set_util Show shrink_cps Signature Smallstep Sorts0
   SpecFloat specialize Specif ssrbool state StateMonad String0
   TemplateEnvMap TemplateProgram TemplateToPCUIC term0 term_util toplevel

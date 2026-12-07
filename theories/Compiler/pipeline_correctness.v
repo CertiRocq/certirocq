@@ -394,9 +394,9 @@ Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
 
 Lemma erased_wt_run o p hwt
   (pr : Transform.pre (@certirocq_untyped_pipeline guard (erasure_config o)
-    Optimizations.no_optimizations) ([], p)) :
+    no_lbox_optimizations) ([], p)) :
   erased_wt o p hwt = Transform.transform (@certirocq_untyped_pipeline guard (erasure_config o)
-    Optimizations.no_optimizations) ([], p) pr.
+    no_lbox_optimizations) ([], p) pr.
 Proof.
   unfold erased_wt, erase_program_wt, Transform.run, Transform.time.
   f_equal. apply proof_irrelevance.
@@ -404,11 +404,11 @@ Qed.
 
 Lemma erased_wt_post o p hwt :
   Transform.post (certirocq_post_metarocq_pipeline (erasure_config o)
-    Optimizations.no_optimizations) (erased_wt o p hwt).
+    no_lbox_optimizations) (erased_wt o p hwt).
 Proof.
   unfold erased_wt, erase_program_wt, Transform.run, Transform.time.
   exact (Transform.correctness (@certirocq_untyped_pipeline guard (erasure_config o)
-    Optimizations.no_optimizations) _ _).
+    no_lbox_optimizations) _ _).
 Qed.
 End ErasedWt.
 
