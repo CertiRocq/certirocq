@@ -366,7 +366,7 @@ Section Externs.
     _prev <- gensym "prev" ;;
 
     _halt_clo <- gensym "halt_clo" ;;
-    let ty_halt_clo := Tarray val 2 noattr in
+    let ty_halt_clo := Tstruct _closure noattr in
 
     let tinfo : thread_info_bundle ident :=
         {| thread_info_type := _thread_info
@@ -388,14 +388,16 @@ Section Externs.
        ; root_info := _root
        ; prev_info := _prev
        |} in
+    opts <- ask ;;
+    let closure_args := firstn (S (c_args opts))
+      ((tptr (Tstruct _thread_info noattr)) :: val :: val :: nil) in
     backend <- get_backend ;;
     let comp :=
       match backend with
       | ANF =>
         Composite _closure Struct
          (Member_plain _func
-                      (tptr (Tfunction (Tcons (tptr (Tstruct _thread_info noattr))
-                                       (Tcons val (Tcons val Tnil))) val cc_default)) ::
+                      (tptr (Tfunction closure_args val cc_default)) ::
           Member_plain _env val :: nil) noattr ::
         (* Composite _stack_frame Struct *)
         (*  (Member_plain _next (tptr val) :: *)
@@ -412,8 +414,7 @@ Section Externs.
       | CPS =>
         Composite _closure Struct
          (Member_plain _func
-                      (tptr (Tfunction (Tcons (tptr (Tstruct _thread_info noattr))
-                                       (Tcons val (Tcons val Tnil))) Tvoid cc_default)) ::
+                      (tptr (Tfunction closure_args Tvoid cc_default)) ::
           Member_plain _env val :: nil) noattr ::
         (* Composite _thread_info Struct *)
         (*  (Member_plain _alloc (tptr val) :: *)
@@ -1124,7 +1125,7 @@ Section CConstructors.
         let body :=
             Sassign (Field(var argv_ident, 0%Z)) ([val] header) ;;;
             asgn_s ;;;
-            Sreturn (Some (add (Etempvar argv_ident argvTy) (c_int 1%Z val))) in
+            Sreturn (Some (Ecast (add (Etempvar argv_ident argvTy) (c_int 1%Z val)) val)) in
 
         let f := (constr_fun_id,
                   Gfun (Internal
@@ -1156,7 +1157,7 @@ Section CConstructors.
             Sassign (Field(var argv_ident, 0%Z)) header ;;;
             asgn_s ;;;
             alloc_incr (Z.of_nat (S ar)) ;;;
-            Sreturn (Some (add (Etempvar argv_ident argvTy) (c_int 1%Z val))) in
+            Sreturn (Some (Ecast (add (Etempvar argv_ident argvTy) (c_int 1%Z val)) val)) in
 
         let g := (constr_fun_id,
                   Gfun (Internal
@@ -1280,7 +1281,7 @@ Section FunctionCalls.
     _arg <- gensym "arg" ;;
     _tinfo <- gensym "tinfo";;
     _tmp <- gensym "tmp";;
-    let '(_halt_clo, _) := halt_clo_info toolbox in
+    let '(_halt_clo, ty_halt_clo) := halt_clo_info toolbox in
 
     let argsExpr := Efield (tinfd _thread_info _tinfo) _args valPtr in
 
@@ -1290,7 +1291,7 @@ Section FunctionCalls.
                      Etempvar _arg val :: nil in
     let fargs_cps := tinf _thread_info _tinfo ::
                      Etempvar _env val ::
-                     Evar _halt_clo val ::
+                     Ecast (Eaddrof (Evar _halt_clo ty_halt_clo) (tptr ty_halt_clo)) val ::
                      Etempvar _arg val :: nil in
     let fargs := match backend with ANF => fargs_anf | CPS => fargs_cps end in
     let forcelist_anf :=
@@ -1316,7 +1317,7 @@ Section FunctionCalls.
       Ederef (Ecast closExpr (Tpointer (Tstruct _closure noattr) noattr))
              (Tstruct _closure noattr) in
     let body :=
-      _f ::= Efield deref_cast_clo _cfunc val ;;;
+      _f ::= Ecast (Efield deref_cast_clo _cfunc ret_ty) val ;;;
       _env ::= Efield deref_cast_clo _cenv val ;;;
       multiple (skipn c_args
                 (* if c_args is 0 don't skip any, if it's 1 skip the first one and so on *)
@@ -1326,7 +1327,7 @@ Section FunctionCalls.
                      Sassign (Field(argsExpr, Z.of_nat 1)) (Etempvar _arg val) :: nil)
                  | CPS =>
                     (Sassign (Field(argsExpr, Z.of_nat 0)) (Etempvar _env val) ::
-                     Sassign (Field(argsExpr, Z.of_nat 1)) (Evar _halt_clo val) ::
+                     Sassign (Field(argsExpr, Z.of_nat 1)) (Ecast (Eaddrof (Evar _halt_clo ty_halt_clo) (tptr ty_halt_clo)) val) ::
                      Sassign (Field(argsExpr, Z.of_nat 2)) (Etempvar _arg val) :: nil)
                  end) ;;;
       match backend with
