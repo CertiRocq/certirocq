@@ -29,11 +29,29 @@ open Clight
    For these we use a meaningful name "$var", as found in the table of
    atoms.  Other temporaries are generated during SimplExpr, and are
    not in the table of atoms.  We print them as "$NNN" (a unique
-   integer). *)
+   integer).
+
+   The names come from Rocq binders, which may be in UTF-8 ("Γ", "π1").
+   gcc and clang accept such identifiers, CompCert does not: each byte
+   that is not an ASCII letter, digit or underscore is printed as "_uXX",
+   its value in hexadecimal. *)
+
+let c_ident_of_name s =
+  let is_ident_char = function
+    | 'a'..'z' | 'A'..'Z' | '0'..'9' | '_' -> true
+    | _ -> false in
+  if String.for_all is_ident_char s then s
+  else begin
+    let b = Buffer.create (String.length s + 8) in
+    String.iter (fun c ->
+        if is_ident_char c then Buffer.add_char b c
+        else Printf.bprintf b "_u%02x" (Char.code c)) s;
+    Buffer.contents b
+  end
 
 let temp_name (id: AST.ident) =
   try
-    "$" ^ Hashtbl.find string_of_atom (P.to_int id)
+    "$" ^ c_ident_of_name (Hashtbl.find string_of_atom (P.to_int id))
   with Not_found ->
     Printf.sprintf "$%d" (P.to_int id)
 
