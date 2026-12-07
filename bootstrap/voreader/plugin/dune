@@ -49,18 +49,16 @@
    -Q %{workspace_root}/theories/Common CertiRocq.Common
    -d . -o quote --glue quote_glue Quote.v quote)))
 
-; C identifiers cannot contain Greek letters
+; Under the names of the foreign stubs of the library
 (rule
  (targets voreader_quote.c)
- (deps ../../certirocqc/unicode.sed quote.c quote.h)
- (action
-  (with-stdout-to %{targets} (run sed -f ../../certirocqc/unicode.sed quote.c))))
+ (deps quote.c quote.h)
+ (action (copy quote.c %{targets})))
 
 (rule
  (targets voreader_glue.c)
- (deps ../../certirocqc/unicode.sed quote_glue.c quote_glue.h)
- (action
-  (with-stdout-to %{targets} (run sed -f ../../certirocqc/unicode.sed quote_glue.c))))
+ (deps quote_glue.c quote_glue.h)
+ (action (copy quote_glue.c %{targets})))
 
 (copy_files# ../../../runtime/{gc_stack,certirocq_gc,prim_floats,prim_string,prim_int63,rocq_c_ffi}.c)
 (copy_files# ../runtime/voreader_ffi.c)

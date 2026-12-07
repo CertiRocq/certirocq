@@ -20,23 +20,12 @@
   (system
    "rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q . CertiRocq.CertiRocqCheck compile.v")))
 
-; C identifiers cannot contain Greek letters, nor can foreign stubs have dots in their
-; names
+; Foreign stubs cannot have dots in their names
 (rule
- (targets certirocqchk_checker.c)
- (deps ../certirocqc/unicode.sed CertiRocq.CertiRocqCheck.compile.certirocqchk.c)
- (action
-  (with-stdout-to
-   %{targets}
-   (run sed -f ../certirocqc/unicode.sed CertiRocq.CertiRocqCheck.compile.certirocqchk.c))))
+ (copy CertiRocq.CertiRocqCheck.compile.certirocqchk.c certirocqchk_checker.c))
 
 (rule
- (targets certirocqchk_glue.c)
- (deps ../certirocqc/unicode.sed glue.c)
- (action
-  (with-stdout-to
-   %{targets}
-   (run sed -f ../certirocqc/unicode.sed glue.c))))
+ (copy glue.c certirocqchk_glue.c))
 
 (copy_files# ../../runtime/{gc_stack,certirocq_gc,prim_floats,prim_string,prim_int63,rocq_ffi}.c)
 
