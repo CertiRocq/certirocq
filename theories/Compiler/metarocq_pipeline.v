@@ -24,6 +24,7 @@ From MetaRocq.Erasure Require Import EImplementBox EImplementLazyForce.
 Import TemplateProgram.
 From MetaRocq.Utils Require Import MRSquash.
 From MetaRocq.Erasure Require EGlobalEnv EPrimitive EWcbvEval.
+Require Import Compiler.ERemapLiterals Compiler.remap_literals.
 
 (* Erasure applies every constant to [iBox]. Axioms and the constants implemented in C
    ([extracted]) are called without this argument, so [unforce_axioms] removes it. *)
@@ -102,10 +103,11 @@ Definition extracted_constants (extr : EProgram.extract_inductives) : KernameSet
     - The optional λ□ optimisations of MetaRocq (verified, see [certirocq_optimizations]): they
       run on the final λ□ language of MetaRocq ([EExtraFlags.extra_env_flags], which is
       [efl_coind_to_ind efl] below), after unboxing and before constants become thunks
-    - With [inductives_extraction] (unsafe): the extraction of inductive types to constants
-      (trusted), followed by the inlining of these constants (verified), so that their
-      definitions, which the β-reductions then simplify, replace the [match]es and the
-      constructors of these types
+    - With [inductives_extraction] (unsafe): the extraction of inductive types to
+      constants (trusted), where the closed literals of the remapped types become
+      primitive literals ([ERemapLiterals]), followed by the inlining of these constants
+      (verified), so that their definitions, which the β-reductions then simplify,
+      replace the [match]es and the constructors of these types
     - Transformation of constants to values (verified, simplifies the ANF proof)
     - Transformation of lazy/force to lambda abstractions and applications (verified)
     - Unboxing of single argument constructors (verified)
@@ -126,7 +128,10 @@ Program Definition certirocq_post_metarocq_pipeline econf (opts : Optimizations.
   unbox_transformation efl' final_wcbv_flags (has_app := _) (has_cofix := _) (has_prop_case := eq_refl) (has_letin := eq_refl) (has_cstrparams := eq_refl) (has_cstr_block := eq_refl) ▷
   ETransform.optional_self_transform econf.(enable_unsafe).(inductives_extraction)
     (rebuild_wf_env_transform (efl := efl') false false ▷
-       extract_inductive_transformation efl' final_wcbv_flags econf.(extracted_inductives) ▷
+       (* The extraction, where the closed literals of the remapped types become
+          primitive literals (see [ERemapLiterals] and [remap_literals]) *)
+       extract_literal_inductive_transformation efl' final_wcbv_flags
+         econf.(extracted_inductives) certirocq_literals ▷
        forget_inductive_extraction_info_transformation efl' final_wcbv_flags ▷
        (* The constants of the constructors and eliminators are bound before the rest of
           the program (see [Plugin_utils.bind_remapping_constants]): their definitions

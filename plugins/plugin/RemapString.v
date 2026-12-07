@@ -69,8 +69,11 @@ CertiRocq Extract Inductive To Constants [
 
 CertiRocq Register [
   bs_flat => "bs_flat" with tinfo,
-  (* The comparisons are those of prim_bytes.h, which PrimBytes.v also registers:
-     they accept both representations *)
+  (* The comparisons of prim_bytes.h (which PrimBytes.v also registers): they accept
+     both representations *)
+  MetaRocq.Utils.bytestring.String.compare => "prim_bs_compare",
+  MetaRocq.Utils.bytestring.StringOT.compare => "prim_bs_compare",
+  MetaRocq.Utils.bytestring.String.eqb => "prim_bs_eqb",
   MetaRocq.Utils.bytestring.String.append => "bs_append" with tinfo,
   MetaRocq.Utils.bytestring.String.length => "bs_length",
   MetaRocq.Utils.bytestring.String.concat => "bs_concat" with tinfo,
