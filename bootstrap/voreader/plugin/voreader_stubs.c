@@ -18,6 +18,9 @@
 #include <unistd.h>
 #include <sys/mman.h>
 #include "gc_stack.h"
+/* Without it, OCaml 4.14's <caml/compatibility.h> defines alloc as caml_alloc, which
+   renames the field alloc of struct thread_info. */
+#define CAML_NAME_SPACE
 /* OCaml 5.2 defines Hd_val as a function, not a macro. */
 #undef Hd_val
 #include <caml/mlvalues.h>
