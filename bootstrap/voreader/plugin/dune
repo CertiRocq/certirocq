@@ -17,6 +17,7 @@
   %{workspace_root}/theories/Common/classes.vo
   %{workspace_root}/theories/Common/compM.vo
   %{workspace_root}/theories/Common/exceptionMonad.vo
+  %{workspace_root}/theories/Compiler/recursor_inlining.vo
   ; The theories of the reader that Libraries.vo loads (not their correctness proofs)
   %{workspace_root}/bootstrap/voreader/theories/Cursor.vo
   %{workspace_root}/bootstrap/voreader/theories/Decode.vo
@@ -47,6 +48,7 @@
    -Q %{workspace_root}/bootstrap/certirocqc/theories CertiRocq.CertiRocqC
    -Q %{workspace_root}/bootstrap/voreader/theories CertiRocq.VoReader
    -Q %{workspace_root}/theories/Common CertiRocq.Common
+   -Q %{workspace_root}/theories/Compiler CertiRocq.Compiler
    -d . -o quote --glue quote_glue Quote.v quote)))
 
 ; Under the names of the foreign stubs of the library
