@@ -484,6 +484,15 @@ Section CtorArrays.
 
 End CtorArrays.
 
+(* Match EUnboxing.unboxable in the compilation pipeline: a type with exactly
+   one unary constructor is represented by its payload. Its constructor is the
+   identity, and its tag is independent of the payload. *)
+Definition has_unboxed_constructor (ctors : list Ast.Env.constructor_body) : bool :=
+  match ctors with
+  | ctor :: nil => Nat.eqb ctor.(Ast.Env.cstr_arity) 1
+  | _ => false
+  end.
+
 Section CtorEnumTag.
   Variable toolbox : toolbox_info.
 
@@ -526,7 +535,9 @@ Section CtorEnumTag.
         let (_guo, ty_guo) := get_unboxed_ordinal_info toolbox in
         let (_gbo, ty_gbo) := get_boxed_ordinal_info toolbox in
         let (boxed, unboxed) := match_ordinals_with_tag ctors 0 0 0 in
-        let (vars, body) := match boxed, unboxed with
+        let (vars, body) := if has_unboxed_constructor ctors then
+          (nil, Sreturn (Some (c_int 0 uval)))
+        else match boxed, unboxed with
           | nil, nil => (* if there are no constructors, just return 0 *)
              (nil, Sreturn (Some (Econst_int (Int.repr 0) uval)))
           | nil, _ => (* if all ctors are unboxed, then just call get_unboxed_ordinal *)
@@ -672,6 +683,27 @@ Section CConstructors.
         ret (f :: g :: rest)
     end.
 
+  (* Keep both constructor signatures, but neither writes to the supplied
+     storage nor advances the heap allocation pointer. *)
+  Definition unboxed_constructor (name_ty : kername) (ctor : ctor_info) : glueM defs :=
+    let name := "make_" ++ sanitize_qualified name_ty ++ "_" ++ ctor_name ctor in
+    arg <- gensym "arg" ;;
+    argv <- gensym "argv" ;;
+    tinfo <- gensym "tinfo" ;;
+    make <- gensym name ;;
+    alloc_make <- gensym ("alloc_" ++ name) ;;
+    let identity params :=
+      Gfun (Internal
+        {| fn_return := val
+         ; fn_callconv := cc_default
+         ; fn_params := params
+         ; fn_vars := nil
+         ; fn_temps := nil
+         ; fn_body := Sreturn (Some (Etempvar arg val))
+         |}) in
+    ret ((make, identity ((arg, val) :: (argv, argvTy) :: nil)) ::
+         (alloc_make, identity ((tinfo, threadInf _thread_info) :: (arg, val) :: nil)) :: nil).
+
   Fixpoint constructors_for_tys
           (tys : list (ind_L1_tag * ty_info))
           : glueM defs :=
@@ -682,9 +714,13 @@ Section CConstructors.
           match nameM with
           | None => constructors_for_tys tys'
           | Some info =>
-              s' <- constructors_from_ctors
-                      (ty_name info)
-                      (process_ctors (ty_ctors info)) ;;
+              s' <- match process_ctors (ty_ctors info) with
+                    | ctor :: nil =>
+                      if has_unboxed_constructor (ty_ctors info)
+                      then unboxed_constructor (ty_name info) ctor
+                      else constructors_from_ctors (ty_name info) (ctor :: nil)
+                    | ctors => constructors_from_ctors (ty_name info) ctors
+                    end ;;
               rest <- constructors_for_tys tys' ;;
               ret (app s' rest)
           end

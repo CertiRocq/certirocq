@@ -1,0 +1,11 @@
+(rule
+ (alias runtest)
+ (deps
+  (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.plugin:../META}
+  (glob_files %{workspace_root}/runtime/*.{c,h})
+  tests.v main.c run.sh)
+ (action
+  (system
+   "rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin tests.v && RUNTIME=%{workspace_root}/runtime sh run.sh")))
