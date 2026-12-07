@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
-# Compiles the test programs that Plugin.v and Vanilla.v compiled to C, and
-# runs them: each prints the names of its checks that fail. Fails if one
-# does.
+# Compiles the test programs that Plugin.v (with and without the typed erasure)
+# and Vanilla.v compiled to C, and runs them: each prints the names of its
+# checks that fail. Fails if one does.
 
 set -eu
 
@@ -22,7 +22,7 @@ run() {
 }
 
 FAILED=0
-for plugin in plugin vanilla
+for plugin in plugin vanilla typed
 do
     programs=${PROGRAMS}
     if [ "${plugin}" = plugin ]; then programs="${programs} ${PLUGIN_PROGRAMS}"; fi

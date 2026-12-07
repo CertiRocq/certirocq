@@ -13,3 +13,11 @@ CertiRocq Compile --output-suffix "_plugin" gc.
 (* Primitive arrays need their operations registered *)
 From CertiRocq.Plugin Require Import PrimArray.
 CertiRocq Compile --output-suffix "_plugin" arrays.
+
+(* With the typed erasure, which keeps the primitive types in the erased environment *)
+CertiRocq Compile --typed-erasure --output-suffix "_typed" uint63.
+CertiRocq Compile --typed-erasure --output-suffix "_typed" sint63.
+CertiRocq Compile --typed-erasure --output-suffix "_typed" float.
+CertiRocq Compile --typed-erasure --output-suffix "_typed" string.
+CertiRocq Compile --typed-erasure --output-suffix "_typed" issues.
+CertiRocq Compile --typed-erasure --output-suffix "_typed" gc.

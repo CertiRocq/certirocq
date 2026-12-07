@@ -49,17 +49,30 @@ Section Pipeline.
           (prims : list (primitive * positive))
           (debug : bool).
 
-  Fixpoint find_axioms acc (env : EAst.global_declarations) :=
+  (** The constants that the program refers to: those of the bodies of its constants and of its
+      main term. *)
+  Definition program_deps (p : toplevel.LambdaBoxEAstTerm) : KernameSet.t :=
+    fold_left (fun s d => match snd d with
+                          | EAst.ConstantDecl {| EAst.cst_body := Some b |} =>
+                              KernameSet.union (EAstUtils.term_global_deps b) s
+                          | _ => s
+                          end) (fst p) (EAstUtils.term_global_deps (snd p)).
+
+  (** The axioms of [env] that are referred to ([used]) and not realized by primitives. The
+      others are never looked up: these are the axioms on types that the typed erasure keeps,
+      e.g. [PrimString.string] when an inductive type has a field of this type. *)
+  Fixpoint find_axioms (used : KernameSet.t) acc (env : EAst.global_declarations) :=
     match env with
     | [] => acc
     | (kn, EAst.ConstantDecl {| EAst.cst_body := None |}) :: decls =>
-        if List.find (fun prim => ReflectEq.eqb kn (fst prim).(prim_name)) prims then find_axioms acc decls
-        else find_axioms (kn :: acc) decls
-    | _ :: decls => find_axioms acc decls
+        if List.find (fun prim => ReflectEq.eqb kn (fst prim).(prim_name)) prims then find_axioms used acc decls
+        else if KernameSet.mem kn used then find_axioms used (kn :: acc) decls
+        else find_axioms used acc decls
+    | _ :: decls => find_axioms used acc decls
       end.
 
   Definition check_axioms (p : toplevel.LambdaBoxEAstTerm) : pipelineM Datatypes.unit :=
-    match find_axioms [] (fst p) with
+    match find_axioms (program_deps p) [] (fst p) with
     | [] => ret tt
     | l => failwith ("Axioms found, use Extract Constant to realize them in C: " ++ newline ++
       print_list string_of_kername ", " l)%bs

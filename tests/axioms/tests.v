@@ -87,3 +87,17 @@ Include [ "int63_tinfo.h" ].
 
 
 CertiRocq Generate Glue --output "glue" [ nat, bool, String ].
+
+(* The typed erasure keeps the axioms on types that the types of the constructors mention,
+   as [int63] here: the program never refers to them, so they need no realization. An
+   axiom that the program does refer to must still be realized. *)
+
+Inductive int63_pair := Int63Pair (a b : int63).
+
+Definition first_int63 (p : int63_pair) := match p with Int63Pair a _ => a end.
+
+Definition int63_pair_fst := fun p => first_int63 p.
+
+CertiRocq Compile --typed-erasure int63_pair_fst.
+
+Fail CertiRocq Compile --typed-erasure fibn.
