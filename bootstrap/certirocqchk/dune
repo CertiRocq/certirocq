@@ -59,7 +59,8 @@
   ; The generated code stores function pointers in values, without casts
   (flags
    (:standard
-    -fomit-frame-pointer
+    ; Kept for profiling; a released version should use -fomit-frame-pointer
+    -fno-omit-frame-pointer
     -w
     -Wno-int-conversion
     -Wno-incompatible-pointer-types))

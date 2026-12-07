@@ -83,7 +83,8 @@
   (flags
    (:standard
     -fvisibility=hidden
-    -fomit-frame-pointer
+    ; Kept for profiling; a released version should use -fomit-frame-pointer
+    -fno-omit-frame-pointer
     -w
     -Wno-int-conversion
     -Wno-incompatible-pointer-types))

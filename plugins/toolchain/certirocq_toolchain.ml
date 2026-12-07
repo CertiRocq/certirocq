@@ -110,9 +110,13 @@ let runtime_file = Filename.concat
 
 (* Compiling and linking *)
 
+(* Frame pointers are kept so that profilers (e.g. macOS [sample]) see the call
+   stacks of the generated code. TODO: a released version should use
+   -fomit-frame-pointer instead, here, in the dune files of bootstrap/ and in
+   tests/*/run.sh. *)
 let c_flags = function
-  | Clang -> "-fPIC -Wno-everything -O2 -fomit-frame-pointer -g"
-  | Gcc -> "-fPIC -w -O2 -fomit-frame-pointer -g"
+  | Clang -> "-fPIC -Wno-everything -O2 -fno-omit-frame-pointer -g"
+  | Gcc -> "-fPIC -w -O2 -fno-omit-frame-pointer -g"
   | CompCert -> "-O -g"
 
 (* Linking: CompCert passes the objects and libraries to the system's linker *)

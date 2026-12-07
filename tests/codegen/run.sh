@@ -32,7 +32,7 @@ do
         *) PRIMS= ;;
     esac
     # shellcheck disable=SC2086
-    if ! run ${CCOMPILER} -o "${f}" -w -Wno-everything -O2 -fomit-frame-pointer -I"${RUNTIME}" \
+    if ! run ${CCOMPILER} -o "${f}" -w -Wno-everything -O2 -fno-omit-frame-pointer -I"${RUNTIME}" \
          main.c glue.c "${RUNTIME}/gc_stack.c" "${RUNTIME}/certirocq_gc.c" ${PRIMS} "CertiRocq.Tests.tests.${f}.c" -lm; then
         echo "FAIL ${f}: compilation failed" >&2
         exit 1
