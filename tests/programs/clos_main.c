@@ -1,4 +1,4 @@
-#include <stdio.h>
+#include "print.h"
 #include "gc_stack.h"
 #include "glue_clos.h"
 
@@ -12,7 +12,7 @@ int main(int argc, char *argv[]) {
   val = body(tinfo);
 
   // TODO : fold over nat to print the C int
-  print_Corelib_Init_Datatypes_nat(val);
+  print_nat(val);
   printf("\n");
 
   return 0;

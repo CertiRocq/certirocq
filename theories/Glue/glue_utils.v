@@ -259,121 +259,17 @@ Record ty_info : Type :=
     { ty_name      : kername
     ; ty_body      : Template.Ast.Env.one_inductive_body
     ; ty_inductive : inductive
-    ; ty_params    : list string
     (* The constructors of [ty_body] in the order of the compiled program, which the
        mapping of inductives (CertiRocq Extract Inductives) can change *)
     ; ty_ctors     : list Template.Ast.Env.constructor_body
     }.
 
-(* A record that holds information about Coq constructors.
-   This may be redesigned in the future to hold info about
-   the [dissected_type] etc, like a one-stop shop for constructors? *)
+(* Constructor names, arities and runtime ordinals used by the C glue. *)
 Record ctor_info : Type :=
   { ctor_name    : Kernames.ident
   ; ctor_arity   : nat
   ; ctor_ordinal : nat
-  ; ctor_type    : Ast.term
   }.
-
-Section L1Constructors.
-
-  Inductive dissected_type :=
-  | dInd : inductive -> dissected_type
-  | dApp : dissected_type -> list dissected_type -> dissected_type
-  | dFun : dissected_type (* for higher-order arguments to constructor *)
-  | dParam : string -> dissected_type (* for argument of the parametrized types *)
-  | dSort : dissected_type (* for type arguments to the ctor *)
-  | dInvalid : dissected_type (* used for variables that could not be found *).
-
-  (* Get nth type from the [dissected_type] context.
-     Used for when n is a De Bruijn index. *)
-  Definition get_from_ctx (ctx : list dissected_type) (n : nat) : dissected_type :=
-    nth_default dInvalid ctx n.
-
-  Fixpoint dissect_type
-         (* type context, required to be able to resolve De Bruijn indices *)
-           (ctx : list dissected_type)
-         (* a simple component of constructor type *)
-           (ty : Ast.term)
-         (* the dissected type component (not the full type) *)
-           : dissected_type :=
-    match ty with
-    | Ast.tRel n => get_from_ctx ctx n
-    | Ast.tInd ind _ => dInd ind
-    | Ast.tProd _ e1 e2 => dFun
-    | Ast.tUniv _ => dSort
-    | Ast.tApp hd args =>
-        dApp (dissect_type ctx hd) (map (dissect_type ctx) args)
-    | _ => dInvalid
-    end.
-
-  Definition for_ctx (d : dissected_type) : dissected_type :=
-    match d with
-    | dSort => dInvalid
-    | _ => d
-    end.
-
-  Fixpoint dissect_types
-         (* number of parameters in the type *)
-           (params : list string)
-         (* context of types for De Bruijn indices in the type *)
-           (ctx : list dissected_type)
-         (* the type of the constructor that will be dissected *)
-           (ty : Ast.term)
-         (* a list of arguments and the return type *)
-           : list dissected_type * dissected_type :=
-    match ty, params with
-    (* Parameters have to be named!
-       Ideally we'd print an error message otherwise. *)
-    | Ast.tProd (mkBindAnn (nNamed x) _) e1 e2, _ :: p' =>
-        dissect_types p' (dParam x :: ctx) e2
-    | Ast.tProd _ e1 e2, nil =>
-        let e1' := dissect_type ctx e1 in
-        let (args, rt) := dissect_types params (for_ctx e1' :: ctx) e2 in
-        (e1' :: args, rt)
-    | _, _ => (nil, dissect_type ctx ty)
-    end.
-
-
-  Import Template.Ast
-         ListNotations.
-
-  (*
-  Definition s := tProd nAnon (tRel 0) (tRel 1).
-  Eval compute in (dissect_types nil (dInd (MPfile nil, "Stdlib.Init.Datatypes.nat"%bs) :: nil) s).
-
-  Definition datatypes_kn na : kername := (MPfile (cons "Datatypes" (cons "Init" (cons "Coq" nil))), na)%bs.
-  Definition top_kn na : kername := (MPfile (cons "Top" nil), na)%bs.
-  Arguments top_kn na%bs.
-  Definition change := tProd nAnon
-                          (tProd nAnon
-                            (tInd
-                                {|
-                                inductive_mind := datatypes_kn "nat"%bs;
-                                inductive_ind := 0 |} nil)
-                            (tRel 1))
-                          (tRel 1).
-
-  Eval compute in (dissect_types [] (dInd (top_kn "color") :: nil) change).
-
-  (* Definition c := tProd (nNamed "a"%bs) *)
-  (*                   (tSort ((Level.Level "Top.43", false) :: nil)) *)
-  (*                   (tProd nAnon (tRel 0) (tRel 2)). *)
-  (* Eval compute in (dissect_types 0 (dInd "Top.test" :: nil) c). *)
-
-  Definition s := tProd nAnon (tRel 0) (tRel 1).
-  Eval compute in (dissect_types 0 (dInd "Stdlib.Init.Datatypes.nat" :: nil) s).
-
-  Definition no := tProd (nNamed "a"%bs)
-                     (tSort ((Level.Level "Top.40", false) :: nil))
-                     (tProd nAnon (tRel 0)
-                         (tProd nAnon (tApp (tRel 2) (tRel 1 :: nil))
-                           (tProd nAnon (tApp (tRel 3) (tRel 2 :: nil))
-                               (tApp (tRel 4) (tRel 3 :: nil))))).
-  Eval compute in (dissect_types 1 (dInd "Top.tree" :: nil) no).
-  *)
-
-End L1Constructors.
 
 Section Ctor_Info.
 
@@ -406,7 +302,6 @@ Section Ctor_Info.
           {| ctor_name := ctor.(Ast.Env.cstr_name)
            ; ctor_arity := ar
            ; ctor_ordinal := ord
-           ; ctor_type := ctor.(Ast.Env.cstr_type)
            |} :: rest
       end
     in aux O O ctors.

@@ -1,4 +1,4 @@
-#include <stdio.h>
+#include "print.h"
 #include "gc_stack.h"
 #include "glue_demo2.h"
 
@@ -12,7 +12,7 @@ int main(int argc, char *argv[]) {
   tinfo = make_tinfo();
   val = body(tinfo);
 
-  print_Corelib_Init_Datatypes_list(val, print_Corelib_Init_Datatypes_bool);
+  print_list(val, print_bool);
   printf("\n");
 
   return 0;

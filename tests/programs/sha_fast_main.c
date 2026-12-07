@@ -1,4 +1,4 @@
-#include <stdio.h>
+#include "print.h"
 #include "gc_stack.h"
 #include "glue_sha_fast.h"
 
@@ -14,7 +14,7 @@ int main(int argc, char *argv[]) {
 
   /* TODO write string printers */
   /* val = tinfo -> args[1]; */
-  /* print_Corelib_Init_Datatypes_list(val, print_Corelib_Init_Datatypes_bool); */
+  /* print_list(val, print_bool); */
   /* printf("\n"); */
 
   return 0;
