@@ -15,6 +15,8 @@
 #include <string.h>
 #include <stdint.h>
 #include <pthread.h>
+#include <unistd.h>
+#include <sys/mman.h>
 #include "gc_stack.h"
 /* OCaml 5.2 defines Hd_val as a function, not a macro. */
 #undef Hd_val
@@ -250,8 +252,97 @@ struct quote_args {
   struct certirocq_raw *raw; /* The program, if the reader gives one */
 };
 
-/* Runs the reader: on success, [a->raw] is the program, in the heap of the reader,
-   which is kept; otherwise the error is copied, and the heap freed */
+/* ** Keeping only the program */
+
+/* The generation being compacted */
+static value *from_start, *from_next;
+
+/* [*p], forwarded to [*next] if it is a block of the generation being compacted: a
+   copied block has the header 0 and its copy in its first field, as in gc_stack.c */
+static void compact_forward(value **next, value *p) {
+  value v = *p, *c;
+  header_t hd;
+  mlsize_t i, sz;
+  if (Is_long(v) || (value *) v < from_start || (value *) v >= from_next) return;
+  hd = ((header_t *) v)[-1];
+  if (hd == 0) { *p = Field(v, 0); return; }
+  sz = Wosize_hd(hd);
+  c = *next + 1;
+  *next = c + sz;
+  ((header_t *) c)[-1] = hd;
+  for (i = 0; i < sz; i++) c[i] = Field(v, i);
+  ((header_t *) v)[-1] = 0;
+  Field(v, 0) = (value) c;
+  *p = (value) c;
+}
+
+/* Gives the pages of a generation back to the system before it is freed: the
+   allocator of macOS keeps the large blocks that are freed, with their pages resident,
+   for later allocations (glibc unmaps them). Fresh pages are mapped over those that
+   lie inside the block, which leaves the mapping as the allocator made it. */
+static void release(value *start, value *end) {
+  uintptr_t pg = (uintptr_t) sysconf(_SC_PAGESIZE);
+  uintptr_t a = ((uintptr_t) start + pg - 1) & ~(pg - 1), b = (uintptr_t) end & ~(pg - 1);
+  if (a < b)
+    mmap((void *) a, b - a, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);
+}
+
+/* The heap of the reader, once it has run, holds its garbage as well as the program:
+   its generations only grow, and the older ones keep what the collections that
+   happened to promote into them left there. As the heap is kept as long as the
+   program, [compact] copies what [*root] reaches to a heap of a single space, sized
+   by what the generations use (the end that the copy does not reach is never
+   touched), and frees the heap of the run.
+
+   The reader does not mutate its blocks (no remembered set): a block only points to
+   blocks of its generation or of older ones. So the generations are copied one at a
+   time, the youngest first, and each one is freed once copied, rather than the copy
+   coexisting with the whole heap: the copy of a generation forwards the pointers to
+   it from the root and from all that has been copied so far (Cheney's scan, which
+   also goes through the blocks that it copies); the pointers to older generations are
+   left to the copies of those. Blocks outside the heap (the code, for erased proofs;
+   the values of OCaml that the reader got) stay where they are. */
+static struct heap *compact(struct thread_info *tinfo, value *root) {
+  struct heap *h = tinfo->heap, *c;
+  value *to, *scan, *next;
+  uintnat words = 0;
+  int i;
+  h->spaces[0].next = tinfo->alloc;
+  for (i = 0; i < MAX_SPACES; i++)
+    if (h->spaces[i].start != NULL) words += h->spaces[i].next - h->spaces[i].start;
+  c = malloc(sizeof(struct heap));
+  to = malloc((words + 1) * sizeof(value));
+  if (c == NULL || to == NULL) { perror("voreader: malloc"); exit(2); }
+  next = to;
+  for (i = 0; i < MAX_SPACES; i++) {
+    if (h->spaces[i].start == NULL) continue;
+    from_start = h->spaces[i].start;
+    from_next = h->spaces[i].next;
+    compact_forward(&next, root);
+    for (scan = to; scan < next; ) {
+      header_t hd = *((header_t *) scan);
+      mlsize_t j, sz = Wosize_hd(hd);
+      if (Tag_hd(hd) < No_scan_tag)
+        for (j = 1; j <= sz; j++) compact_forward(&next, scan + j);
+      scan += 1 + sz;
+    }
+    release(h->spaces[i].start, h->spaces[i].rem_limit);
+    free(h->spaces[i].start);
+    h->spaces[i].start = NULL;
+  }
+  free(h);
+  c->spaces[0].start = to;
+  c->spaces[0].next = next;
+  c->spaces[0].limit = next;
+  c->spaces[0].rem_limit = next;
+  for (i = 1; i < MAX_SPACES; i++)
+    c->spaces[i].start = c->spaces[i].next = c->spaces[i].limit = c->spaces[i].rem_limit = NULL;
+  tinfo->heap = c;
+  return c;
+}
+
+/* Runs the reader: on success, [a->raw] is the program, in a compacted copy of the
+   heap of the reader, which is kept; otherwise the error is copied, and the heap freed */
 static value run_quote(void *p) {
   struct quote_args *a = p;
   struct thread_info *tinfo = make_tinfo();
@@ -262,6 +353,8 @@ static value run_quote(void *p) {
   f = call(tinfo, f, a->dp);
   res = call(tinfo, f, a->ref);
   find_code();
+  if (Tag_val(res) == 0 && getenv("VOREADER_NO_COMPACT") == NULL)
+    compact(tinfo, &res);
   r.program = Field(res, 0);
   r.heap = tinfo->heap;
   r.code_start = code_start;
