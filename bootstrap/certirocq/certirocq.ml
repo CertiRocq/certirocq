@@ -55,6 +55,7 @@ let verified = ref false
 let keep = ref None             (* the directory to keep the generated files in *)
 let verified_quoting = ref false (* --quoting verified *)
 let quote_sharing = ref false   (* --quote-sharing *)
+let remap = ref false           (* --bootstrap unverified-remap *)
 (* The flags of check, MetaRocq's checker_flags: Rocq's by default *)
 let check_univs = ref true
 let prop_sub_type = ref true
@@ -94,6 +95,11 @@ let common = [
   " MetaRocq's quotation (--quoting metarocq) quotes a subterm that the kernel shares once,\
   \ and shares its quoted value (the option MetaRocq Quotation Sharing, which needs\
   \ MetaRocq#1387): much faster on large proofs, a bit slower on small terms";
+  "--bootstrap", Arg.Symbol (["verified"; "unverified-remap"], fun b -> remap := (b = "unverified-remap")),
+  " which bootstrapped compiler and checker run: the ones compiled by the verified\
+  \ pipeline of CertiRocq (verified, the default), or the ones whose numbers (nat,\
+  \ positive, N, Z) are integers of arbitrary size, with an arithmetic in C, on GMP,\
+  \ which is trusted (unverified-remap: CertiRocq.Plugin.RemapBig)";
 ]
 
 let compile_options = [
@@ -289,6 +295,12 @@ let feeder fb =
     end
   | _ -> ()
 
+(* The theories that load the plugins of the bootstrapped compiler and checker, of the
+   variant of --bootstrap *)
+let compiler_loader () =
+  (if !remap then "CertiRocq.CertiRocqC.Remap" else "CertiRocq.CertiRocqC"), "Loader"
+let checker_loader () =
+  (if !remap then "CertiRocq.CertiRocqCheck.Remap" else "CertiRocq.CertiRocqCheck"), "Loader"
 (* The plugin of the verified quoter (bootstrap/voreader/plugin) *)
 let reader_loader = "CertiRocq.VoReader.Plugin", "Loader"
 
@@ -351,8 +363,6 @@ let global lib name =
    with their "opaque_access" state *)
 let opaque_access = (Library.indirect_accessor [@alert "-deprecated"])
 
-let compiler_loader = "CertiRocq.CertiRocqC", "Loader"
-let checker_loader = "CertiRocq.CertiRocqCheck", "Loader"
 
 (* A fresh directory in the temporary directory, as [Filename.temp_dir] makes it, which
    is OCaml 5.1 or later: the toolbox of the CI builds with OCaml 4.14 *)
@@ -412,7 +422,7 @@ let compile lib name =
      die "--verified compiles the C code with CompCert, not %s" path
    | _ -> ());
   let exe = absolute (match !output with Some o -> o | None -> name) in
-  with_library ~loader:compiler_loader lib (fun lib ->
+  with_library ~loader:(compiler_loader ()) lib (fun lib ->
       use_cc compiler;
       let gr = global lib name in
       with_work_dir (fun dir ->
@@ -423,7 +433,7 @@ let compile lib name =
 
 (* Checks the definitions of the library, as [CertiRocqCheck Module] *)
 let check lib =
-  with_library ~loader:checker_loader lib (fun lib ->
+  with_library ~loader:(checker_loader ()) lib (fun lib ->
       let mp = match lib with
         | Compiled name -> Names.ModPath.MPfile (Libnames.dirpath_of_string name)
         | Source _ -> Global.current_modpath ()
@@ -447,7 +457,7 @@ let eval lib def =
    | Some { T.kind = T.CompCert; _ } ->
      die "eval needs a C compiler that produces position-independent code (clang or gcc)"
    | _ -> ());
-  with_library ~loader:compiler_loader lib (fun lib ->
+  with_library ~loader:(compiler_loader ()) lib (fun lib ->
       use_cc compiler;
       let gr = global lib def in
       with_work_dir (fun dir ->
@@ -462,7 +472,7 @@ let eval lib def =
 let emit lib names =
   let dir = absolute !build_dir in
   if not (Sys.file_exists dir) then Sys.mkdir dir 0o755;
-  with_library ~loader:compiler_loader lib (fun lib ->
+  with_library ~loader:(compiler_loader ()) lib (fun lib ->
       let compiler = Bootstrapped.compiler () in
       List.iter (fun name ->
           let gr = global lib name in

@@ -189,10 +189,11 @@ let check ~flags ~env_only ?library prog =
   (* let pretty= Pretty.print_program false (Obj.magic (Caml_nat.nat_of_caml_int 100)) (Obj.magic prog) in *)
   (* let _ = info (Caml_bytestring.caml_string_of_bytestring (Obj.magic pretty)) in *)
   (* A raw program, from the verified quoter, is already in the representation of the
-     compiled code, which reads it as it is (certirocqchk_wrapper.c) *)
+     compiled code, which reads it as it is (certirocqchk_wrapper.c), unless the compiled
+     code represents numbers otherwise (Repr) *)
   let prog =
-    if Plugin_utils.is_raw_program prog then prog
-    else (let prog = fix_quoted_program (Plugin_utils.ml_program prog) in
+    if Plugin_utils.is_raw_program prog && Repr.reads_raw_programs then prog
+    else (let prog = Repr.program (fix_quoted_program (Plugin_utils.ml_program prog)) in
           info "Fixed quoted program"; prog) in
   (* time (str"Compilation with bootstrapped compiler") *)
   error := None;

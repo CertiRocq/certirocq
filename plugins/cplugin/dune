@@ -101,7 +101,8 @@
   rocq-metarocq-template.extractable
   rocq-certirocq.toolchain
   stdlib-shims
-  unix)
+  unix
+  zarith)
  (foreign_stubs
   (language c)
   (names get_ordinal)

@@ -40,12 +40,16 @@
   %{lib:rocq-certirocqc.plugin:certirocqc_plugin.cmxs}
   %{lib:rocq-certirocqc.plugin:../META}
   %{lib:rocq-certirocqchk.plugin:certirocqchk_plugin.cmxs}
-  %{lib:rocq-certirocqchk.plugin:../META})
+  %{lib:rocq-certirocqchk.plugin:../META}
+  (glob_files %{workspace_root}/bootstrap/certirocqc/remap/*.vo)
+  (glob_files %{workspace_root}/bootstrap/certirocqchk/remap/*.vo)
+  %{lib:rocq-certirocqc.remap-plugin:certirocqc_remap_plugin.cmxs}
+  %{lib:rocq-certirocqchk.remap-plugin:certirocqchk_remap_plugin.cmxs})
  (action
   (setenv
    CERTIROCQ
    %{bin:certirocq}
    (setenv
     FLAGS
-    "-Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q %{workspace_root}/plugins/cplugin CertiRocq.VanillaPlugin -Q %{workspace_root}/bootstrap/certirocqc/theories CertiRocq.CertiRocqC -Q %{workspace_root}/bootstrap/certirocqchk CertiRocq.CertiRocqCheck -Q %{workspace_root}/tests/lib CertiRocq.Tests.lib -Q %{workspace_root}/tests/cli CertiRocq.Tests.cli"
+    "-Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q %{workspace_root}/plugins/cplugin CertiRocq.VanillaPlugin -Q %{workspace_root}/bootstrap/certirocqc/theories CertiRocq.CertiRocqC -Q %{workspace_root}/bootstrap/certirocqchk CertiRocq.CertiRocqCheck -Q %{workspace_root}/bootstrap/certirocqc/remap CertiRocq.CertiRocqC.Remap -Q %{workspace_root}/bootstrap/certirocqchk/remap CertiRocq.CertiRocqCheck.Remap -Q %{workspace_root}/tests/lib CertiRocq.Tests.lib -Q %{workspace_root}/tests/cli CertiRocq.Tests.cli"
     (run sh run.sh)))))

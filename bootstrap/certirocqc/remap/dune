@@ -1,0 +1,144 @@
+; The unverified-remap variant of the bootstrapped compiler: the compiler, compiled to C
+; as in .., but with its numbers (nat, positive, N, Z) remapped to integers of
+; arbitrary size (plugins/plugin/RemapBig.v, runtime/remap_big.h), which needs the
+; unsafe erasure. Its plugin, rocq-certirocqc.remap-plugin, is built from the sources
+; of .., but for Repr, which converts the numbers of its inputs and outputs.
+
+; As in .., the theories that the rule below needs, relative to this directory
+(rule
+ (targets compiler_theories)
+ (deps
+  ../vo_closure.awk
+  (:sources (glob_files_rec %{workspace_root}/theories/*.v)))
+ (action
+  (with-stdout-to
+   %{targets}
+   (pipe-stdout
+    (run rocq dep -R %{workspace_root}/theories CertiRocq %{sources})
+    (run
+     awk
+     -f
+     ../vo_closure.awk
+     -v
+     "roots=%{workspace_root}/theories/Compiler/pipeline.vo %{workspace_root}/theories/Common/Pipeline_utils.vo")))))
+
+; The compilation of .., with the remapping
+; At -O 2, whose inlining specializes the eliminators of the numbers to their branches,
+; instead of passing them closures (as it does at -O 1, for a few of them)
+(rule
+ (targets compile.v)
+ (deps ../compile.v)
+ (action
+  (system
+   "sed 's/^CertiRocq Compile --time -O [0-9]* certirocqc\\./(* The numbers are integers of arbitrary size, and the bytes compared in C *)\\nFrom CertiRocq.Plugin Require Import RemapBig PrimBytes.\\nCertiRocq Compile --time -O 2 --allow-unsafe-erasure certirocqc./' ../compile.v > compile.v && grep -q RemapBig compile.v")))
+
+(rule
+ (targets
+  CertiRocq.CertiRocqC.Compiler.CertiRocqC.certirocqc.c
+  CertiRocq.CertiRocqC.Compiler.CertiRocqC.certirocqc.h
+  glue.c
+  glue.h
+  compile.vo
+  compile.glob)
+ (deps
+  compile.v
+  (glob_files ../compiler/*.vo)
+  %{read-lines:compiler_theories}
+  (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.toolchain:certirocq_toolchain.cmxs}
+  %{lib:rocq-certirocq.plugin:../META})
+ (action
+  (system
+   "rocq c -Q %{workspace_root}/theories CertiRocq -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q ../compiler CertiRocq.CertiRocqC.Compiler compile.v")))
+
+(rule
+ (copy CertiRocq.CertiRocqC.Compiler.CertiRocqC.certirocqc.c certirocqc_compiler.c))
+
+(rule
+ (copy glue.c certirocqc_glue.c))
+
+; The plugin of .., under another name
+(rule
+ (targets g_certirocqc.mlg)
+ (deps ../g_certirocqc.mlg)
+ (action
+  (with-stdout-to
+   %{targets}
+   (run sed "s/rocq-certirocqc\\.plugin/rocq-certirocqc.remap-plugin/" ../g_certirocqc.mlg))))
+
+(copy_files# ../{certirocqc_plugin_wrapper,certirocqc,g_certirocqc}.mli)
+
+(copy_files# ../{certirocqc_plugin_wrapper,certirocqc}.ml)
+
+(copy_files# ../certirocqc_wrapper.c)
+
+(copy_files# ../../../runtime/{gc_stack,certirocq_gc,prim_floats,prim_string,prim_int63,rocq_c_ffi,remap_big}.c)
+
+; GMP, for remap_big.c
+(rule
+ (targets gmp_cflags.sexp gmp_libs.sexp)
+ (action
+  (system
+   "echo \"($(pkg-config --cflags gmp 2>/dev/null || (test -d /opt/homebrew/include && echo -I/opt/homebrew/include) || true))\" > gmp_cflags.sexp && echo \"($(pkg-config --libs gmp 2>/dev/null || (test -d /opt/homebrew/lib && echo -L/opt/homebrew/lib -lgmp) || echo -lgmp))\" > gmp_libs.sexp")))
+
+(rocq.pp
+ (modules g_certirocqc))
+
+(library
+ (name certirocqc_remap_plugin)
+ (public_name rocq-certirocqc.remap-plugin)
+ (modules repr certirocqc_plugin_wrapper certirocqc g_certirocqc)
+ (flags (:standard -rectypes -open Metarocq_template_plugin -open Certirocq_vanilla_plugin -w +a-4-8-9-20-26-27-32..34-37-39-41-42-44-45-48-56-58-60-67-68-70 -warn-error -a))
+ (libraries
+  rocq-runtime.plugins.ltac
+  rocq-metarocq-template.extractable
+  rocq-certirocq-vanilla.plugin
+  stdlib-shims)
+ (foreign_stubs
+  (language c)
+  (names certirocqc_wrapper certirocqc_compiler certirocqc_glue gc_stack certirocq_gc prim_floats prim_string prim_int63 rocq_c_ffi remap_big)
+  ; The generated code stores function pointers in values, without casts
+  (flags
+   (:standard
+    -fomit-frame-pointer
+    -w
+    -Wno-int-conversion
+    -Wno-incompatible-pointer-types
+    (:include gmp_cflags.sexp)
+    ; as in .., for gcc
+    (:include ../gcc_cflags.sexp)))
+  (include_dirs ../../../runtime))
+ (c_library_flags (:include gmp_libs.sexp)))
+
+(rocq.theory
+ (name CertiRocq.CertiRocqC.Remap)
+ (package rocq-certirocqc)
+ (modules Loader)
+ (plugins rocq-certirocqc.remap-plugin)
+ (theories
+  CertiRocq
+  CertiRocq.Plugin
+  CertiRocq.VanillaPlugin
+  Stdlib
+  Ltac2
+  Flocq
+  MenhirLib
+  compcert
+  Equations
+  ExtLib
+  HB
+  elpi
+  elpi_elpi
+  mathcomp.boot
+  parseque
+  Wasm
+  MetaRocq.Utils
+  MetaRocq.Common
+  MetaRocq.Template
+  MetaRocq.PCUIC
+  MetaRocq.TemplatePCUIC
+  MetaRocq.SafeChecker
+  MetaRocq.SafeCheckerPlugin
+  MetaRocq.Erasure
+  MetaRocq.ErasurePlugin))

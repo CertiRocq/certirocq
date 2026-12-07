@@ -198,19 +198,20 @@ let fix_opts opts =
 
 let compile opts prog =
   info "Calling certirocq-compiled certirocq";
-  let opts = fix_opts opts in
+  let opts = Repr.options (fix_opts opts) in
   (* let pretty= Pretty.print_program false (Obj.magic (Caml_nat.nat_of_caml_int 100)) (Obj.magic prog) in *)
   (* let _ = info (Caml_bytestring.caml_string_of_bytestring (Obj.magic pretty)) in *)
   (* A raw program, from the verified quoter, is already in the representation of the
-     compiled code, which reads it as it is (certirocqc_wrapper.c) *)
+     compiled code, which reads it as it is (certirocqc_wrapper.c), unless the compiled
+     code represents numbers otherwise (Repr) *)
   let prog =
-    if Plugin_utils.is_raw_program prog then prog
-    else (let prog = fix_quoted_program (Plugin_utils.ml_program prog) in
+    if Plugin_utils.is_raw_program prog && Repr.reads_raw_programs then prog
+    else (let prog = Repr.program (fix_quoted_program (Plugin_utils.ml_program prog)) in
           info "Fixed quoted program"; prog) in
   (* time (str"Compilation with bootstrapped compiler") *)
   error := None;
-  let res = certirocq_pipeline opts prog in
+  let res, log = certirocq_pipeline opts prog in
   info "Certirocq pipeline ran";
   raise_error ();
-  (* print_obj 10 (Obj.repr (fst res)); *)
-  res
+  (* print_obj 10 (Obj.repr res); *)
+  Repr.cprogram res, log

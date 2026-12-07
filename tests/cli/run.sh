@@ -161,6 +161,39 @@ else
     echo "SKIP the tests of CompCert: ccomp is not in the PATH"
 fi
 
+# The unverified-remap variant of the compiler and of the checker, whose numbers are
+# integers of arbitrary size, gives the same results, and the same C code
+
+# expect_same_emit NAME LIB DEF: certirocq emit writes the same C code for DEF with
+# both variants
+expect_same_emit() {
+    name=$1
+    TOTAL=$((TOTAL + 1))
+    mkdir -p "$TMP/$name.verified" "$TMP/$name.remap"
+    if ! certirocq emit -d "$TMP/$name.verified" "$2" "$3"; then
+        fail "$name: certirocq emit failed" "$TMP/$name.out" "$TMP/$name.err"
+    elif ! certirocq emit --bootstrap unverified-remap -d "$TMP/$name.remap" "$2" "$3"; then
+        fail "$name: certirocq emit --bootstrap unverified-remap failed" "$TMP/$name.out" "$TMP/$name.err"
+    elif ! diff -r "$TMP/$name.verified" "$TMP/$name.remap" >"$TMP/$name.diff" 2>&1; then
+        fail "$name: the C code differs" "$TMP/$name.diff" /dev/null
+    else
+        pass "$name"
+    fi
+}
+
+expect_output eval_remap_demo1 eval_demo1 eval --bootstrap unverified-remap Programs.vo demo1
+for d in binom color; do
+    expect_output "eval_remap_$d" "eval_$d" eval --bootstrap unverified-remap CertiRocq.Tests.cli.Benchmarks "$d"
+done
+expect_program compile_remap_binom CertiRocq.Tests.cli.Benchmarks binom --bootstrap unverified-remap
+expect_same_emit emit_remap_binom CertiRocq.Tests.cli.Benchmarks binom
+expect_same_emit emit_remap_color CertiRocq.Tests.cli.Benchmarks color
+expect_output check_remap_Programs check_Programs check --bootstrap unverified-remap Programs.vo
+expect_output check_remap_Flags_flags check_Flags_flags \
+    check --bootstrap unverified-remap --eta --type-in-type Flags.vo
+expect_error check_remap_Flags_indices_matter "CertiRocq.Tests.cli.Flags.index_type" \
+    check --bootstrap unverified-remap --eta --indices-matter Flags.vo
+
 # Errors
 
 expect_error verified_cps "the CPS translation (--cps) is not verified" \
