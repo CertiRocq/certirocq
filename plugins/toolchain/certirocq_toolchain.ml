@@ -113,10 +113,13 @@ let runtime_file = Filename.concat
 (* Frame pointers are kept so that profilers (e.g. macOS [sample]) see the call
    stacks of the generated code. TODO: a released version should use
    -fomit-frame-pointer instead, here, in the dune files of bootstrap/ and in
-   tests/*/run.sh. *)
+   tests/*/run.sh. gcc's tracking of where variables live, for -g, grows faster than
+   linearly with the size of a function, and the top-level function of the generated C
+   can be large (at -O 2, it builds the lifted literals): -fno-var-tracking-assignments
+   turns it off, as in the dune files of bootstrap/. *)
 let c_flags = function
   | Clang -> "-fPIC -Wno-everything -O2 -fno-omit-frame-pointer -g"
-  | Gcc -> "-fPIC -w -O2 -fno-omit-frame-pointer -g"
+  | Gcc -> "-fPIC -w -O2 -fno-omit-frame-pointer -g -fno-var-tracking-assignments"
   | CompCert -> "-O -g"
 
 (* Linking: CompCert passes the objects and libraries to the system's linker *)

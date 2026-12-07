@@ -66,6 +66,20 @@
 (rocq.pp
  (modules g_certirocqc))
 
+; gcc's tracking of where variables live, for the debugging information of -g, grows
+; faster than linearly with the size of a function. The top-level function of the
+; generated C is large at -O 2 (it builds the lifted literals): gcc compiled the checker
+; in 45 min in the CI with it, and in half a minute without it here (clang too).
+; -fno-var-tracking-assignments turns it off and keeps the rest of -g; clang has no
+; such option and needs none.
+(rule
+ (targets gcc_cflags.sexp)
+ (action
+  (with-stdout-to
+   %{targets}
+   (system
+    "if %{cc} --version 2>/dev/null | grep -q 'Free Software Foundation'; then echo '(-fno-var-tracking-assignments)'; else echo '()'; fi"))))
+
 (library
  (name certirocqc_plugin)
  (public_name rocq-certirocqc.plugin)
@@ -86,7 +100,8 @@
     -fno-omit-frame-pointer
     -w
     -Wno-int-conversion
-    -Wno-incompatible-pointer-types))
+    -Wno-incompatible-pointer-types
+    (:include gcc_cflags.sexp)))
   (include_dirs ../../runtime)))
 
 ; The test, with the theories and the plugins of the build directory, as above
