@@ -17,8 +17,15 @@ Local Open Scope alg_scope.
 
 (** * The state of the pass *)
 
+(* The value of lifted data *)
+Definition head_val (h : lit_head) (vs : list val) : val :=
+  match h with
+  | inl c => Vconstr c vs
+  | inr p => Vprim p
+  end.
+
 (* The variables bound by the lifted data *)
-Definition names (bs : list (var * ctor_tag * list var)) : list var :=
+Definition names (bs : list (var * lit_head * list var)) : list var :=
   List.map (fun b => fst (fst b)) bs.
 
 Lemma lift_args_spec ys s :
@@ -36,7 +43,7 @@ Proof.
   - split; [ reflexivity |]. split; [ reflexivity |]. split; [ reflexivity |].
     split; [ exists []; split; [ reflexivity | intros ? ? ? [] ] |].
     split; [ lia | constructor ].
-  - destruct (M.get y (lits s)) eqn:Hl; [| destruct (M.get y (consts s)) eqn:Hc ].
+  - destruct (M.get y (lits s)) eqn:Hl; [| destruct (M.get y (consts s)) as [c |] eqn:Hc ].
     + specialize (IH s). destruct (lift_args ys s) as [zs s'] eqn:Hla.
       destruct IH as [Hlen [Hlits [Hconsts [[bs [Hbs Hbsn]] [Hnext Hall]]]]].
       split; [ simpl; lia |]. split; [ assumption |]. split; [ assumption |].
@@ -83,6 +90,31 @@ Proof.
   match goal with |- exists _ _, (let (_, _) := ?X in _) = _ => destruct X eqn:Hgo end.
   eauto.
 Qed.
+
+Lemma lift_Eprim_val_eq inside x p k s :
+  lift inside (Eprim_val x p k) s =
+  if inside && allocated_prim p then
+    lift inside k {| bindings := (x, inr p, []) :: bindings s; lits := M.set x tt (lits s);
+                     consts := consts s; next := next s |}
+  else
+    let (k', s') := lift inside k {| bindings := bindings s; lits := lits s;
+                                     consts := M.set x (inr p) (consts s); next := next s |} in
+    (Eprim_val x p k', s').
+Proof. reflexivity. Qed.
+
+Lemma bound_var_build_lit x h ys e :
+  bound_var (build_lit x h ys e) <--> bound_var e :|: [set x].
+Proof. destruct h; simpl; [ apply bound_var_Econstr | apply bound_var_Eprim_val ]. Qed.
+
+Lemma occurs_free_build_lit x h ys e :
+  occurs_free (build_lit x h ys e) \subset FromList ys :|: (occurs_free e \\ [set x]).
+Proof.
+  destruct h; simpl; [ rewrite occurs_free_Econstr | rewrite occurs_free_Eprim_val ]; now sets.
+Qed.
+
+Lemma unique_bindings_build_lit x h ys e :
+  ~ bound_var e x -> unique_bindings e -> unique_bindings (build_lit x h ys e).
+Proof. destruct h; simpl; intros; now constructor. Qed.
 
 (* What the pass changes in its state *)
 Definition frame (S : Ensemble var) (s s' : lifted) :=
@@ -140,7 +172,7 @@ Lemma lift_frame :
 Proof.
   exp_defs_induction IHe IHl IHB.
   - intros inside s. cbn [lift]. destruct l as [| y ys].
-    + set (s1 := {| bindings := bindings s; lits := lits s; consts := M.set v t (consts s); next := next s |}).
+    + set (s1 := {| bindings := bindings s; lits := lits s; consts := M.set v (inl t) (consts s); next := next s |}).
       specialize (IHe inside s1). destruct (lift inside e s1) as [k' s'] eqn:Hk.
       eapply frame_trans with (S1 := [set v]) (s2 := s1); [ | eassumption | normalize_bound_var; now sets ].
       split; [| split ].
@@ -150,14 +182,14 @@ Proof.
     + destruct (inside && forallb (closed s) (y :: ys)).
       * assert (Hla := lift_args_spec (y :: ys) s). destruct (lift_args (y :: ys) s) as [ys' s1] eqn:Hargs.
         destruct Hla as [_ [Hlits [Hconsts [[bs [Hbs Hbsn]] [Hnext _]]]]].
-        set (s2 := {| bindings := (v, t, ys') :: bindings s1; lits := M.set v tt (lits s1);
+        set (s2 := {| bindings := (v, inl t, ys') :: bindings s1; lits := M.set v tt (lits s1);
                       consts := consts s1; next := next s1 |}).
         specialize (IHe inside s2). destruct (lift inside e s2) as [k' s'] eqn:Hk.
         eapply frame_trans with (S1 := [set v]) (s2 := s2); [ | eassumption | normalize_bound_var; now sets ].
         split; [| split ].
         -- intros y0 Hy0. simpl. rewrite M.gso; [ rewrite Hlits, Hconsts; auto |].
            intros Hc; subst; apply Hy0; reflexivity.
-        -- exists ((v, t, ys') :: bs). simpl. rewrite Hbs. split; [ reflexivity |].
+        -- exists ((v, inl t, ys') :: bs). simpl. rewrite Hbs. split; [ reflexivity |].
            intros x c zs [Heq | Hin]; [ inv Heq; now left |].
            edestruct Hbsn as [_ [Hle Hlt]]; [ eassumption |]. right. simpl. split; lia.
         -- simpl. lia.
@@ -181,9 +213,22 @@ Proof.
     eapply frame_trans; [ eassumption | eassumption |]. normalize_bound_var.
     eapply Union_Included; [ eapply Included_trans; [ eapply bodies_bv_sub | now sets ] | now sets ].
   - intros inside s. eapply frame_refl.
-  - intros inside s. cbn [lift]. unfold bind, ret.
-    specialize (IHe inside s). destruct (lift inside e s) as [e' s1] eqn:He.
-    eapply frame_mon; [ eassumption | normalize_bound_var; now sets ].
+  - intros inside s. rewrite lift_Eprim_val_eq. destruct (inside && allocated_prim p); cbv beta iota.
+    + set (s2 := {| bindings := (v, inr p, []) :: bindings s; lits := M.set v tt (lits s);
+                    consts := consts s; next := next s |}).
+      specialize (IHe inside s2). destruct (lift inside e s2) as [k' s'] eqn:Hk.
+      eapply frame_trans with (S1 := [set v]) (s2 := s2); [ | eassumption | normalize_bound_var; now sets ].
+      split; [| split ].
+      * intros y0 Hy0. simpl. rewrite M.gso; [ auto | intros Hc; subst; apply Hy0; reflexivity ].
+      * exists [(v, inr p, [])]. split; [ reflexivity |]. intros x c zs [Heq | []]. inv Heq. now left.
+      * simpl. lia.
+    + set (s1 := {| bindings := bindings s; lits := lits s; consts := M.set v (inr p) (consts s); next := next s |}).
+      specialize (IHe inside s1). destruct (lift inside e s1) as [k' s'] eqn:Hk.
+      eapply frame_trans with (S1 := [set v]) (s2 := s1); [ | eassumption | normalize_bound_var; now sets ].
+      split; [| split ].
+      * intros y Hy. simpl. rewrite M.gso; [ auto | intros Hc; subst; apply Hy; reflexivity ].
+      * exists []. split; [ reflexivity | intros ? ? ? [] ].
+      * simpl. lia.
   - intros inside s. cbn [lift]. unfold bind, ret.
     specialize (IHe inside s). destruct (lift inside e s) as [e' s1] eqn:He.
     eapply frame_mon; [ eassumption | normalize_bound_var; now sets ].
@@ -257,7 +302,7 @@ Lemma lift_Econstr_eq inside x c y ys k s :
   lift inside (Econstr x c (y :: ys) k) s =
   if inside && forallb (closed s) (y :: ys) then
     let (ys', s1) := lift_args (y :: ys) s in
-    lift inside k {| bindings := (x, c, ys') :: bindings s1; lits := M.set x tt (lits s1);
+    lift inside k {| bindings := (x, inl c, ys') :: bindings s1; lits := M.set x tt (lits s1);
                      consts := consts s1; next := next s1 |}
   else let (k', s') := lift inside k s in (Econstr x c (y :: ys) k', s').
 Proof. reflexivity. Qed.
@@ -272,7 +317,7 @@ Proof.
   exp_defs_induction IHe IHl IHB.
   - intros inside s. destruct l as [| y ys].
     + cbn [lift]. destruct (lift inside e _) as [k' s'] eqn:Hk. simpl.
-      specialize (IHe inside {| bindings := bindings s; lits := lits s; consts := M.set v t (consts s); next := next s |}).
+      specialize (IHe inside {| bindings := bindings s; lits := lits s; consts := M.set v (inl t) (consts s); next := next s |}).
       rewrite Hk in IHe. simpl in IHe. rewrite !bound_var_Econstr. now eapply Included_Union_compat.
     + rewrite lift_Econstr_eq. destruct (inside && forallb (closed s) (y :: ys)).
       * destruct (lift_args (y :: ys) s) as [ys' s1].
@@ -294,8 +339,11 @@ Proof.
     destruct (lift inside e s1) as [e' s2] eqn:He. simpl in *. destruct IHB as [IHB _].
     rewrite !bound_var_Efun. now eapply Included_Union_compat.
   - intros inside s. reflexivity.
-  - intros inside s. cbn [lift]. unfold bind, ret. specialize (IHe inside s).
-    destruct (lift inside e s) as [e' s1] eqn:He. simpl in *. rewrite !bound_var_Eprim_val. now eapply Included_Union_compat.
+  - intros inside s. rewrite lift_Eprim_val_eq. destruct (inside && allocated_prim p); cbv beta iota.
+    + eapply Included_trans; [ eapply IHe |]. rewrite bound_var_Eprim_val. now sets.
+    + destruct (lift inside e _) as [k' s'] eqn:Hk. simpl.
+      specialize (IHe inside {| bindings := bindings s; lits := lits s; consts := M.set v (inr p) (consts s); next := next s |}).
+      rewrite Hk in IHe. simpl in IHe. rewrite !bound_var_Eprim_val. now eapply Included_Union_compat.
   - intros inside s. cbn [lift]. unfold bind, ret. specialize (IHe inside s).
     destruct (lift inside e s) as [e' s1] eqn:He. simpl in *. rewrite !bound_var_Eprim. now eapply Included_Union_compat.
   - intros inside s. reflexivity.
@@ -352,7 +400,7 @@ Proof.
     inv H. match goal with Hn : ~ bound_var e v, Hu : unique_bindings e |- _ =>
                              rename Hn into H4; rename Hu into H5 end.
     destruct l as [| y ys].
-    + cbn [lift]. set (s1 := {| bindings := bindings s; lits := lits s; consts := M.set v t (consts s); next := next s |}).
+    + cbn [lift]. set (s1 := {| bindings := bindings s; lits := lits s; consts := M.set v (inl t) (consts s); next := next s |}).
       assert (Hfr := proj1 lift_frame e inside s1).
       assert (Hbv := lift_bv_exp e inside s1).
       specialize (IHe inside s1 H5). destruct (lift inside e s1) as [k' s'] eqn:Hk. simpl in Hbv.
@@ -367,7 +415,7 @@ Proof.
     + rewrite lift_Econstr_eq. destruct (inside && forallb (closed s) (y :: ys)).
       * assert (Hla := lift_args_spec (y :: ys) s). destruct (lift_args (y :: ys) s) as [ys' s1] eqn:Hargs.
         destruct Hla as [_ [Hlits _]].
-        set (s2 := {| bindings := (v, t, ys') :: bindings s1; lits := M.set v tt (lits s1);
+        set (s2 := {| bindings := (v, inl t, ys') :: bindings s1; lits := M.set v tt (lits s1);
                       consts := consts s1; next := next s1 |}).
         assert (Hfr := proj1 lift_frame e inside s2).
         specialize (IHe inside s2 H5). destruct (lift inside e s2) as [k' s'] eqn:Hk.
@@ -485,17 +533,34 @@ Proof.
   - (* Eprim_val *)
     inv H. match goal with Hn : ~ bound_var e v, Hu : unique_bindings e |- _ =>
                              rename Hn into H4; rename Hu into H5 end.
-    cbn [lift]. unfold bind, ret.
-    assert (Hfr := proj1 lift_frame e inside s). assert (Hbv := lift_bv_exp e inside s).
-    specialize (IHe inside s H5). destruct (lift inside e s) as [k' s'] eqn:Hk. simpl in Hbv.
-    destruct IHe as [Hun' [Hdis' Hfv']]; [ eapply Disjoint_Included_r; [| eassumption ]; intros z Hz; now constructor |].
-    split; [| split ].
-    + constructor; [| assumption ]. intros Hc. now apply H4, Hbv.
-    + rewrite bound_var_Eprim_val. eapply Union_Disjoint_r; [ assumption |].
-      eapply Disjoint_Singleton_r. intros Hc. eapply (Dom_lits_frame _ _ _ _ Hfr H4) in Hc.
-      eapply H0. constructor; [ exact Hc | now constructor ].
-    + intros z Hz. inv Hz.
-      destruct (Hfv' z) as [Hz' | [Hz' Hd]]; [ assumption | left; now constructor | right; split; [ now constructor | assumption ] ].
+    rewrite lift_Eprim_val_eq. destruct (inside && allocated_prim p); cbv beta iota.
+    + set (s2 := {| bindings := (v, inr p, []) :: bindings s; lits := M.set v tt (lits s);
+                    consts := consts s; next := next s |}).
+      assert (Hfr := proj1 lift_frame e inside s2).
+      specialize (IHe inside s2 H5). destruct (lift inside e s2) as [k' s'] eqn:Hk.
+      destruct IHe as [Hun' [Hdis' Hfv']].
+      { simpl. constructor. intros z [z0 Hd Hb]. destruct Hd as [w Hw].
+        destruct (Pos.eq_dec z0 v) as [-> | Hneq]; [ contradiction |].
+        rewrite M.gso in Hw by assumption. eapply H0. constructor; [ eexists; eassumption | now constructor ]. }
+      split; [ assumption | split; [ assumption |] ].
+      intros z Hz. destruct (Hfv' z Hz) as [Hz' | [Hz' Hd]].
+      * destruct (Pos.eq_dec z v) as [-> | Hneq].
+        -- right. split; [ now constructor |]. eapply (Dom_lits_frame _ _ _ _ Hfr H4).
+           simpl. eexists. apply M.gss.
+        -- left. now constructor.
+      * right. split; [ now constructor | assumption ].
+    + set (s1 := {| bindings := bindings s; lits := lits s; consts := M.set v (inr p) (consts s); next := next s |}).
+      assert (Hfr := proj1 lift_frame e inside s1).
+      assert (Hbv := lift_bv_exp e inside s1).
+      specialize (IHe inside s1 H5). destruct (lift inside e s1) as [k' s'] eqn:Hk. simpl in Hbv.
+      destruct IHe as [Hun' [Hdis' Hfv']]; [ eapply Disjoint_Included_r; [| eassumption ]; intros z Hz; now constructor |].
+      split; [| split ].
+      * constructor; [| assumption ]. intros Hc. now apply H4, Hbv.
+      * rewrite bound_var_Eprim_val. eapply Union_Disjoint_r; [ assumption |].
+        eapply Disjoint_Singleton_r. intros Hc. eapply (Dom_lits_frame _ _ _ _ Hfr H4) in Hc.
+        eapply H0. constructor; [ exact Hc | now constructor ].
+      * intros z Hz. inv Hz.
+        destruct (Hfv' z) as [Hz' | [Hz' Hd]]; [ assumption | left; now constructor | right; split; [ now constructor | assumption ] ].
   - (* Eprim *)
     inv H. match goal with Hn : ~ bound_var e v, Hu : unique_bindings e |- _ =>
                              rename Hn into H5; rename Hu into H6 end.
@@ -568,8 +633,8 @@ Qed.
 
 Fixpoint ncon (e : exp) : nat :=
   match e with
-  | Econstr _ _ _ k => S (ncon k)
-  | Eproj _ _ _ _ k | Eletapp _ _ _ _ k | Eprim_val _ _ k | Eprim _ _ _ k => ncon k
+  | Econstr _ _ _ k | Eprim_val _ _ k => S (ncon k)
+  | Eproj _ _ _ _ k | Eletapp _ _ _ _ k | Eprim _ _ _ k => ncon k
   | Ecase _ bs =>
     (fix go (bs : list (ctor_tag * exp)) : nat :=
        match bs with
@@ -605,7 +670,7 @@ Section LLSem.
   (* The environment of the target has the lifted data *)
   Definition tops_ok (rho2 : env) : Prop :=
     forall x c ys, List.In (x, c, ys) (bindings sF) ->
-      exists vs, get_list ys rho2 = Some vs /\ M.get x rho2 = Some (Vconstr c vs).
+      exists vs, get_list ys rho2 = Some vs /\ M.get x rho2 = Some (head_val c vs).
 
   Lemma tops_ok_set rho2 x v :
     tops_ok rho2 -> ~ List.In x (names (bindings sF)) -> tops_ok (M.set x v rho2).
@@ -673,6 +738,42 @@ Section LLSem.
       unfold inline_bound in *. unfold_all. simpl in *. lia.
   Qed.
 
+  (* The same for a primitive value *)
+  Lemma preord_exp_Eprim_val_l k L rho1 rho2 x p e1 e2 :
+    preord_exp cenv (inline_bound L G) PG (k - 1) (e1, M.set x (Vprim p) rho1) (e2, rho2) ->
+    preord_exp cenv (inline_bound (S L) G) PG k (Eprim_val x p e1, rho1) (e2, rho2).
+  Proof.
+    intros Hexp v1 cin cout Hleq Hstep. inv Hstep.
+    - exists OOT, 0, <0>. split; [ econstructor 1; unfold_all; simpl; lia |].
+      split; [| exact I ]. unfold inline_bound. unfold_all. simpl in *. lia.
+    - inv H. assert (Hleq' : cin0 + 1 <= k) by (unfold_all; simpl in *; lia).
+      edestruct Hexp as [v2 [c2 [cout2 [Hs2 [Hpost Hres]]]]];
+        [ | eassumption |]; [ unfold_all; simpl in *; lia |].
+      exists v2, c2, cout2. split; [ assumption |]. split.
+      + destruct cout0 as [t1 a1]; destruct cout2 as [t2 a2].
+        unfold inline_bound in *. unfold_all. simpl in *. lia.
+      + eapply preord_res_monotonic; [ eassumption | unfold_all; simpl in *; lia ].
+  Qed.
+
+  Lemma preord_exp_Eprim_val_r k L rho1 rho2 x p e1 e2 :
+    preord_exp cenv (inline_bound L G) PG k (e1, rho1) (e2, M.set x (Vprim p) rho2) ->
+    preord_exp cenv (inline_bound L G) PG k (e1, rho1) (Eprim_val x p e2, rho2).
+  Proof.
+    intros Hexp v1 cin cout Hleq Hstep.
+    edestruct Hexp as [v2 [c2 [cout2 [Hs2 [Hpost Hres]]]]]; [ eassumption | eassumption |].
+    exists v2, (c2 + 1), (cout2 <+> (0, 1)). split.
+    - eapply bstep_fuel_run_eq; [ eapply BStept_prim_val; [ reflexivity | eassumption ] | unfold_all; simpl; lia | reflexivity ].
+    - split; [| assumption ].
+      destruct cout as [t1 a1]; destruct cout2 as [t2 a2].
+      unfold inline_bound in *. unfold_all. simpl in *. lia.
+  Qed.
+
+  Lemma preord_val_head_val k h vs1 vs2 :
+    Forall2 (preord_val cenv PG k) vs1 vs2 -> preord_val cenv PG k (head_val h vs1) (head_val h vs2).
+  Proof.
+    intros Hall. destruct h as [c | p]; simpl; rewrite preord_val_eq; [ split; [ reflexivity | assumption ] | reflexivity ].
+  Qed.
+
   Definition ll_rel k :=
     forall e inside s e' s' rho1 rho2,
       lift inside e s = (e', s') ->
@@ -683,7 +784,7 @@ Section LLSem.
       (exists bs, bindings sF = bs ++ bindings s') ->
       preord_env_P cenv PG (occurs_free e) k rho1 rho2 ->
       tops_ok rho2 ->
-      (forall y c, occurs_free e y -> M.get y (consts s) = Some c -> M.get y rho1 = Some (Vconstr c [])) ->
+      (forall y c, occurs_free e y -> M.get y (consts s) = Some c -> M.get y rho1 = Some (head_val c [])) ->
       preord_exp cenv (inline_bound (ncon e) G) PG k (e, rho1) (e', rho2).
 
   (* Closures of a block and of its translation *)
@@ -699,7 +800,7 @@ Section LLSem.
     (exists bs, bindings sF = bs ++ bindings s1) ->
     preord_env_P cenv PG (occurs_free_fundefs B) k rho1 rho2 ->
     tops_ok rho2 ->
-    (forall y c, occurs_free_fundefs B y -> M.get y (consts s) = Some c -> M.get y rho1 = Some (Vconstr c [])) ->
+    (forall y c, occurs_free_fundefs B y -> M.get y (consts s) = Some c -> M.get y rho1 = Some (head_val c [])) ->
     forall f, preord_val cenv PG k (Vfun rho1 B f) (Vfun rho2 B' f).
   Proof.
     intros Hrel Hl HG Hun Hdisfv Hdom Hnames Hn' Hsuf.
@@ -781,7 +882,7 @@ Section LLSem.
     rewrite M.gso in Hw by assumption. right. eexists. eassumption.
   Qed.
 
-  Lemma Dom_map_set_c (m : M.t ctor_tag) x c : Dom_map (M.set x c m) \subset [set x] :|: Dom_map m.
+  Lemma Dom_map_set_c (m : M.t lit_head) x c : Dom_map (M.set x c m) \subset [set x] :|: Dom_map m.
   Proof.
     intros z [w Hw]. destruct (Pos.eq_dec z x) as [-> | Hneq]; [ now left |].
     rewrite M.gso in Hw by assumption. right. eexists. eassumption.
@@ -825,7 +926,7 @@ Section LLSem.
       destruct l as [| y ys].
       + (* a constant: kept and recorded *)
         cbn [lift] in Hl.
-        set (s1 := {| bindings := bindings s; lits := lits s; consts := M.set v t (consts s); next := next s |}) in Hl.
+        set (s1 := {| bindings := bindings s; lits := lits s; consts := M.set v (inl t) (consts s); next := next s |}) in Hl.
         destruct (lift inside e s1) as [k' s1'] eqn:Hk. inv Hl. inv Hun.
         assert (Hprops := inline_bound_compat cenv (ncon (Econstr v t [] e)) G HG); destruct Hprops.
         eapply preord_exp_constr_compat_alt; [ now eauto | now eauto | now constructor | ].
@@ -856,9 +957,9 @@ Section LLSem.
           assert (Hla := lift_args_spec (y :: ys) s).
           destruct (lift_args (y :: ys) s) as [ys' s1] eqn:Hla'.
           destruct Hla as [Hlen [Hlits [Hconsts' [[bs [Hbs Hbsn]] [Hnext Hall]]]]].
-          set (s2 := {| bindings := (v, t, ys') :: bindings s1; lits := M.set v tt (lits s1);
+          set (s2 := {| bindings := (v, inl t, ys') :: bindings s1; lits := M.set v tt (lits s1);
                         consts := consts s1; next := next s1 |}) in Hl.
-          assert (Hin : List.In (v, t, ys') (bindings sF)).
+          assert (Hin : List.In (v, inl t, ys') (bindings sF)).
           { destruct Hsuf as [bs0 Hbs0]. assert (Hfr := proj1 lift_frame e inside s2). rewrite Hl in Hfr.
             destruct Hfr as [_ [[bs1 [Hbs1 _]] _]]. rewrite Hbs0, Hbs1. simpl.
             apply in_or_app. right. apply in_or_app. right. now left. }
@@ -888,7 +989,7 @@ Section LLSem.
                      destruct Hfr as [_ [[bs1 [Hbs1 _]] _]]. rewrite Hbs0, Hbs1. simpl.
                      apply in_or_app. right. apply in_or_app. right. right. exact Hin0. }
                    simpl in Hg0. inv Hg0. rewrite Hgv0 in Hgy0'. inv Hgy0'.
-                   rewrite preord_val_eq. split; [ reflexivity | constructor ].
+                   eapply preord_val_head_val. constructor.
              ++ rewrite M.gso in Hget by assumption.
                 edestruct (Henv z) as [w2 [Hgw2 Hw2]]; [ eapply Free_Econstr2; [ congruence | eassumption ] | eassumption |].
                 eexists. split; [ eassumption | eapply preord_val_monotonic; [ eassumption | lia ] ].
@@ -1065,22 +1166,64 @@ Section LLSem.
       + eapply Henv. now constructor.
       + eapply Forall2_same. intros z Hz. eapply Henv. now constructor.
     - (* Eprim_val *)
-      cbn [lift] in Hl. unfold bind, ret in Hl. destruct (lift inside e s) as [k' s1'] eqn:Hk. inv Hl. inv Hun.
-      assert (Hprops := inline_bound_compat cenv (ncon (Eprim_val v p e)) G HG); destruct Hprops.
-      eapply preord_exp_prim_val_compat; [ now eauto | now eauto | ].
-      intros m Hlt.
-      eapply IHe; [ intros; eapply IHk; lia | eassumption | simpl in HG; lia | eassumption | | | | eassumption | | | ].
-      + constructor. intros z [z0 Hb Hfr]. destruct (Pos.eq_dec z0 v) as [-> | Hneq]; [ contradiction |].
-        eapply Hdisfv. constructor; [ now constructor | now constructor ].
-      + eapply Disjoint_Included_r; [| exact Hdom ]. intros z Hz. now constructor.
-      + eapply Disjoint_Included_r; [| eassumption ]. intros z Hz. now constructor.
-      + eapply preord_env_P_extend; [| rewrite preord_val_eq; reflexivity ].
-        eapply preord_env_P_antimon; [ eapply preord_env_P_monotonic; [| eassumption ]; lia |].
-        normalize_occurs_free. now sets.
-      + eapply tops_ok_set; [ eassumption |]. intros Hc. eapply Hnames. constructor; [ eassumption | now constructor ].
-      + intros z c Hz Hc. destruct (Pos.eq_dec z v) as [-> | Hneq].
-        * exfalso. eapply Hdom. constructor; [ right; eexists; eassumption | now constructor ].
-        * rewrite M.gso by assumption. eapply Hconsts; [| eassumption ]. eapply Free_Eprim_val; [ congruence | eassumption ].
+      rewrite lift_Eprim_val_eq in Hl. inv Hun.
+      destruct (inside && allocated_prim p) eqn:Hlift; cbv beta iota in Hl.
+      + (* lifted *)
+        set (s2 := {| bindings := (v, inr p, []) :: bindings s; lits := M.set v tt (lits s);
+                      consts := consts s; next := next s |}) in Hl.
+        assert (Hin : List.In (v, inr p, []) (bindings sF)).
+        { destruct Hsuf as [bs0 Hbs0]. assert (Hfr := proj1 lift_frame e inside s2). rewrite Hl in Hfr.
+          destruct Hfr as [_ [[bs1 [Hbs1 _]] _]]. rewrite Hbs0, Hbs1. simpl.
+          apply in_or_app. right. apply in_or_app. right. now left. }
+        edestruct Htops as [vs2 [Hg2 Hgv]]; [ exact Hin |]. simpl in Hg2. inv Hg2. simpl in Hgv.
+        eapply preord_exp_Eprim_val_l.
+        eapply IHe; [ intros; eapply IHk; lia | eassumption | simpl in HG; lia | eassumption | | | eassumption
+                    | eassumption | | eassumption | ].
+        * constructor. intros z [z0 Hb Hfr]. destruct (Pos.eq_dec z0 v) as [-> | Hneq]; [ contradiction |].
+          eapply Hdisfv. constructor; [ now constructor | now constructor ].
+        * eapply Union_Disjoint_l.
+          -- eapply Disjoint_Included_l; [ eapply Dom_map_set_tt |]. eapply Union_Disjoint_l.
+             ++ eapply Disjoint_Singleton_l. eassumption.
+             ++ eapply Disjoint_Included_l; [| eapply Disjoint_Included_r; [| exact Hdom ] ];
+                  [ now sets |]. intros z Hz. now constructor.
+          -- simpl. eapply Disjoint_Included_l; [| eapply Disjoint_Included_r; [| exact Hdom ] ];
+               [ now sets |]. intros z Hz. now constructor.
+        * intros z Hz w Hget. destruct (Pos.eq_dec z v) as [-> | Hneq].
+          -- rewrite M.gss in Hget. inv Hget. eexists. split; [ eassumption |].
+             rewrite preord_val_eq. reflexivity.
+          -- rewrite M.gso in Hget by assumption.
+             edestruct (Henv z) as [w2 [Hgw2 Hw2]]; [ eapply Free_Eprim_val; [ congruence | eassumption ] | eassumption |].
+             eexists. split; [ eassumption | eapply preord_val_monotonic; [ eassumption | lia ] ].
+        * intros z c Hz Hc. simpl in Hc.
+          destruct (Pos.eq_dec z v) as [-> | Hneq].
+          -- exfalso. eapply Hdom. constructor; [ right; eexists; eassumption | now constructor ].
+          -- rewrite M.gso by assumption. eapply Hconsts; [| eassumption ]. eapply Free_Eprim_val; [ congruence | eassumption ].
+      + (* kept, and recorded *)
+        set (s1 := {| bindings := bindings s; lits := lits s; consts := M.set v (inr p) (consts s); next := next s |}) in Hl.
+        destruct (lift inside e s1) as [k' s1'] eqn:Hk. inv Hl.
+        assert (Hprops := inline_bound_compat cenv (ncon (Eprim_val v p e)) G HG); destruct Hprops.
+        eapply preord_exp_prim_val_compat; [ now eauto | now eauto | ].
+        intros m Hlt.
+        eapply preord_exp_post_monotonic; [ eapply inline_bound_mon with (L1 := ncon e); simpl; lia |].
+        eapply IHe; [ intros; eapply IHk; lia | eassumption | simpl in HG; lia | eassumption | | | | eassumption | | | ].
+        * constructor. intros z [z0 Hb Hfr]. destruct (Pos.eq_dec z0 v) as [-> | Hneq]; [ contradiction |].
+          eapply Hdisfv. constructor; [ now constructor | now constructor ].
+        * eapply Union_Disjoint_l.
+          -- eapply Disjoint_Included_l; [| eapply Disjoint_Included_r; [| exact Hdom ] ]; [ now sets |].
+             intros z Hz. now constructor.
+          -- eapply Disjoint_Included_l; [ eapply Dom_map_set_c |]. eapply Union_Disjoint_l.
+             ++ eapply Disjoint_Singleton_l. eassumption.
+             ++ eapply Disjoint_Included_l; [| eapply Disjoint_Included_r; [| exact Hdom ] ]; [ now sets |].
+                intros z Hz. now constructor.
+        * eapply Disjoint_Included_r; [| eassumption ]. intros z Hz. now constructor.
+        * eapply preord_env_P_extend; [| rewrite preord_val_eq; reflexivity ].
+          eapply preord_env_P_antimon; [ eapply preord_env_P_monotonic; [| eassumption ]; lia |].
+          normalize_occurs_free. now sets.
+        * eapply tops_ok_set; [ eassumption |]. intros Hc. eapply Hnames. constructor; [ eassumption | now constructor ].
+        * intros y c Hy Hc. destruct (Pos.eq_dec y v) as [-> | Hneq].
+          -- simpl in Hc. rewrite M.gss in Hc. inv Hc. now rewrite M.gss.
+          -- simpl in Hc. rewrite M.gso in Hc by assumption. rewrite M.gso by assumption.
+             eapply Hconsts; [| eassumption ]. eapply Free_Eprim_val; [ congruence | eassumption ].
     - (* Eprim *)
       cbn [lift] in Hl. unfold bind, ret in Hl. destruct (lift inside e s) as [k' s1'] eqn:Hk. inv Hl.
       assert (Hprops := inline_bound_compat cenv (ncon (Eprim v p l e)) G HG); destruct Hprops.
@@ -1099,7 +1242,7 @@ End LLSem.
 (** * The lifted data *)
 
 (* From the last to the first: the arguments of each are lifted before it *)
-Fixpoint wfb (bs : list (var * ctor_tag * list var)) : Prop :=
+Fixpoint wfb (bs : list (var * lit_head * list var)) : Prop :=
   match bs with
   | [] => True
   | (x, c, ys) :: bs' =>
@@ -1122,7 +1265,7 @@ Lemma lift_args_ok n0 ys s :
 Proof.
   revert s. induction ys as [| y ys IH]; intros s Hok; simpl.
   - split; [ assumption | split; [ reflexivity | intros ? [] ] ].
-  - destruct (M.get y (lits s)) eqn:Hl; [| destruct (M.get y (consts s)) eqn:Hc ].
+  - destruct (M.get y (lits s)) eqn:Hl; [| destruct (M.get y (consts s)) as [c |] eqn:Hc ].
     + specialize (IH s Hok). destruct (lift_args ys s) as [zs s'] eqn:Hla.
       destruct IH as [Hok' [Hlits Hys]].
       split; [ assumption | split; [ assumption |] ].
@@ -1174,7 +1317,7 @@ Proof.
   exp_defs_induction IHe IHl IHB; [ intros inside s Hok Hlt Hdis Hun .. | intros s Hok Hlt Hdis Hun | intros s Hok Hlt Hdis Hun ].
   - destruct l as [| y ys].
     + cbn [lift]. inv Hun.
-      set (s1 := {| bindings := bindings s; lits := lits s; consts := M.set v t (consts s); next := next s |}).
+      set (s1 := {| bindings := bindings s; lits := lits s; consts := M.set v (inl t) (consts s); next := next s |}).
       assert (Hok1 : ok_state n0 s1) by exact Hok.
       specialize (IHe inside s1 Hok1). destruct (lift inside e s1) as [k' s'] eqn:Hk. simpl in *.
       eapply IHe; [ intros x Hx; apply Hlt; now constructor | | assumption ].
@@ -1182,7 +1325,7 @@ Proof.
     + rewrite lift_Econstr_eq. inv Hun. destruct (inside && forallb (closed s) (y :: ys)) eqn:Hlift.
       * assert (Hla := lift_args_ok n0 (y :: ys) s Hok). destruct (lift_args (y :: ys) s) as [ys' s1] eqn:Hargs.
         destruct Hla as [Hok1 [Hlits Hys]].
-        set (s2 := {| bindings := (v, t, ys') :: bindings s1; lits := M.set v tt (lits s1);
+        set (s2 := {| bindings := (v, inl t, ys') :: bindings s1; lits := M.set v tt (lits s1);
                       consts := consts s1; next := next s1 |}).
         assert (Hv : ~ Dom_map (lits s1) v).
         { rewrite Hlits. intros Hc. eapply Hdis. constructor; [ eassumption | now constructor ]. }
@@ -1249,10 +1392,34 @@ Proof.
         match goal with H : Disjoint _ (bound_var e) _ |- _ => eapply H end. constructor; eassumption.
     + assumption.
   - cbn [lift]. unfold ret. exact Hok.
-  - inv Hun. cbn [lift]. unfold bind, ret. specialize (IHe inside s Hok).
-    destruct (lift inside e s) as [k' s'] eqn:Hk. simpl in *.
-    eapply IHe; [ intros x Hx; apply Hlt; now constructor | | assumption ].
-    eapply Disjoint_Included_r; [| exact Hdis ]. intros z Hz. now constructor.
+  - inv Hun. rewrite lift_Eprim_val_eq. destruct (inside && allocated_prim p); cbv beta iota.
+    + set (s2 := {| bindings := (v, inr p, []) :: bindings s; lits := M.set v tt (lits s);
+                    consts := consts s; next := next s |}).
+      assert (Hv : ~ Dom_map (lits s) v).
+      { intros Hc. eapply Hdis. constructor; [ eassumption | now constructor ]. }
+      assert (Hvlt : (v < n0)%positive) by (apply Hlt; now constructor).
+      assert (Hok2 : ok_state n0 s2).
+      { destruct Hok as [Hwf [Hdl [Hnl Hn0]]]. split; [| split; [| split ] ]; simpl.
+        - split; [ intros ? [] |]. split; [| assumption ].
+          intros Hc. destruct (Hnl _ Hc) as [Hd | Hr]; [ contradiction | lia ].
+        - intros x [w Hw]. destruct (Pos.eq_dec x v) as [-> | Hneq]; [ split; [ now left | assumption ] |].
+          rewrite M.gso in Hw by assumption. destruct (Hdl x) as [Hin Hxl]; [ eexists; eassumption |].
+          split; [ now right | assumption ].
+        - intros x [<- | Hin]; [ left; eexists; apply M.gss |].
+          destruct (Hnl x Hin) as [[w Hw] | Hr]; [| now right ].
+          left. destruct (Pos.eq_dec x v) as [-> | Hneq]; [ eexists; apply M.gss |].
+          eexists. rewrite M.gso by assumption. eassumption.
+        - assumption. }
+      specialize (IHe inside s2 Hok2). destruct (lift inside e s2) as [k' s'] eqn:Hk. simpl in *.
+      eapply IHe; [ intros x Hx; apply Hlt; now constructor | | assumption ].
+      constructor. intros z [z0 [w Hw] Hb]. destruct (Pos.eq_dec z0 v) as [-> | Hneq]; [ contradiction |].
+      simpl in Hw. rewrite M.gso in Hw by assumption.
+      eapply Hdis. constructor; [ eexists; eassumption | now constructor ].
+    + set (s1 := {| bindings := bindings s; lits := lits s; consts := M.set v (inr p) (consts s); next := next s |}).
+      assert (Hok1 : ok_state n0 s1) by exact Hok.
+      specialize (IHe inside s1 Hok1). destruct (lift inside e s1) as [k' s'] eqn:Hk. simpl in *.
+      eapply IHe; [ intros x Hx; apply Hlt; now constructor | | assumption ].
+      eapply Disjoint_Included_r; [| exact Hdis ]. intros z Hz. now constructor.
   - inv Hun. cbn [lift]. unfold bind, ret. specialize (IHe inside s Hok).
     destruct (lift inside e s) as [k' s'] eqn:Hk. simpl in *.
     eapply IHe; [ intros x Hx; apply Hlt; now constructor | | assumption ].
@@ -1276,10 +1443,10 @@ Qed.
 
 (** The lifted data at the start of the output *)
 
-Definition wrap (bs : list (var * ctor_tag * list var)) (e : exp) : exp :=
-  fold_left (fun k b => let '(x, c, ys) := b in Econstr x c ys k) bs e.
+Definition wrap (bs : list (var * lit_head * list var)) (e : exp) : exp :=
+  fold_left (fun k b => let '(x, h, ys) := b in build_lit x h ys k) bs e.
 
-Lemma wrap_cons x c ys bs e : wrap ((x, c, ys) :: bs) e = wrap bs (Econstr x c ys e).
+Lemma wrap_cons x c ys bs e : wrap ((x, c, ys) :: bs) e = wrap bs (build_lit x c ys e).
 Proof. reflexivity. Qed.
 
 Lemma wfb_args bs : wfb bs ->
@@ -1295,7 +1462,7 @@ Lemma wrap_bv bs e : bound_var (wrap bs e) <--> FromList (names bs) :|: bound_va
 Proof.
   revert e. induction bs as [| [[x c] ys] bs IH]; intros e.
   - simpl. normalize_sets. now sets.
-  - rewrite wrap_cons, IH, bound_var_Econstr. simpl. normalize_sets. now sets.
+  - rewrite wrap_cons, IH, bound_var_build_lit. simpl. normalize_sets. now sets.
 Qed.
 
 Lemma wrap_fv bs e : wfb bs ->
@@ -1304,8 +1471,8 @@ Proof.
   revert e. induction bs as [| [[x c] ys] bs IH]; intros e Hwf.
   - simpl. normalize_sets. now sets.
   - destruct Hwf as [Hargs [Hx Hwf]]. rewrite wrap_cons.
-    eapply Included_trans; [ eapply IH; assumption |]. rewrite occurs_free_Econstr.
-    intros z [Hz Hzn]. simpl. destruct Hz as [z Hz | z [Hz Hzx]].
+    eapply Included_trans; [ eapply IH; assumption |].
+    intros z [Hz Hzn]. apply occurs_free_build_lit in Hz. simpl. destruct Hz as [z Hz | z [Hz Hzx]].
     + exfalso. apply Hzn. now apply Hargs.
     + constructor; [ assumption |]. intros [Hc | Hc]; [ apply Hzx; subst; constructor | contradiction ].
 Qed.
@@ -1315,21 +1482,21 @@ Lemma wrap_ub bs e : wfb bs -> Disjoint _ (FromList (names bs)) (bound_var e) ->
 Proof.
   revert e. induction bs as [| [[x c] ys] bs IH]; intros e Hwf Hdis Hun; [ assumption |].
   destruct Hwf as [Hargs [Hx Hwf]]. rewrite wrap_cons. eapply IH; [ assumption | |].
-  - rewrite bound_var_Econstr. eapply Union_Disjoint_r.
+  - rewrite bound_var_build_lit. eapply Union_Disjoint_r.
     + eapply Disjoint_Included_l; [| exact Hdis ]. simpl. normalize_sets. now sets.
     + eapply Disjoint_Singleton_r. assumption.
-  - constructor; [| assumption ]. intros Hc. eapply Hdis. constructor; [ now left | eassumption ].
+  - eapply unique_bindings_build_lit; [| assumption ]. intros Hc. eapply Hdis. constructor; [ now left | eassumption ].
 Qed.
 
 (* The environment after the lifted data *)
-Fixpoint run_b (bs : list (var * ctor_tag * list var)) (rho : env) : option env :=
+Fixpoint run_b (bs : list (var * lit_head * list var)) (rho : env) : option env :=
   match bs with
   | [] => Some rho
   | (x, c, ys) :: bs' =>
     match run_b bs' rho with
     | Some rho' =>
       match get_list ys rho' with
-      | Some vs => Some (M.set x (Vconstr c vs) rho')
+      | Some vs => Some (M.set x (head_val c vs) rho')
       | None => None
       end
     | None => None
@@ -1347,7 +1514,7 @@ Qed.
 Lemma run_b_ok bs rho : wfb bs ->
   exists rho', run_b bs rho = Some rho' /\
           (forall x c ys, List.In (x, c, ys) bs ->
-                     exists vs, get_list ys rho' = Some vs /\ M.get x rho' = Some (Vconstr c vs)) /\
+                     exists vs, get_list ys rho' = Some vs /\ M.get x rho' = Some (head_val c vs)) /\
           (forall y, ~ List.In y (names bs) -> M.get y rho' = M.get y rho).
 Proof.
   induction bs as [| [[x c] ys] bs IH]; intros Hwf.
@@ -1358,7 +1525,7 @@ Proof.
     { intros y Hy. apply Hargs in Hy. unfold names in Hy. apply in_map_iff in Hy.
       destruct Hy as [[[z c'] zs] [Heq Hin]]. simpl in Heq. subst.
       destruct (Htops _ _ _ Hin) as [vs' [_ Hg]]. eauto. }
-    exists (M.set x (Vconstr c vs) rho1). simpl. rewrite Hrun, Hvs. split; [ reflexivity |].
+    exists (M.set x (head_val c vs) rho1). simpl. rewrite Hrun, Hvs. split; [ reflexivity |].
     split.
     + intros z c' zs [Heq | Hin].
       * inv Heq. exists vs. split; [| apply M.gss ].
@@ -1380,7 +1547,9 @@ Proof.
   - simpl in Hrun. destruct (run_b bs rho2) as [rho1' |] eqn:Hr; [| discriminate ].
     destruct (get_list ys rho1') as [vs |] eqn:Hg; [| discriminate ]. inv Hrun.
     rewrite wrap_cons. eapply IH; [ reflexivity |].
-    eapply preord_exp_Econstr_r; eassumption.
+    destruct c as [c | p]; simpl.
+    + eapply preord_exp_Econstr_r; eassumption.
+    + eapply preord_exp_Eprim_val_r; eassumption.
 Qed.
 
 
@@ -1400,7 +1569,7 @@ Proof.
   intros [Hun Hdis] Hmax.
   destruct c as [n ct it ft cenv' fenv nenv imap log]. simpl in Hmax.
   unfold lift_literals.
-  set (s0 := {| bindings := []; lits := M.empty unit; consts := M.empty ctor_tag; next := n |}).
+  set (s0 := {| bindings := []; lits := M.empty unit; consts := M.empty lit_head; next := n |}).
   destruct (lift false e s0) as [e1 sF] eqn:Hl.
   eexists _, _. split; [ reflexivity |]. simpl. fold (wrap (bindings sF) e1).
   assert (Hbvn : forall x, bound_var e x -> (x < n)%positive).
