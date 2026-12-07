@@ -254,7 +254,7 @@ Section Reader.
       change (2 * Z.of_nat n + 1) with (constant_value (Z.of_nat n)).
       apply Repr_constant. apply Htb. exact Hn. }
     destruct (new_block_repr _ _ _ _ _ Hcol (fun _ _ => False) h [] m m0 m' ti tofs tS vs ws 0
-                             Hwf HtS) as (Hnew & Hk & Hwf'); auto.
+                             Hwf (ctor_rep_of_at _ _ _ _ _ HtS)) as (Hnew & Hk & Hwf'); auto.
     { unfold max_block_ordinal. lia. }
     { discriminate. }
     change (Z.of_nat (length vs)) with 2 in Hnew, Hk, Hwf'.

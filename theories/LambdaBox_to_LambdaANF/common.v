@@ -256,13 +256,31 @@ End InductiveEnv.
 (** * Primitive value translation *)
 
 (** Translate MetaRocq's [prim_val] to CertiRocq's [primitive_value].
-    Arrays are not supported and return [None]. *)
+    Arrays return [None]: their literals contain terms, so the translations to
+    LambdaANF build them as constructors with [array_ctor_tag] (LambdaANF/term.v). *)
 Definition trans_prim_val {T} (p : EPrimitive.prim_val T) : option primitive_value :=
   match prim_val_model p in prim_model t return option primitive_value with
   | primIntModel i => Some (existT _ AstCommon.primInt i)
   | primFloatModel f => Some (existT _ AstCommon.primFloat f)
   | primStringModel s => Some (existT _ AstCommon.primString s)
   | primArrayModel _ => None
+  end.
+
+
+(** The induction hypotheses on an array literal, from [primProp] *)
+Definition primProp_array_inv {P : EAst.term -> Type} {a : array_model EAst.term}
+  (h : primProp P (existT _ Primitive.primArray (primArrayModel a)))
+  : P (array_default a) * All P (array_value a) :=
+  match h in primProp _ p
+        return (match p with
+                | existT _ m =>
+                  match m with
+                  | primArrayModel a => P (array_default a) * All P (array_value a)
+                  | _ => unit
+                  end
+                end) with
+  | primPropArray _ h => h
+  | _ => tt
   end.
 
 

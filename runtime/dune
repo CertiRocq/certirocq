@@ -68,6 +68,13 @@
    "%{cc} $(cat gmp_cflags) -I . -I %{ocaml_where} -fPIC -O2 -g -c -o %{targets} prim_string.c")))
 
 (rule
+ (targets prim_array.o)
+ (deps prim_array.c (glob_files *.h) gmp_cflags)
+ (action
+  (system
+   "%{cc} $(cat gmp_cflags) -I . -I %{ocaml_where} -fPIC -O2 -g -c -o %{targets} prim_array.c")))
+
+(rule
  (targets get_ordinal.o)
  (deps get_ordinal.c (glob_files *.h) gmp_cflags)
  (action
@@ -96,6 +103,7 @@
   (prim_int63.h as coq/user-contrib/CertiRocq/Plugin/runtime/prim_int63.h)
   (prim_floats.h as coq/user-contrib/CertiRocq/Plugin/runtime/prim_floats.h)
   (prim_string.h as coq/user-contrib/CertiRocq/Plugin/runtime/prim_string.h)
+  (prim_array.h as coq/user-contrib/CertiRocq/Plugin/runtime/prim_array.h)
   (get_ordinal.h as coq/user-contrib/CertiRocq/Plugin/runtime/get_ordinal.h)
   (certirocq_gmp.h as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gmp.h)
   (gc_stack.c as coq/user-contrib/CertiRocq/Plugin/runtime/gc_stack.c)
@@ -106,6 +114,7 @@
   (prim_int63.c as coq/user-contrib/CertiRocq/Plugin/runtime/prim_int63.c)
   (prim_floats.c as coq/user-contrib/CertiRocq/Plugin/runtime/prim_floats.c)
   (prim_string.c as coq/user-contrib/CertiRocq/Plugin/runtime/prim_string.c)
+  (prim_array.c as coq/user-contrib/CertiRocq/Plugin/runtime/prim_array.c)
   (get_ordinal.c as coq/user-contrib/CertiRocq/Plugin/runtime/get_ordinal.c)
   (certirocq_gmp.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gmp.c)
   (certirocq_io.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_io.c)
@@ -117,5 +126,6 @@
   (prim_int63.o as coq/user-contrib/CertiRocq/Plugin/runtime/prim_int63.o)
   (prim_floats.o as coq/user-contrib/CertiRocq/Plugin/runtime/prim_floats.o)
   (prim_string.o as coq/user-contrib/CertiRocq/Plugin/runtime/prim_string.o)
+  (prim_array.o as coq/user-contrib/CertiRocq/Plugin/runtime/prim_array.o)
   (get_ordinal.o as coq/user-contrib/CertiRocq/Plugin/runtime/get_ordinal.o)
   (certirocq_gmp.o as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gmp.o)))

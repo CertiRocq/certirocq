@@ -51,6 +51,7 @@ Section IDENT.
   Definition clo_ind_tag := 16%positive.
   (* the constructor of closures with a second entry *)
   Definition clo2_tag := 17%positive.
+  (* [array_ctor_tag] (LambdaANF/term.v), the constructor of primitive arrays, is 18 *)
   (* tags for functions and continuations *)
   Definition fun_fun_tag := 3%positive.
   Definition kon_fun_tag := 2%positive.

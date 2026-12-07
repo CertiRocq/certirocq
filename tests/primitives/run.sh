@@ -12,6 +12,8 @@ CCOMPILER=${CCOMPILER:-$(command -v clang || command -v gcc)}
 RUNTIME=${RUNTIME:?RUNTIME must be the directory of the C runtime}
 
 PROGRAMS="uint63 sint63 float string issues gc"
+# The programs that only the CertiRocq plugin compiles
+PLUGIN_PROGRAMS="arrays"
 
 # Prints a command, then runs it
 run() {
@@ -22,14 +24,16 @@ run() {
 FAILED=0
 for plugin in plugin vanilla
 do
-    for p in ${PROGRAMS}
+    programs=${PROGRAMS}
+    if [ "${plugin}" = plugin ]; then programs="${programs} ${PLUGIN_PROGRAMS}"; fi
+    for p in ${programs}
     do
         exe="${p}_${plugin}"
         run "${CCOMPILER}" -o "${exe}" -w -O2 -I"${RUNTIME}" main.c \
             "CertiRocq.Tests.Primitives.Programs.${exe}.c" \
             "${RUNTIME}/gc_stack.c" "${RUNTIME}/certirocq_gc.c" \
             "${RUNTIME}/prim_int63.c" "${RUNTIME}/prim_floats.c" \
-            "${RUNTIME}/prim_string.c" -lm
+            "${RUNTIME}/prim_string.c" "${RUNTIME}/prim_array.c" -lm
         "./${exe}" || FAILED=1
     done
 done

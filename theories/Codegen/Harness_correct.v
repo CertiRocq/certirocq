@@ -186,7 +186,7 @@ Section Walker.
   Proof.
     intros Hrep.
     simpl in Hrep. inversion Hrep as [| ? ? ord bl ofs Hrt _ _ Hbound _ Hhd Hfields | | | |];
-      subst. rewrite HtS in Hrt. inversion Hrt; subst ord. clear Hrt.
+      subst. rewrite (ctor_rep_of_at _ _ _ _ _ HtS) in Hrt. inversion Hrt; subst ord. clear Hrt.
     apply (proj1 (rs_isptr _ _ _ _ Hspec)).
     apply Mem.load_valid_access in Hhd. destruct Hhd as [_ Hal].
     unfold Mptr in Hal. rewrite ptr64 in Hal. simpl in Hal.
@@ -205,7 +205,8 @@ Section Walker.
   Proof.
     pose proof (semantics2_determinate p) as DET.
     induction s as [| b s IH]; intros F h m w le Hw Hrep beh Hbeh.
-    - simpl in Hrep. inversion Hrep; subst; rewrite HtE in *; try discriminate.
+    - simpl in Hrep. inversion Hrep; subst; try rewrite (ctor_rep_of_at _ unboxed _ _ _ HtE) in *;
+      try rewrite HtE in *; try discriminate.
       match goal with H : Ret (Constant 0) = Ret (Constant _) |- _ => inversion H; subst end.
       change (constant_value 0) with 1 in *.
       assert (Hcall : external_call is_ptr_ef ge [Vlong (Int64.repr 1)] m E0 Vfalse m)
@@ -214,13 +215,14 @@ Section Walker.
       eapply (star_E0_final_behaves L DET); [| constructor | exact Hbeh].
       eapply star_trans; [eapply loop_test_star; eauto | apply loop_exit_star | reflexivity].
     - simpl in Hrep. inversion Hrep as [| ? ? ord bl ofs Hrt _ _ Hbound _ Hhd Hfields | | | |];
-        subst. rewrite HtS in Hrt. inversion Hrt; subst ord. clear Hrt.
+        subst. rewrite (ctor_rep_of_at _ _ _ _ _ HtS) in Hrt. inversion Hrt; subst ord. clear Hrt.
       inversion Hfields as [| ? ? ? ? w0 Hl0 Hr0 Hfields1]; subst.
       inversion Hfields1 as [| ? ? ? ? w1 Hl1 Hr1 _]; subst.
       set (n := Byte.to_nat b) in *.
       assert (Hn : (n < 256)%nat) by (pose proof (Byte.to_nat_bounded b); unfold n; lia).
       unfold str_byte in Hr0. fold n in Hr0.
-      inversion Hr0; subst; rewrite (Htb n Hn) in *; try discriminate.
+      inversion Hr0; subst; try rewrite (ctor_rep_of_at _ unboxed _ _ _ (Htb n Hn)) in *;
+        try rewrite (Htb n Hn) in *; try discriminate.
       match goal with H : Ret (Constant _) = Ret (Constant _) |- _ => inversion H; subst end.
       (* the block pointer is even: its header is an aligned word *)
       assert (Heven : (2 | Ptrofs.unsigned ofs)).

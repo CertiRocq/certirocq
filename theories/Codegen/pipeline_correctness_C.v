@@ -340,7 +340,8 @@ Lemma repr_val_constr_inv cenv unboxed ge F h m tag vs w :
   repr_val cenv unboxed ge F h m (Vconstr tag vs) w ->
   (exists ord, vs = [] /\ ctor_rep_of cenv tag = compM.Ret (Constant ord) /\
      w = Vlong (Int64.repr (constant_value ord))) \/
-  (exists ord b ofs, ctor_rep_of cenv tag = compM.Ret (Block ord (length vs)) /\ w = Vptr b ofs /\
+  (exists ord b ofs, ctor_rep_at cenv unboxed tag (length vs) = compM.Ret (Block ord (length vs)) /\
+     w = Vptr b ofs /\
      Mem.load Mptr m b (Ptrofs.unsigned ofs - 8) =
        Some (Vlong (Int64.repr (block_header ord (Z.of_nat (length vs))))) /\
      repr_fields cenv unboxed ge F h m vs b (Ptrofs.unsigned ofs)) \/
@@ -353,6 +354,11 @@ Proof.
   - right. right. do 3 eexists. split; [reflexivity|]. split; [eassumption|].
     split; [eassumption|]. split; [reflexivity|eassumption].
 Qed.
+
+(* For a constructor of the environment, [ctor_rep_at] is [ctor_rep_of] *)
+Lemma ctor_rep_at_get cenv unboxed tag n info :
+  M.get tag cenv = Some info -> ctor_rep_at cenv unboxed tag n = ctor_rep_of cenv tag.
+Proof. intros hget. rewrite /ctor_rep_at hget. reflexivity. Qed.
 
 Lemma ctor_rep_of_info cenv tag info r :
   M.get tag cenv = Some info ->
@@ -422,6 +428,16 @@ Proof.
     intros [= <- _]. split; [lia|]. now apply Z.leb_le.
 Qed.
 
+Lemma ctor_rep_at_block_ordinal cenv unboxed t ord n m :
+  ctor_rep_at cenv unboxed t m = compM.Ret (Block ord n) -> (0 <= ord <= max_block_ordinal)%Z.
+Proof.
+  rewrite /ctor_rep_at. destruct (M.get t cenv) eqn:hget.
+  - apply ctor_rep_of_block_ordinal.
+  - destruct (_ && _ && _).
+    + intros [= <- _]. rewrite /max_block_ordinal. lia.
+    + apply ctor_rep_of_block_ordinal.
+Qed.
+
 Lemma repr_val_closure cenv unboxed ge F h m clo rho fds f vs w :
   #|vs| = 1 \/ #|vs| = 2 ->
   repr_val cenv unboxed ge F h m (Vconstr clo (Vfun rho fds f :: vs)) w -> closure_layout ge m w.
@@ -430,7 +446,7 @@ Proof.
     [| destruct hlen as [hl|hl]; discriminate hl].
   inversion hfields as [|? ? ? ? w1 hl1 hr1 _]; subst.
   inversion hr1 as [| | |? ? ? fb fd hfd _| |]; subst.
-  have hord := ctor_rep_of_block_ordinal _ _ _ _ hrep. rewrite /max_block_ordinal in hord.
+  have hord := ctor_rep_at_block_ordinal _ _ _ _ _ _ hrep. rewrite /max_block_ordinal in hord.
   exists b, ofs, (Z.of_nat #|Vfun rho fds f :: vs|), ord, fb, fd.
   split; [reflexivity|]. split; [cbn [length]; lia|]. split; [lia|].
   split; [|split; [exact hl1|exact hfd]].
@@ -503,6 +519,7 @@ Proof.
           cbv beta iota. lia. }
         apply layout_constant; [exact hd|]. rewrite harities. exact ha.
       * (* With arguments *)
+        rewrite (ctor_rep_at_get _ _ _ _ _ hinfo) in hrep.
         destruct (ctor_rep_of_info _ _ _ _ hinfo hrep) as [[_ ?] | [hne [= -> hlenvs]]];
           [discriminate|].
         have hne' : #|args| <> 0.

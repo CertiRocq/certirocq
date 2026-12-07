@@ -398,6 +398,14 @@ Definition unknown_ind_ty_info : ind_ty_info := nil.
 (* An constructor environment maps [ctor_tag]s to their information *)
 Definition ctor_env : Set := M.tree ctor_ty_info.
 
+(** The constructor of primitive arrays (prototype). An array literal
+    [[| v_0; ...; v_{n-1} | d |]] is [Econstr x array_ctor_tag [d; v_0; ...; v_{n-1}]]:
+    the C backend builds the block of its n + 1 arguments, the representation of
+    primitive arrays of the C runtime (runtime/prim_array.c), whatever their number.
+    This tag has no entry in the constructor environment: it is reserved, below
+    [default_ctor_tag] (see LambdaANF/toplevel.v), and no [Ecase] or [Eproj] uses it. *)
+Definition array_ctor_tag : ctor_tag := 18%positive.
+
 (* An inductive type environment maps [ind_tag]s to their constructors with their arities *)
 Definition ind_env : Set := M.tree ind_ty_info.
 

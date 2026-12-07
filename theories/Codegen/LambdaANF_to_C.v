@@ -353,6 +353,17 @@ Section Translation.
     | None => false
     end.
 
+  (* The representation of the constructor [t] applied to [n] arguments, as [Econstr] builds
+     it: the one of [t] when [cenv] has it, or for [array_ctor_tag], which is not in [cenv], a
+     block of the [n] arguments (the representation of primitive arrays, see LambdaANF/term.v) *)
+  Definition ctor_rep_at (t : ctor_tag) (n : nat) : error ctor_rep :=
+    match M.get t cenv with
+    | Some _ => ctor_rep_of t
+    | None =>
+      if Pos.eqb t array_ctor_tag && negb (Nat.eqb n 0) && negb (is_unboxed t)
+      then Ret (Block 0 n) else ctor_rep_of t
+    end.
+
   (* The ordinals of the unboxed constructors of [cs] *)
   Definition unboxed_ordinals (cs : list (ctor_tag * exp)) : list Z :=
     flat_map (fun c => if is_unboxed (fst c) then
@@ -777,7 +788,7 @@ Section Translation.
     Fixpoint trans (st : state) (e : exp) {struct e} : error statement :=
       match e with
       | Econstr x t ys e' =>
-        r <- ctor_rep_of t ;;
+        r <- ctor_rep_at t (length ys) ;;
         match r with
         | Constant ordinal =>
           match ys with

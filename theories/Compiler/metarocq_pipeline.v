@@ -242,10 +242,20 @@ Definition certirocq_flags (efl : EEnvFlags) :=
 (** The flags checked by the pipeline on erased programs ([check_wellformed]). Axioms are allowed
     when [axioms] is true: they may be realized by registered primitives, which [check_axioms]
     checks precisely. *)
+Definition primitive_flags (arrays : bool) := {|
+  has_primint := true;
+  has_primfloat := true;
+  has_primstring := true;
+  has_primarray := arrays; |}.
+
+(** Primitive arrays are also allowed when [axioms] is true: their operations must then be
+    registered primitives (see plugins/plugin/PrimArray.v), and their literals are built by
+    the LambdaANF translation, as the reserved constructor [array_ctor_tag] (see
+    LambdaANF/term.v). *)
 Definition certirocq_check_flags (axioms : bool) :=
   {| has_axioms := axioms;
      has_cstr_params := env_flags.(has_cstr_params);
-     term_switches := set_primitives env_flags.(term_switches) no_primitive_array_flags;
+     term_switches := set_primitives env_flags.(term_switches) (primitive_flags axioms);
      cstr_as_blocks := env_flags.(cstr_as_blocks) |}.
 
 Lemma certirocq_check_flags_false : certirocq_check_flags false = certirocq_flags env_flags.
