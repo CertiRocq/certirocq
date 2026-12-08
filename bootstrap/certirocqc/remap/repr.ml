@@ -10,6 +10,7 @@ let program = Remap_repr.program
    strings: the compiled code accepts lists of bytes too, but the identifiers of the
    programs, which it compares, are converted (as the plugin shares them, once per
    identifier) *)
+let converts_names = true
 let bytestring (s : Bytestring.String.t) : Bytestring.String.t =
   Obj.magic (Caml_bytestring.caml_string_of_bytestring s)
 

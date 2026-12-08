@@ -87,12 +87,15 @@ let fix_constraint (c : Obj.t) : Obj.t =
 let fix_constraint_set cstrs =
   fix_set (fix_tree fix_constraint (Obj.repr cstrs))
 
-(** Sharing of names. MetaRocq's quotation builds a new string for each occurrence of an
-    identifier: the program has as many copies of each name as it has references to it.
-    They are shared here, at the quotation of the program, so that the program holds
-    each name once, and so that, in the unverified-remap variants, the comparisons of
-    bytestrings in C (runtime/prim_bytes.h, plugins/plugin/PrimBytes.v), which stop at
-    the tails that two strings share, compare equal identifiers in constant time. *)
+(** Sharing of names. MetaRocq's quotation shares the names that it quotes (with
+    [MetaRocq Quotation Sharing Strings], on by default): equal names are one value. The
+    verified variants take them as they are. The unverified-remap variants convert the
+    identifiers to primitive strings (Repr.bytestring): the tables below convert each
+    identifier once and rebuild each module path and kernel name once, so that the
+    converted names stay shared. The comparisons of bytestrings in C (runtime/prim_bytes.h,
+    plugins/plugin/PrimBytes.v), which stop at the tails that two strings share, then
+    compare equal names in constant time. The tables compare identifiers by their
+    contents, so they also share the names that the quotation did not. *)
 
 module Bs = Bytestring.String
 
@@ -173,6 +176,10 @@ let share_kn ((mp, id) : Kernames.kername) : Kernames.kername =
 
 let share_ind (i : Kernames.inductive) : Kernames.inductive =
   { i with Kernames.inductive_mind = share_kn i.Kernames.inductive_mind }
+
+(* Only the unverified-remap variants convert names *)
+let share_kn kn = if Repr.converts_names then share_kn kn else kn
+let share_ind i = if Repr.converts_names then share_ind i else i
 
 let fix_term (p : Ast0.term) : Ast0.term =
   let open List in
