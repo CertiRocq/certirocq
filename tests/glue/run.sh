@@ -13,3 +13,13 @@ for mode in anf anf0 anf1 cps cps0 cps1 cps3; do
       "$RUNTIME/gc_stack.c" "$RUNTIME/certirocq_gc.c" -o "test_$mode"
     "./test_$mode"
 done
+
+for mode in anf cps remap_anf remap_cps; do
+    remapped=0
+    case "$mode" in remap_*) remapped=1 ;; esac
+    "$CCOMPILER" -Werror=int-conversion -I"$RUNTIME" -c "tree_glue_$mode.c" -o "tree_glue_$mode.o"
+    "$CCOMPILER" "-DGLUE_HEADER=\"tree_glue_$mode.h\"" "-DREMAPPED=$remapped" \
+      -I"$RUNTIME" unboxed_main.c "tree_glue_$mode.o" "tree_$mode.c" \
+      "$RUNTIME/gc_stack.c" "$RUNTIME/certirocq_gc.c" -o "tree_test_$mode"
+    "./tree_test_$mode"
+done

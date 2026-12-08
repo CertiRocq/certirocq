@@ -5,7 +5,7 @@
   %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
   %{lib:rocq-certirocq.plugin:../META}
   (glob_files %{workspace_root}/runtime/*.{c,h})
-  tests.v main.c run.sh)
+  tests.v main.c unboxed.v unboxed_main.c run.sh)
  (action
   (system
-   "rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin tests.v && RUNTIME=%{workspace_root}/runtime sh run.sh")))
+   "rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin tests.v && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin unboxed.v && RUNTIME=%{workspace_root}/runtime sh run.sh")))

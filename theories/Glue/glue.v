@@ -493,6 +493,27 @@ Definition has_unboxed_constructor (ctors : list Ast.Env.constructor_body) : boo
   | _ => false
   end.
 
+(* Explicit C-level unboxing preserves blocks for pointer payloads, but uses
+   integer payloads directly. Registrations use the unqualified inductive and
+   constructor names, as in Codegen.toplevel.unboxed_tags. *)
+Definition registered_unboxed_tag (kn : kername)
+           (ctors : list Ast.Env.constructor_body) : glueM (option nat) :=
+  opts <- ask ;;
+  let registered := List.filter
+    (fun '(_, ctor) => List.existsb
+      (fun '(ind, name) => andb (String.eqb ind (snd kn))
+           (String.eqb name ctor.(Ast.Env.cstr_name)))
+      (unboxed_ctors opts)) (enumerate_nat ctors) in
+  match registered with
+  | nil => ret None
+  | (tag, ctor) :: nil =>
+    if andb (Nat.eqb ctor.(Ast.Env.cstr_arity) 1)
+       (List.forallb (fun c => negb (Nat.eqb c.(Ast.Env.cstr_arity) 0)) ctors)
+    then ret (Some tag)
+    else failwith ("Glue: an unboxed constructor must be unary and its type must have no constant constructors: " ++ string_of_kername kn)
+  | _ => failwith ("Glue: a type cannot have several unboxed constructors: " ++ string_of_kername kn)
+  end.
+
 Section CtorEnumTag.
   Variable toolbox : toolbox_info.
 
@@ -534,6 +555,7 @@ Section CtorEnumTag.
         let (_is_ptr, ty_is_ptr) := is_ptr_info toolbox in
         let (_guo, ty_guo) := get_unboxed_ordinal_info toolbox in
         let (_gbo, ty_gbo) := get_boxed_ordinal_info toolbox in
+        registered <- registered_unboxed_tag kn ctors ;;
         let (boxed, unboxed) := match_ordinals_with_tag ctors 0 0 0 in
         let (vars, body) := if has_unboxed_constructor ctors then
           (nil, Sreturn (Some (c_int 0 uval)))
@@ -544,10 +566,18 @@ Section CtorEnumTag.
              ((_t, uval) :: nil,
               Scall (Some _t) (Evar _guo ty_guo) (Etempvar _v val :: nil) ;;;
               Sreturn (Some (Etempvar _t uval)))
-          | _, nil => (* if all ctors are unboxed, then just call get_boxed_ordinal *)
-             ((_t, uval) :: nil,
+          | _, nil =>
+            let boxed_body :=
               Scall (Some _t) (Evar _gbo ty_gbo) (Etempvar _v val :: nil) ;;;
-              Sreturn (Some (Etempvar _t uval)))
+              Sreturn (Some (Etempvar _t uval)) in
+            match registered with
+            | None => ((_t, uval) :: nil, boxed_body)
+            | Some tag =>
+              ((_b, tbool) :: (_t, uval) :: nil,
+               Scall (Some _b) (Evar _is_ptr ty_is_ptr) (Etempvar _v val :: nil) ;;;
+               Sifthenelse (Etempvar _b tbool) boxed_body
+                 (Sreturn (Some (c_int (Z.of_nat tag) uval))))
+            end
           | _, _ => (* if there are boxed and unboxed constructors, then if and switch *)
             let body :=
               Scall (Some _b) (Evar _is_ptr ty_is_ptr) (Etempvar _v val :: nil) ;;;
