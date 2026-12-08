@@ -1,13 +1,11 @@
 Require Import Common.Pipeline_utils.
 
 From Stdlib Require Import ZArith.ZArith
-               Program.Basics
                Strings.String
                Lists.List.
 Require Import List_util.
 
-Require Import ExtLib.Structures.Monads
-               ExtLib.Data.Monads.OptionMonad.
+Require Import ExtLib.Structures.Monads.
 
 From MetaRocq.Common Require Import BasicAst.
 Require MetaRocq.Template.All.
@@ -56,13 +54,6 @@ Fixpoint make_constrAsgn' (argv:ident) (argList:list (ident * type)) (n:nat) :=
 Definition make_constrAsgn (argv:ident) (argList:list (ident * type)) :=
     make_constrAsgn' argv argList 1.
 
-(* An enumeration of L1 types.
-   This is separate from the [ind_tag] values generated in LambdaANF.
-   These are generated only for gluing purposes.
-   There is no good reason for this, except for easier plumbing. *)
-Definition ind_L1_tag : Type := positive.
-Definition ind_L1_env : Type := M.t ty_info.
-
 (* A Clight ident and a Clight type packed together *)
 Definition def_info : Type := positive * type.
 
@@ -74,23 +65,11 @@ Section Helpers.
       ; env_info : A
       }.
 
-  Record stack_frame_bundle (A : Type) : Type :=
-    Build_stack_frame_bundle
-      { stack_frame_type : A
-      ; next_info : A
-      ; root_info : A
-      ; prev_info : A
-      }.
-
   Record thread_info_bundle (A : Type) : Type :=
     Build_thread_info_bundle
       { thread_info_type : A
       ; alloc_info : A
-      ; limit_info : A
-      ; heap_info : A
       ; args_info : A
-      ; fp_info : A
-      ; nalloc_info : A
       }.
 
   Record toolbox_info : Type :=
@@ -98,10 +77,8 @@ Section Helpers.
       { is_ptr_info : def_info
       ; get_unboxed_ordinal_info : def_info
       ; get_boxed_ordinal_info : def_info
-      ; get_args_info : def_info
       ; thread_info_info : thread_info_bundle ident
       ; closure_info : closure_bundle ident
-      ; stack_frame_info : stack_frame_bundle ident
       ; halt_clo_info : def_info
       }.
 
@@ -113,7 +90,6 @@ Section GState.
   Record gstate_data : Type :=
     Build_gstate_data
       { gstate_gensym : ident
-      ; gstate_ienv   : ind_L1_env
       ; gstate_nenv   : name_env
       ; gstate_log    : list string
       }.
@@ -131,36 +107,20 @@ Section GState.
   (* generate fresh [ident] and record it to the [name_env]
      with the given [string] *)
   Definition gensym (s : string) : glueM ident :=
-    '(Build_gstate_data n ienv nenv log) <- get ;;
+    '(Build_gstate_data n nenv log) <- get ;;
     let nenv := M.set n (nNamed s) nenv in
-    put (Build_gstate_data ((n+1)%positive) ienv nenv log) ;;
+    put (Build_gstate_data ((n+1)%positive) nenv log) ;;
     ret n.
-
-  Definition get_ind_L1_env (k : ind_L1_tag) : glueM (option ty_info) :=
-    ienv <- gets gstate_ienv ;;
-    ret (M.get k ienv).
-
-  Definition put_ind_L1_env (ienv : ind_L1_env) : glueM unit :=
-    '(Build_gstate_data n _ nenv log) <- get ;;
-    put (Build_gstate_data n ienv nenv log).
 
   (* logs are appended to the list and the list is reversed
      at the end to keep them in chronological order *)
   Definition log (s : string) : glueM unit :=
-    '(Build_gstate_data n ienv nenv log) <- get ;;
-    put (Build_gstate_data n ienv nenv (s :: log)).
+    '(Build_gstate_data n nenv log) <- get ;;
+    put (Build_gstate_data n nenv (s :: log)).
 
 End GState.
 
 Section Externs.
-
-  (* Converts Coq string to Clight array *)
-  Fixpoint string_as_array (s : string) : list init_data :=
-    match s with
-    | String.EmptyString => Init_int8 Int.zero :: nil
-    | String.String c s' =>
-        Init_int8 (Int.repr (Z.of_N (Byte.to_N c))) :: string_as_array s'
-    end.
 
   Definition get_unboxed_ordinal : glueM def :=
     gname <- gensym "get_unboxed_ordinal" ;;
@@ -216,20 +176,11 @@ Section Externs.
 
     _thread_info <- gensym "thread_info" ;;
     _alloc <- gensym "alloc";;
-    _limit <- gensym "limit";;
-    _heap <- gensym "heap";;
     _args <- gensym "args";;
-    _fp <- gensym "fp";;
-    _nalloc <- gensym "nalloc";;
 
     _closure <- gensym "closure" ;;
     _func <- gensym "func" ;;
     _env <- gensym "env" ;;
-
-    _stack_frame <- gensym "stack_frame" ;;
-    _next <- gensym "next" ;;
-    _root <- gensym "root" ;;
-    _prev <- gensym "prev" ;;
 
     _halt_clo <- gensym "halt_clo" ;;
     let ty_halt_clo := Tstruct _closure noattr in
@@ -237,58 +188,22 @@ Section Externs.
     let tinfo : thread_info_bundle ident :=
         {| thread_info_type := _thread_info
          ; alloc_info := _alloc
-         ; limit_info := _limit
-         ; heap_info := _heap
          ; args_info := _args
-         ; fp_info := _fp
-         ; nalloc_info := _nalloc
          |} in
     let closure : closure_bundle ident :=
         {| closure_type := _closure
          ; func_info := _func
          ; env_info := _env
          |} in
-    let stack_frame : stack_frame_bundle ident :=
-      {| stack_frame_type := _stack_frame
-       ; next_info := _next
-       ; root_info := _root
-       ; prev_info := _prev
-       |} in
     opts <- ask ;;
     let closure_args := firstn (S (c_args opts))
       ((tptr (Tstruct _thread_info noattr)) :: val :: val :: nil) in
     backend <- get_backend ;;
+    let return_ty := match backend with ANF => val | CPS => Tvoid end in
     let comp :=
-      match backend with
-      | ANF =>
-        Composite _closure Struct
-         (Member_plain _func
-                      (tptr (Tfunction closure_args val cc_default)) ::
-          Member_plain _env val :: nil) noattr ::
-        (* Composite _stack_frame Struct *)
-        (*  (Member_plain _next (tptr val) :: *)
-        (*   Member_plain _root (tptr val) :: *)
-        (*   Member_plain _prev (tptr (Tstruct _stack_frame noattr)) :: nil) noattr :: *)
-        (* Composite _thread_info Struct *)
-        (*  (Member_plain _alloc (tptr val) :: *)
-        (*   Member_plain _limit (tptr val) :: *)
-        (*   Member_plain _heap (tptr (Tstruct _heap noattr)) :: *)
-        (*   Member_plain _args (Tarray val max_args noattr) :: *)
-        (*   Member_plain _fp (tptr (Tstruct _stack_frame noattr)) :: *)
-        (*   Member_plain _nalloc tulong :: nil) noattr :: *)
-          nil
-      | CPS =>
-        Composite _closure Struct
-         (Member_plain _func
-                      (tptr (Tfunction closure_args Tvoid cc_default)) ::
-          Member_plain _env val :: nil) noattr ::
-        (* Composite _thread_info Struct *)
-        (*  (Member_plain _alloc (tptr val) :: *)
-        (*   Member_plain _limit (tptr val) :: *)
-        (*   Member_plain _heap (tptr (Tstruct _heap noattr)) :: *)
-        (*   Member_plain _args (Tarray val max_args noattr) :: nil) noattr :: *)
-          nil
-      end in
+      Composite _closure Struct
+        (Member_plain _func (tptr (Tfunction closure_args return_ty cc_default)) ::
+         Member_plain _env val :: nil) noattr :: nil in
     let toolbox :=
         {| is_ptr_info :=
               (_is_ptr, Tfunction (Tcons val Tnil) tint cc_default)
@@ -296,15 +211,12 @@ Section Externs.
               (_guo, Tfunction (Tcons val Tnil) tuint cc_default)
          ; get_boxed_ordinal_info :=
               (_gbo, Tfunction (Tcons val Tnil) tuint cc_default)
-         ; get_args_info :=
-              (_get_args, Tfunction (Tcons val Tnil) (tptr val) cc_default)
          ; thread_info_info := tinfo
-         ; stack_frame_info := stack_frame
          ; closure_info := closure
          ; halt_clo_info := (_halt_clo, ty_halt_clo)
          |} in
     let dfs :=
-      (       (_is_ptr,
+      ((_is_ptr,
          Gfun (External (EF_external "is_ptr"
                           (mksignature (val_typ :: nil) Xvoid cc_default))
                         (Tcons val Tnil)
@@ -318,17 +230,6 @@ Section Externs.
 End Externs.
 
 Section L1Types.
-
-  (* takes an inductive type declaration and returns
-     the qualifying prefix for the name and the type definition *)
-  Definition extract_mut_ind
-            (name : kername)
-            (g : Ast.Env.global_decl)
-            : option (modpath * Ast.Env.mutual_inductive_body) :=
-    match g with
-    | Ast.Env.InductiveDecl body => Some (fst name, body)
-    | _ => None
-    end.
 
   (* The constructors of the inductive [ind] in the order of the compiled program: the
      mapping of the inductives given with [CertiRocq Extract Inductives] (e.g. bool's,
@@ -375,8 +276,8 @@ Section L1Types.
     match gs with
     | nil => nil
     | (name, g) :: gs' =>
-      match extract_mut_ind name g with
-      | Some (qual_pre, b) =>
+      match g with
+      | Ast.Env.InductiveDecl b =>
           (* This relies on the assumption that mutually recursive types
              must exist in the same namespace. So if we only have one of them
              fully qualified, then we can apply the same qualification to
@@ -384,30 +285,17 @@ Section L1Types.
              Type names in one_inductive_body are NOT qualified,
              which makes them globally nonunique. *)
         let tys := map (fun '(i, o) =>
-                          {| ty_name := (qual_pre, Ast.Env.ind_name o)%bs
+                          {| ty_name := (fst name, Ast.Env.ind_name o)%bs
                            ; ty_body := o
-                           ; ty_inductive :=
-                               {| inductive_mind := name ; inductive_ind := i |}
                            ; ty_ctors :=
                                ctors_in_order mapping
                                  {| inductive_mind := name ; inductive_ind := i |}
                                  (Ast.Env.ind_ctors o)
                            |}) (enumerate_nat (Ast.Env.ind_bodies b)) in
           tys ++ get_single_types mapping gs'
-      | None => get_single_types mapping gs'
+      | _ => get_single_types mapping gs'
       end
     end.
-
-  (* Generates the initial ind_L1_env *)
-  Definition propagate_types
-             (gs : Ast.Env.global_declarations)
-             : glueM (list (ind_L1_tag * ty_info)) :=
-    opts <- ask ;;
-    let singles := get_single_types (inductives_mapping opts) gs in
-    let res := enumerate_pos singles in
-    let ienv : ind_L1_env := set_list res (M.empty _) in
-    put_ind_L1_env ienv ;;
-    ret res.
 
   (* Checks is the type in question is of sort [Prop]. *)
   Definition is_prop_type (info : ty_info) : bool :=
@@ -424,10 +312,10 @@ Section L1Types.
      [Set] and [Type] are fine. CertiRocq erases [Prop]s early on,
      so no glue code is needed for those types. *)
   Fixpoint filter_prop_types
-           (l : list (ind_L1_tag * ty_info)) : glueM (list (ind_L1_tag * ty_info)) :=
+           (l : list ty_info) : glueM (list ty_info) :=
     match l with
     | nil => ret nil
-    | (itag, info) :: xs =>
+    | info :: xs =>
       if is_prop_type info
       then
         log ("Skipping type of sort Prop: " ++ string_of_kername (ty_name info)) ;;
@@ -435,54 +323,10 @@ Section L1Types.
       else
         log ("Including type: " ++ string_of_kername (ty_name info)) ;;
         rest <- filter_prop_types xs ;;
-        ret ((itag, info) :: rest)
+        ret (info :: rest)
     end.
 
 End L1Types.
-
-Section CtorArrays.
-
-  (* Pad a list by adding zeros to the end, to reach a list length of n. *)
-  Definition pad_char_init (l : list init_data) (n : nat) : list init_data :=
-    l ++ List.repeat (Init_int8 Int.zero) (n - (length l)).
-
-  Fixpoint normalized_names_array
-           (ctors : list Ast.Env.constructor_body)
-           (n : nat) : nat * list init_data :=
-    match ctors with
-    | nil => (n, Init_space 0 :: nil)
-             (* This may cause a warning in some C compilers.
-                This is a hacky solution for that for now. *)
-    | ctor :: ctors' =>
-        let s := ctor.(Ast.Env.cstr_name) in
-        let (max_len, init_l) :=
-          normalized_names_array ctors' (max n (String.length s + 1)) in
-        let i := pad_char_init (string_as_array s) max_len in
-        (max_len, (i ++ init_l)%list)
-    end.
-
-  Definition make_name_array
-             (kn : kername)
-             (ctors : list Ast.Env.constructor_body)
-             : glueM def :=
-    let (max_len, init_l) := normalized_names_array ctors 1 in
-    let ty := tarray (tarray tschar (Z.of_nat max_len))
-                     (Z.of_nat (length ctors)) in
-    nname <- gensym ("names_of_" ++ sanitize_qualified kn) ;;
-    ret (nname, Gvar (mkglobvar ty init_l true false)).
-
-  Fixpoint make_name_arrays
-           (tys : list (ind_L1_tag * ty_info))
-           : glueM defs :=
-    match tys with
-    | nil => ret nil
-    | (tag, {| ty_name := kn; ty_ctors := ctors |}) :: tys' =>
-        rest <- make_name_arrays tys' ;;
-        def <- make_name_array kn ctors ;;
-        ret (def :: rest)
-    end.
-
-End CtorArrays.
 
 (* Match EUnboxing.unboxable in the compilation pipeline: a type with exactly
    one unary constructor is represented by its payload. Its constructor is the
@@ -544,11 +388,11 @@ Section CtorEnumTag.
     end.
 
   Fixpoint get_enum_tag_from_types
-          (tys : list (ind_L1_tag * ty_info))
+          (tys : list ty_info)
           : glueM defs :=
     match tys with
     | nil => ret nil
-    | (itag, {| ty_name := kn ; ty_ctors := ctors |}) :: tys' =>
+    | {| ty_name := kn ; ty_ctors := ctors |} :: tys' =>
         _b <- gensym "b" ;;
         _t <- gensym "t" ;;
         _v <- gensym "v" ;;
@@ -735,25 +579,20 @@ Section CConstructors.
          (alloc_make, identity ((tinfo, threadInf _thread_info) :: (arg, val) :: nil)) :: nil).
 
   Fixpoint constructors_for_tys
-          (tys : list (ind_L1_tag * ty_info))
+          (tys : list ty_info)
           : glueM defs :=
     match tys with
       | nil => ret nil
-      | (itag, {| ty_name := kn ; ty_body := ty |}) :: tys' =>
-          nameM <- get_ind_L1_env itag ;;
-          match nameM with
-          | None => constructors_for_tys tys'
-          | Some info =>
-              s' <- match process_ctors (ty_ctors info) with
-                    | ctor :: nil =>
-                      if has_unboxed_constructor (ty_ctors info)
-                      then unboxed_constructor (ty_name info) ctor
-                      else constructors_from_ctors (ty_name info) (ctor :: nil)
-                    | ctors => constructors_from_ctors (ty_name info) ctors
-                    end ;;
-              rest <- constructors_for_tys tys' ;;
-              ret (app s' rest)
-          end
+      | info :: tys' =>
+          defs <- match process_ctors (ty_ctors info) with
+                  | ctor :: nil =>
+                    if has_unboxed_constructor (ty_ctors info)
+                    then unboxed_constructor (ty_name info) ctor
+                    else constructors_from_ctors (ty_name info) (ctor :: nil)
+                  | ctors => constructors_from_ctors (ty_name info) ctors
+                  end ;;
+          rest <- constructors_for_tys tys' ;;
+          ret (List.app defs rest)
     end.
 
 End CConstructors.
@@ -763,17 +602,14 @@ Section FunctionCalls.
      Olivier Savary Belanger's work with different number of parameters *)
 
   Variable toolbox : toolbox_info.
-  (* Variable opts : Options. *)
   Let _thread_info : ident := thread_info_type _ (thread_info_info toolbox).
   Let _args : ident := args_info _ (thread_info_info toolbox).
   Let _closure : ident := closure_type _ (closure_info toolbox).
   Let _cfunc : ident := func_info _ (closure_info toolbox).
   Let _cenv : ident := env_info _ (closure_info toolbox).
-  (* Let c_args : nat := c_args opts. *)
 
   (* Notations, from OSB *)
   Notation " a '::=' b " := (Sset a b) (at level 50).
-  Notation "'funVar' x" := (Evar x (funTy _thread_info)) (at level 20).
 
   (* Definition of halt and halt_clo.
       Generate a function equivalent to halt, receives a tinfo and
@@ -930,16 +766,15 @@ Definition make_glue_program
            (gs : Ast.Env.global_declarations)
            : glueM (option Clight.program * option Clight.program) :=
   '(composites, externs, toolbox) <- make_externs ;;
-  singles <- (propagate_types >=> filter_prop_types) gs ;;
-  name_defs <- make_name_arrays singles ;;
+  opts <- ask ;;
+  singles <- filter_prop_types (get_single_types (inductives_mapping opts) gs) ;;
   ctor_defs <- constructors_for_tys toolbox singles ;;
   get_tag_defs <- get_enum_tag_from_types toolbox singles ;;
   halt_defs <- make_halt toolbox ;;
   call_def <- make_call toolbox ;;
   nenv <- gets gstate_nenv ;;
-  let glob_defs := (externs ++ name_defs ++ ctor_defs ++ get_tag_defs ++
+  let glob_defs := (externs ++ ctor_defs ++ get_tag_defs ++
                    halt_defs ++ call_def :: nil)%list in
-  let pi := map fst glob_defs in
   ret (mk_prog_opt nil (make_extern_decls nenv glob_defs true)
                    main_ident true,
        mk_prog_opt composites glob_defs
@@ -952,7 +787,6 @@ Definition generate_glue
            : error (name_env * Clight.program * Clight.program * list string) :=
   let init : gstate_data :=
       {| gstate_gensym := 2%positive
-       ; gstate_ienv   := M.empty _
        ; gstate_nenv   := M.empty _
        ; gstate_log    := nil
        |} in

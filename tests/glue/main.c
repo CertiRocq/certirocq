@@ -8,6 +8,7 @@ extern value body(struct thread_info *);
 int main(void) {
   struct thread_info *ti = make_tinfo();
   value f = body(ti);
+  assert(get_tests_singleton_tag(make_tests_singleton_Single()) == 0);
   value b = make_Corelib_Init_Datatypes_bool_false();
   value storage[2] = {0, 0};
   value *before = ti->alloc;

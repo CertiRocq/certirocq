@@ -1,6 +1,10 @@
 From CertiRocq.Plugin Require Import CertiRocq.
 From Stdlib Require Import Vector.
 
+Inductive empty : Type := .
+Inductive singleton : Type := Single.
+Inductive erased : Prop := Erased.
+
 Inductive D : Set := K : bool -> D.
 Inductive N : Set := Wrap : nat -> N.
 Inductive P (A : Type) : Type := Pack : A -> P A.
@@ -23,12 +27,19 @@ Inductive ix : bool -> Type := IT : nat -> ix true | IF : ix false.
 Inductive w : Type := W (i : ix true) (v : Vector.t bool 1)
   (l : list (list bool)) (o : option (nat * bool)).
 CertiRocq Generate Glue --output "glue_anf"
-  [ bool, nat, D, N, P, even, L, ix, Vector.t, list, prod, option, tr, ntree, w ].
+  [ bool, nat, D, N, P, empty, singleton, erased,
+    even, L, ix, Vector.t, list, prod, option, tr, ntree, w ].
 CertiRocq Generate Glue --cps --output "glue_cps"
-  [ bool, nat, D, N, P, even, L, ix, Vector.t, list, prod, option, tr, ntree, w ].
+  [ bool, nat, D, N, P, empty, singleton, erased,
+    even, L, ix, Vector.t, list, prod, option, tr, ntree, w ].
 
-CertiRocq Generate Glue --c-args 0 --output "glue_anf0" [ bool, nat, D, N, P ].
-CertiRocq Generate Glue --c-args 1 --output "glue_anf1" [ bool, nat, D, N, P ].
-CertiRocq Generate Glue --cps --c-args 0 --output "glue_cps0" [ bool, nat, D, N, P ].
-CertiRocq Generate Glue --cps --c-args 1 --output "glue_cps1" [ bool, nat, D, N, P ].
-CertiRocq Generate Glue --cps --c-args 3 --output "glue_cps3" [ bool, nat, D, N, P ].
+CertiRocq Generate Glue --c-args 0 --output "glue_anf0"
+  [ bool, nat, D, N, P, empty, singleton, erased ].
+CertiRocq Generate Glue --c-args 1 --output "glue_anf1"
+  [ bool, nat, D, N, P, empty, singleton, erased ].
+CertiRocq Generate Glue --cps --c-args 0 --output "glue_cps0"
+  [ bool, nat, D, N, P, empty, singleton, erased ].
+CertiRocq Generate Glue --cps --c-args 1 --output "glue_cps1"
+  [ bool, nat, D, N, P, empty, singleton, erased ].
+CertiRocq Generate Glue --cps --c-args 3 --output "glue_cps3"
+  [ bool, nat, D, N, P, empty, singleton, erased ].
