@@ -1,4 +1,4 @@
-#include <stdio.h>
+#include "print.h"
 #include "gc_stack.h"
 #include "glue_color.h"
 
@@ -12,7 +12,7 @@ int main(int argc, char *argv[]) {
   val = body(tinfo);
 
   // TODO : fold over nat to print the C int
-  print_Corelib_Init_Datatypes_prod(val, print_Corelib_Numbers_BinNums_Z, print_Corelib_Numbers_BinNums_Z);
+  print_pair(val, print_Z, print_Z);
   printf("\n");
 
   return 0;

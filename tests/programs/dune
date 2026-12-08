@@ -16,6 +16,7 @@
   (glob_files %{workspace_root}/runtime/*.{c,h})
   tests.v
   run.sh
+  print.h
   TESTS
   CPS_TESTS
   (glob_files *_main.c)
