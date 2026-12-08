@@ -293,7 +293,7 @@ Section ANF_Val.
       + eapply Disjoint_Included_r; [exact (anf_cvt_exp_subset _ _ _ _ _ _ Hcvt1) | assumption].
     (* anf_Case *)
     - intros S0 S2 S3 ind npars mch C0 x0 brs pats f y r vn0
-             Hf Hy _ IH_mch _ IH_brs Hr Hdis Hdis_cm Hin.
+             _ Hf Hy _ IH_mch _ IH_brs Hr Hdis Hdis_cm Hin.
       inv Hin. match goal with H : ~ _ |- _ => apply H; constructor end.
     (* anf_Fix: f ∈ FromList fnames, S2 ⊆ S1 \\ FromList fnames, so f ∉ S2 *)
     - intros ? ? ? ? ? ? ? ? _ _ _ Hmfix _ Hnth Hdis Hdis_cm Hin.
@@ -302,6 +302,9 @@ Section ANF_Val.
       match goal with H : ~ _ |- _ => apply H; eapply nth_error_In; eassumption end.
     (* anf_Box *)
     - intros S0 vn0 x0 Hx Hdis Hdis_cm Hin. inv Hin.
+      match goal with H : ~ _ |- _ => apply H; constructor end.
+    (* anf_Case_empty *)
+    - intros S0 ind npars mch brs vn0 x0 _ Hx Hdis Hdis_cm Hin. inv Hin.
       match goal with H : ~ _ |- _ => apply H; constructor end.
     (* anf_Const *)
     - intros S0 vn0 s v Hlookup Hdis Hdis_cm Hin.
@@ -1884,8 +1887,30 @@ Section AlphaEquiv.
           * intros Heq. subst. apply Hb. eassumption. }
     { (* tCase (ind,npars) mch brs:
          Efun1_c (Fcons f func_tag [y] (Ecase y pats) Fnil)
-                 (comp_ctx_f C_mch (Eletapp_c r f func_tag [x_mch] Hole_c)) *)
-      inv Hrel1. inv Hrel2. simpl. rewrite <- !app_ctx_f_fuse.
+                 (comp_ctx_f C_mch (Eletapp_c r f func_tag [x_mch] Hole_c)),
+         or, for an empty case ([empty_case]), [□] as for tBox *)
+      match type of Hrel1 with context [EAst.tCase _ ?m ?b] => destruct (empty_case m b) eqn:Hempty end.
+      { inv Hrel1; try congruence. inv Hrel2; try congruence. simpl.
+        eapply preord_exp_constr_compat.
+        - eapply Hprops.
+        - eapply Hprops.
+        - constructor.
+        - intros m0 vs1 vs2 Hlt Hvals.
+          eapply Hcont.
+          + lia.
+          + intros v1 Hg1. rewrite M.gss in Hg1. inv Hg1.
+            eexists. split. { rewrite M.gss. reflexivity. }
+            rewrite preord_val_eq. simpl. split; [reflexivity | eassumption].
+          + eapply Forall2_preord_var_env_set.
+            * eapply Forall2_preord_var_env_monotonic; [| eassumption]. lia.
+            * intros Hin. eapply Hdis1. constructor; eassumption.
+            * intros Hin. eapply Hdis2. constructor; eassumption.
+          + intros a b Hvar Ha Hb.
+            eapply preord_var_env_extend_neq.
+            * eapply preord_var_env_monotonic. eassumption. lia.
+            * intros Heq. subst. eapply Ha. eassumption.
+            * intros Heq. subst. eapply Hb. eassumption. }
+      inv Hrel1; try congruence. inv Hrel2; try congruence. simpl. rewrite <- !app_ctx_f_fuse.
       (* Efun1_c: case function *)
       eapply preord_exp_fun_compat.
       - eapply Hprops.

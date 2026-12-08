@@ -955,6 +955,19 @@ Section Divergence.
         * exact Hoot_case.
   Qed.
 
+  (** The scrutinee of an empty case ([empty_case]) is a variable, a function or a
+      fixpoint: it evaluates without fuel, so it never runs out of it. *)
+  Lemma src_eval_empty_case_scrut_no_oot rho mch brs f t :
+    empty_case mch brs = true ->
+    src_eval rho mch fuel_sem.OOT f t -> False.
+  Proof.
+    intros Hempty Hoot.
+    destruct brs; [| discriminate].
+    destruct mch; try discriminate;
+      destruct (src_eval_free_step _ _ _ _ _ Hoot eq_refl) as [t_step Hstep];
+      inversion Hstep.
+  Qed.
+
   Lemma src_eval_case_oot_body_if_mch_val_no_body_val
         rho ind npars mch brs dc vs body c f1 t1 f t :
     src_eval rho mch (fuel_sem.Val (fuel_sem.Con_v dc vs)) f1 t1 ->
@@ -4294,6 +4307,9 @@ Section Divergence.
           rewrite <- Heqe_cur in Hrel, Hwfe, Hglob, Hdiv, H3 |- *.
           subst r.
           inv Hrel.
+          2:{ (* anf_Case_empty: the case has no branch *)
+              match goal with H : empty_case _ _ = true |- _ => apply empty_case_nil in H; subst end.
+              match goal with H : find_branch _ _ _ [] = Some _ |- _ => cbn in H; discriminate H end. }
           match goal with
           | [ Hf : Ensembles.In _ S ?fcase,
               Hy : Ensembles.In _ (S \\ [set ?fcase]) ?ycase,
@@ -4714,6 +4730,8 @@ Section Divergence.
         + (* eval_Case_step_OOT *)
           rewrite <- Heqe_cur in Hrel, Hwfe, Hglob, Hdiv, H3 |- *.
           inv Hrel.
+          2:{ (* anf_Case_empty: its scrutinee does not run out of fuel *)
+              exfalso. eapply src_eval_empty_case_scrut_no_oot; eassumption. }
           rewrite Efun1_c_comp_simpl. simpl (Eletapp_c _ _ _ _ _ |[ _ ]|).
           assert (Hwfe_mch : wellformed Σ (Datatypes.length vnames) mch = true).
           { simpl in Hwfe.
@@ -4746,13 +4764,13 @@ Section Divergence.
               constructor.
               + constructor; [exact Hz_S |].
                 intros [Hc _]. apply Hz_nS2.
-                eapply anf_cvt_branches_subset; [exact H13 | exact Hc].
+                eapply anf_cvt_branches_subset; [exact H14 | exact Hc].
               + exact Hz_neq_x. }
           assert (Henv_efun : anf_env_rel' vnames rho0 rho_efun).
           { unfold rho_efun, defs. simpl.
             apply anf_env_rel_weaken; [exact Henv |].
             intros Hc. inv Hdis. eapply H0.
-            constructor; [exact Hc | exact H5]. }
+            constructor; [exact Hc | exact H6]. }
           assert (Hglob_mch : global_env_rel' (kn_deps mch) rho_efun).
           { unfold rho_efun, defs. simpl.
             eapply global_env_rel_set_fresh.
@@ -4768,7 +4786,7 @@ Section Divergence.
                 apply IH'. apply KernameSet.union_spec. right. exact Hin. }
               exact (Hfold _ _ Hk0).
             - intros Hc. inv Hdis_cmap. eapply H0.
-              constructor; [exact Hc | exact H5]. }
+              constructor; [exact Hc | exact H6]. }
           assert (Hns_mch : src_not_stuck rho0 mch).
           { eapply src_not_stuck_case_mch
                       with (rho := rho0) (ind := ind) (npars := npars)
@@ -4795,7 +4813,7 @@ Section Divergence.
                     Hdis_cmap_prefix
                     Henv_efun
                     Hglob_mch
-                    H12
+                    H13
                     (Eletapp x f2 func_tag [x1] e_k)
                     Hdis_eletapp
                     Hns_mch)

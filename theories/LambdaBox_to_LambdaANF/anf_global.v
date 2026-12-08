@@ -163,7 +163,7 @@ Section ValRelWeaken.
       apply (wellformed_tLetIn Σ_tail) in Hwf as [Hwfb Hwft].
       eapply (@anf_LetIn func_tag default_tag tgm cm); eauto.
     - (* anf_Case *) intros S1 S2 S3 ind npars mch C1 x1 brs pats f y r vn0
-                            Hf Hy Hcvt_mch IH_mch Hcvt_brs IH_brs Hr Hwf.
+                            Hempty Hf Hy Hcvt_mch IH_mch Hcvt_brs IH_brs Hr Hwf.
       pose proof (wellformed_tCase_mch Σ_tail _ _ _ _ _ Hwf) as Hwf_mch.
       eapply (@anf_Case func_tag default_tag tgm cm); eauto.
       apply IH_brs.
@@ -184,6 +184,8 @@ Section ValRelWeaken.
       rewrite length_app, length_rev, Hlen. exact Hwf_d.
     - (* anf_Box *) intros S0 vn0 x0 Hx Hwf.
       apply (@anf_Box func_tag default_tag tgm cm). exact Hx.
+    - (* anf_Case_empty *) intros S0 ind npars mch brs vn0 x0 Hempty Hx Hwf.
+      apply (@anf_Case_empty func_tag default_tag tgm cm); assumption.
     - (* anf_Const *) intros S0 vn0 s v0 Hlk Hwf.
       apply (@anf_Const func_tag default_tag tgm cm).
       destruct (wellformed_tConst_lookup Σ_tail _ _ Hwf) as [d Hlk_d].
@@ -701,6 +703,7 @@ Section GlobalBindingsCorrect.
     - intros. econstructor; eauto.
     - intros. econstructor; eauto.
     - intros. econstructor; eauto.
+    - intros. eapply (@anf_Case_empty func_tag default_tag tgm cmap); eauto.
     - intros S0 vn0 s v Hlk.
       apply (@anf_Const func_tag default_tag tgm cmap).
       now apply Hcm_sub.

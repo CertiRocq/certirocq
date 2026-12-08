@@ -609,13 +609,15 @@ Section Correct.
       | [Hl : lookup_const _ _ = Some _ |- _] => exists _; exact Hl end].
     all: try solve [intros; right; left; eapply anf_cvt_exp_subset; eassumption].
     (* Case: r ∈ S3 ⊆ S2 ⊆ S1\\f\\y ⊆ S1 *)
-    - intros. right; left.
-      assert (Hsub_exp : _ \subset _) by (eapply anf_cvt_exp_subset; eassumption).
-      assert (Hsub_brs : _ \subset _) by (eapply anf_cvt_branches_subset; eassumption).
-      apply Hsub_brs in H5. apply Hsub_exp in H5.
-      destruct H5. destruct H5. assumption.
+    - intros S1 S2 S3 ind npars mch C1 x1 brs pats f y r vn _ _ _ Hmch _ Hbrs _ Hr.
+      right; left.
+      apply (anf_cvt_branches_subset _ _ _ _ _ _ _ _ _ _ _ _ Hbrs) in Hr.
+      apply (anf_cvt_exp_subset _ _ _ _ _ _ _ _ _ _ Hmch) in Hr.
+      destruct Hr as [Hr _]. destruct Hr as [Hr _]. exact Hr.
     (* Fix: f ∈ fnames ⊆ S1 *)
     - intros. right; left. apply H. eapply nth_error_In. exact H4.
+    - intros. right; left. assumption.
+    (* Case_empty: x ∈ S is a premise *)
     - intros. right; left. assumption.
     - intros. right; right. eexists. eassumption.
     - intros. right; left. eapply anf_cvt_exp_subset; eassumption.
@@ -1334,6 +1336,14 @@ Section Correct.
       subst.
       remember (EAst.tCase _ _ _) as e_case.
       destruct Hcvt; try discriminate. clear Heqe_case.
+      2:{ (* an empty case: [x0 ∈ S0], as for Construct *)
+          split.
+          + intros i Hnth_i. exfalso. eapply Hdis. constructor.
+            * eapply nth_error_In. exact Hnth_i.
+            * assumption.
+          + intros k_f decl_f body_f Hlk_f _ _. exfalso. eapply Hdis_cm. constructor.
+            * exists k_f. exact Hlk_f.
+            * assumption. }
       split.
       + intros i Hnth_i. exfalso. eapply Hdis. constructor.
         * eapply nth_error_In. exact Hnth_i.
@@ -1790,7 +1800,7 @@ Section Correct.
 
     (* ===== anf_Case ===== *)
     - intros S1_0 S2_0 S3_0 ind0 npars0 mch0 C1_0 x1_0 brs0 pats0 f0 y0 r0 vn0
-             Hf0 Hy0 Hcvt_mch IH_mch Hcvt_brs IH_brs Hr0 Hdis Hdis_cm.
+             _ Hf0 Hy0 Hcvt_mch IH_mch Hcvt_brs IH_brs Hr0 Hdis Hdis_cm.
       assert (Hsub_mch : S2_0 \subset S1_0 \\ [set f0] \\ [set y0])
         by (eapply anf_cvt_exp_subset; exact Hcvt_mch).
       assert (Hsub_brs : S3_0 \subset S2_0)
@@ -1924,6 +1934,10 @@ Section Correct.
 
     (* ===== anf_Box ===== *)
     - intros S0 vn0 x0 Hx0 Hdis Hdis_cm.
+      rewrite occurs_free_Econstr_c, occurs_free_Hole_c, FromList_nil. now sets.
+
+    (* ===== anf_Case_empty ===== *)
+    - intros S0 ind0 npars0 mch0 brs0 vn0 x0 _ Hx0 Hdis Hdis_cm.
       rewrite occurs_free_Econstr_c, occurs_free_Hole_c, FromList_nil. now sets.
 
     (* ===== anf_Const ===== *)
@@ -2411,7 +2425,7 @@ Section Correct.
         simpl. apply KernameSet.union_spec. right. exact Hdep.
     (* Case: r ∈ S → contradiction *)
     - intros S1 S2 S3 ind npars mch C1 x1 brs pats f y r vn0
-             Hf Hy Hcvt_mch IH_mch Hcvt_brs IH_brs Hr
+             _ Hf Hy Hcvt_mch IH_mch Hcvt_brs IH_brs Hr
              Hx_cmap Hdis Hdis_cm Hni.
       exfalso. eapply Hdis_cm. constructor.
       + exact Hx_cmap.
@@ -2426,6 +2440,11 @@ Section Correct.
       + eapply Hfnames. eapply nth_error_In. exact Hnth_f.
     (* Box: x ∈ S → contradiction *)
     - intros S0 vn0 x0 Hx0 Hx_cmap Hdis Hdis_cm Hni.
+      exfalso. eapply Hdis_cm. constructor.
+      + exact Hx_cmap.
+      + exact Hx0.
+    (* Case_empty: x ∈ S → contradiction *)
+    - intros S0 ind npars mch brs vn0 x0 _ Hx0 Hx_cmap Hdis Hdis_cm Hni.
       exfalso. eapply Hdis_cm. constructor.
       + exact Hx_cmap.
       + exact Hx0.
@@ -5267,13 +5286,16 @@ Section Correct.
       intros rho vnames C x S S' i Hwf Hwfe Hcons Hcmap Hdis Hdis_cmap
              Henv Hglob Hrel e_k Hdis_ek.
       inv Hrel.
+      2:{ (* anf_Case_empty: the case has no branch *)
+          match goal with H : empty_case _ _ = true |- _ => apply empty_case_nil in H; subst end.
+          cbn in Hbranch. discriminate. }
       intros v v' Heq Hrel'. subst r0.
         (* Rename hypotheses from inv Hrel (anf_Case) *)
-        rename H3 into Hf0_in_S.
-        rename H5 into Hy_in_S.
-        rename H10 into Hcvt_mch.
-        rename H11 into Hcvt_brs.
-        rename H12 into Hx_in_S3.
+        rename H4 into Hf0_in_S.
+        rename H6 into Hy_in_S.
+        rename H11 into Hcvt_mch.
+        rename H12 into Hcvt_brs.
+        rename H13 into Hx_in_S3.
         (* Decompose wellformed: has_tCase && ((wf_brs && wf mch) && forallb brs) *)
         assert (Hwfe_mch : wellformed Σ (Datatypes.length vnames) mch = true).
         { simpl in Hwfe.
