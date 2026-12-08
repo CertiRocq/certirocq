@@ -37,6 +37,21 @@ Section ANF.
 
   Context (func_tag default_tag : positive).
 
+  (** A match without branches (on a proof of an empty type) is never evaluated in a
+      program that has a value. When its scrutinee is a value, a variable, a function or
+      a fixpoint, which evaluates without running anything, it is translated to the
+      constant [□]: the scrutinee, often the [□] that [EImplementBox] implements as the
+      closure of [fix reccall _ := reccall], is then not built. Another scrutinee is
+      evaluated as before, since it can diverge. *)
+  Definition empty_case (mch : EAst.term) (brs : list (list name * EAst.term)) : bool :=
+    match brs, mch with
+    | [], (EAst.tRel _ | EAst.tLambda _ _ | EAst.tFix _ _) => true
+    | _, _ => false
+    end.
+
+  Lemma empty_case_nil mch brs : empty_case mch brs = true -> brs = [].
+  Proof. destruct brs; [reflexivity | discriminate]. Qed.
+
 
   (** * Monadic ANF conversion *)
 
@@ -231,13 +246,17 @@ Section ANF.
         end
 
       | EAst.tCase (ind, npars) mch brs =>
-        f <- get_named_str "f_case"%bs ;;
-        y <- get_named_str "s"%bs ;;
-        '(x1, C1) <- convert_anf mch vm None ;;
-        pats <- convert_anf_branches (fun t vm => convert_anf t vm None) ind brs 0%N y vm ;;
-        r <- get_named_or_reserve rname def_name ;;
-        ret (r, Efun1_c (Fcons f func_tag [y] (Ecase y pats) Fnil)
-                        (comp_ctx_f C1 (Eletapp_c r f func_tag [x1] Hole_c)))
+        if empty_case mch brs then
+          x <- get_named_or_reserve rname (nNamed "y"%bs) ;;
+          ret (x, Econstr_c x default_tag [] Hole_c)
+        else
+          f <- get_named_str "f_case"%bs ;;
+          y <- get_named_str "s"%bs ;;
+          '(x1, C1) <- convert_anf mch vm None ;;
+          pats <- convert_anf_branches (fun t vm => convert_anf t vm None) ind brs 0%N y vm ;;
+          r <- get_named_or_reserve rname def_name ;;
+          ret (r, Efun1_c (Fcons f func_tag [y] (Ecase y pats) Fnil)
+                          (comp_ctx_f C1 (Eletapp_c r f func_tag [x1] Hole_c)))
 
       | EAst.tFix mfix idx =>
         lvm <- add_fix_names mfix vm idx rname ;;
@@ -416,6 +435,7 @@ Section ANF.
                       x2
     | anf_Case :
         forall S1 S2 S3 ind npars mch C1 x1 brs pats f y r vn,
+          empty_case mch brs = false ->
           f \in S1 ->
           y \in (S1 \\ [set f]) ->
           anf_cvt_rel (S1 \\ [set f] \\ [set y]) mch vn S2 C1 x1 ->
@@ -444,6 +464,12 @@ Section ANF.
         forall S vn x,
           x \in S ->
           anf_cvt_rel S EAst.tBox vn (S \\ [set x]) (Econstr_c x default_tag nil Hole_c) x
+    | anf_Case_empty :
+        forall S ind npars mch brs vn x,
+          empty_case mch brs = true ->
+          x \in S ->
+          anf_cvt_rel S (EAst.tCase (ind, npars) mch brs) vn (S \\ [set x])
+                      (Econstr_c x default_tag nil Hole_c) x
     | anf_Const :
         forall S vn s v,
           lookup_const cmap s = Some v ->

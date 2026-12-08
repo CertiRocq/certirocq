@@ -636,6 +636,12 @@ Section Corresp.
       apply Bool.andb_true_iff in Hwf as [Hwf_lhs Hwf_brs].
       apply Bool.andb_true_iff in Hwf_lhs as [Hwf_brs' Hwf_mch].
       simpl.
+      (* An empty case: [□], as tBox *)
+      destruct (empty_case e brs) eqn:Hempty; unfold convert_anf'; simpl; rewrite Hempty.
+      { eapply bind_triple. eapply get_named_fresh.
+        intros x w. eapply return_triple.
+        intros _ s [Hx_in [_ Hfr]].
+        eexists. split; [eapply anf_Case_empty; [exact Hempty | exact Hx_in] | exact Hfr]. }
       (* Step 1-2: allocate f and y *)
       eapply bind_triple. eapply get_named_fresh.
       intros f w. eapply pre_curry_l; intros Hf.
@@ -669,6 +675,7 @@ Section Corresp.
       intros _ s [Hr [_ Hfr]].
       eexists. split; [| exact Hfr].
       eapply anf_Case.
+      + exact Hempty.
       + exact Hf.
       + exact Hyv.
       + exact Hcvt_mch.
