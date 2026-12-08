@@ -57,7 +57,7 @@ let quoter ~bypass:_ ~opaque_access:_ ~prims env sigma c : Ast0.Env.program =
                                        quotation reads.");
   let reference = match Ast_quoter.quote_global_reference gr with
     | Kernames.ConstRef kn -> Const kn
-    | Kernames.IndRef ind -> Ind (ind.inductive_mind, Caml_nat.caml_int_of_nat ind.inductive_ind)
+    | Kernames.IndRef ind -> Ind (ind.Kernames.inductive_mind, Caml_nat.caml_int_of_nat ind.Kernames.inductive_ind)
     | _ -> assert false
   in
   let t0 = Unix.gettimeofday () in

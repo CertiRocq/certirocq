@@ -12,7 +12,9 @@ Inductive prod (A B : Type) : Type :=  pair : A -> B -> prod A B.
 
 Arguments pair {_ _} _ _.
 
-Set Warnings "-notation-overridden".
+(* Notations of HoTT: they redefine those of the prelude, and [p ^] shares the prefix of
+   [x ^ y] *)
+Set Warnings "-notation-overridden,-notation-incompatible-prefix".
 Notation "x * y" := (prod x y) : type_scope.
 Notation "( x , y , .. , z )" := (pair .. (pair x y) .. z): type_scope.
 

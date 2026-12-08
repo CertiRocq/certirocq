@@ -16,6 +16,9 @@ From MetaRocq.Template Require Import Ast.
 From CertiRocq.Common Require Pipeline_utils.
 From CertiRocq.VoReader Require Kernel Library Libraries Translate.
 Import ListNotations.
+(* The quoted program uses primitives (of PrimInt63, PrimFloat, PrimString), which
+   MetaRocq quotes as axioms: CertiRocq implements them *)
+Set Warnings "-primitive-turned-into-axiom".
 
 Axiom read_file : PrimString.string -> list PrimString.string.
 

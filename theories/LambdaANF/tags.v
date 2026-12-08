@@ -2,7 +2,7 @@ From Stdlib Require Import ZArith.ZArith.
 From Stdlib Require Import ZArith.Znumtheory.
 From Stdlib Require Import Lists.List.
 From Stdlib Require Import Bool.Bool.
-Require Maps.
+From compcert.lib Require Maps.
 From Stdlib Require funind.Recdef.
 Import Nnat.
 From Stdlib Require Structures.Orders.

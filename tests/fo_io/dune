@@ -1,6 +1,7 @@
 ; The CompileIO tests of tests.v: compiled with the plugin of the build directory (C via
 ; ccomp, or Asm with COMPCERT_BACKEND=1), run on inputs/ and checked by run.sh, which also
-; compares the CompileIO warnings of compile.log with expected_warnings.txt.
+; compares the CompileIO warnings of compile.log with expected_warnings.txt: those are
+; expected outputs, so compile.log is only shown when Rocq fails.
 (rule
  (alias runtest)
  (deps
@@ -17,4 +18,4 @@
   (glob_files expected_outputs/*.txt))
  (action
   (system
-   "ulimit -Ss \"$(ulimit -Hs)\" && export CERTIROCQ_RUNTIME_DIR=\"$(cd %{workspace_root}/runtime && pwd)\" && { rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q . CertiRocq.Tests.fo_io tests.v > compile.log 2>&1; s=$?; cat compile.log; [ $s -eq 0 ]; } && sh run.sh")))
+   "ulimit -Ss \"$(ulimit -Hs)\" && export CERTIROCQ_RUNTIME_DIR=\"$(cd %{workspace_root}/runtime && pwd)\" && { rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q . CertiRocq.Tests.fo_io tests.v > compile.log 2>&1 || { cat compile.log; exit 1; }; } && sh run.sh")))

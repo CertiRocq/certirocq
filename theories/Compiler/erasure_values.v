@@ -924,6 +924,8 @@ Proof. intros kn. apply EEtaExpand.lookup_minductive_eta_env_gen. Qed.
 
 From MetaRocq.Erasure Require EEtaExpandSim EEtaExpand EEtaExpandedFix.
 
+Derive Signature for EEtaExpandSim.R EEtaExpandSim.Rs.
+
 (* A stuck fixpoint becomes a function *)
 Lemma R_mkApps_fix_inv Σ Σ' mfix idx : forall args w,
   EEtaExpandSim.R Σ Σ' [] (EAst.mkApps (EAst.tFix mfix idx) args) w ->

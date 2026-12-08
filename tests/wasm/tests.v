@@ -9,6 +9,8 @@ Require Import CertiRocq.Tests.lib.stack_machine.
 
 From MetaRocq.Utils Require Import bytestring MRString.
 From CertiRocq.Plugin Require Import CertiRocq.
+(* The programs use primitives, which MetaRocq quotes as axioms: CertiRocq implements them *)
+Set Warnings "-primitive-turned-into-axiom".
 
 Open Scope bs.
 
@@ -105,7 +107,7 @@ Fixpoint even n :=
     | O => false
     | S k => even k
     end.
-Definition even_10000 := even 10000.
+Definition even_10000 := even (100 * 100).
 
 Eval compute in "Compiling ack".
 CertiRocq Compile Wasm ack_3_9.

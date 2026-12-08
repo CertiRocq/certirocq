@@ -70,7 +70,7 @@ Fixpoint churn (n : nat) (i : int) (a : array (array int)) : array (array int) :
   | O => a
   | S n => churn n (PrimInt63.add i 1) a.[PrimInt63.mod i 100 <- make 1 i]
   end.
-Definition churned := churn 20000 0 orig.
+Definition churned := churn (20 * 1000) 0 orig.
 
 (* The sum of the first n elements of the first elements of a *)
 Fixpoint sum_firsts (n : nat) (i : int) (acc : int) (a : array (array int)) : int :=
@@ -86,7 +86,7 @@ Fixpoint sum_firsts (n : nat) (i : int) (acc : int) (a : array (array int)) : in
    pretenured array, and [huge_copy] copies one. *)
 Definition huge := (make 100000 0).[99999 <- 5].
 Definition huge_boxed := make 100000 (make 1 7).
-Definition huge_churned := churn 20000 0 (make 100000 (make 1 0)).
+Definition huge_churned := churn (20 * 1000) 0 (make 100000 (make 1 0)).
 Definition huge_copy := (copy huge_boxed).[3 <- make 1 8].
 
 Definition checks : list check := (

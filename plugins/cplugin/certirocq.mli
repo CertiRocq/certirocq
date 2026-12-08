@@ -54,6 +54,7 @@ module CompileFunctor (CI : CompilerInterface) : sig
                 options -> Names.GlobRef.t -> import list -> string
   (** Compiles to C, then to an executable linked with the runtime, whose path it
       returns *)
+
   val compile_C : opaque_access:Global.indirect_accessor ->
                   options -> Names.GlobRef.t -> import list -> unit
   val show_ir : opaque_access:Global.indirect_accessor ->

@@ -1,5 +1,4 @@
 From CertiRocq.Plugin Require Import CertiRocq.
-From Stdlib Require Import Vector.
 
 Inductive empty : Type := .
 Inductive singleton : Type := Single.
@@ -24,14 +23,18 @@ with forest (A : Type) : Type := FN | FC (t : tr A) (f : forest A).
 Inductive ntree (A : Type) : Type := NL (a : A) | NB (ks : list (ntree A * nat)).
 Inductive L : Type := K0 | K1 (x := 3) | K2 (n : nat) (y := S n) (b : bool) | K3.
 Inductive ix : bool -> Type := IT : nat -> ix true | IF : ix false.
-Inductive w : Type := W (i : ix true) (v : Vector.t bool 1)
+(* An indexed family, as Stdlib's Vector.t *)
+Inductive vec (A : Type) : nat -> Type :=
+| vnil : vec A 0
+| vcons : A -> forall n, vec A n -> vec A (S n).
+Inductive w : Type := W (i : ix true) (v : vec bool 1)
   (l : list (list bool)) (o : option (nat * bool)).
 CertiRocq Generate Glue --output "glue_anf"
   [ bool, nat, D, N, P, empty, singleton, erased,
-    even, L, ix, Vector.t, list, prod, option, tr, ntree, w ].
+    even, L, ix, vec, list, prod, option, tr, ntree, w ].
 CertiRocq Generate Glue --cps --output "glue_cps"
   [ bool, nat, D, N, P, empty, singleton, erased,
-    even, L, ix, Vector.t, list, prod, option, tr, ntree, w ].
+    even, L, ix, vec, list, prod, option, tr, ntree, w ].
 
 CertiRocq Generate Glue --c-args 0 --output "glue_anf0"
   [ bool, nat, D, N, P, empty, singleton, erased ].

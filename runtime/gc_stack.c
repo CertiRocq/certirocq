@@ -464,7 +464,6 @@ void garbage_collect(struct thread_info *ti)
 */
 
 void reset_heap (struct heap *h) {
-  fprintf(stderr, "Debug: in reset_heap\n");
   int i;
   for (i=0; i<MAX_SPACES; i++)
     h->spaces[i].next = h->spaces[i].start;
@@ -472,7 +471,6 @@ void reset_heap (struct heap *h) {
 
 
 void free_heap (struct heap *h) {
-  fprintf(stderr, "Debug: in free_heap\n");
   int i;
   for (i=0; i<MAX_SPACES; i++) {
     value *p = h->spaces[i].start;

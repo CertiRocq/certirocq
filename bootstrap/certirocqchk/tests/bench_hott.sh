@@ -42,7 +42,9 @@ gen() {
     for ((k = 0; k < REPEATS[i]; k++)); do echo "$3${CONSTANTS[i]}."; done > "$OUT/$1_block$i.v"
     {
       echo "$2"
-      echo "From CertiRocq.CertiRocqCheck.tests Require Import hott_example."
+      # the constants, not the notations of hott_example, which redefine those of the prelude
+      echo "From CertiRocq.CertiRocqCheck.tests Require hott_example."
+      echo "Import hott_example(${CONSTANTS[*]/%/,})." | sed 's/,)/)/'
       echo "Time Load \"$OUT/$1_block$i.v\"."
     } > "$OUT/$1_$i.v"
   done

@@ -16,6 +16,8 @@ From CertiRocq Require Glue.glue
         Compiler.readback_defs.
 
 From Stdlib Require Import extraction.Extraction.
+(* The files go to the directory of the rule (dune runs Rocq there) *)
+Set Extraction Output Directory ".".
 From CertiRocq.ExtractionVanilla Require Import VanillaExtrOCamlInt63 VanillaExtrOCamlFloats.
 From Stdlib Require Import ExtrOCamlPString.
 (* Standard lib *)

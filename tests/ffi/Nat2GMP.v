@@ -1,5 +1,7 @@
 From MetaRocq Require Import Show.
 From CertiRocq.Plugin Require Import CertiRocq.
+(* The programs use primitives, which MetaRocq quotes as axioms: CertiRocq implements them *)
+Set Warnings "-primitive-turned-into-axiom".
 From Corelib Require Import Nat BinNums PrimInt63 PrimString.
 From Stdlib Require Import ZArith.
 Set CertiRocq Build Directory "_build".
