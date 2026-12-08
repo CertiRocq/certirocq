@@ -614,6 +614,18 @@ Section Clight.
     intros. apply star_one. eapply step_return_1; eauto.
   Qed.
 
+  (* Empty cases run into the next one *)
+  Lemma star_reaches f e le m ls s ls' k :
+    reaches ls s ls' ->
+    star step2 ge (Clight.State f (seq_of_labeled_statement ls) k e le m) E0
+         (Clight.State f s (Kseq (seq_of_labeled_statement ls') k) e le m).
+  Proof.
+    induction 1 as [o s ls | o ls s ls' _ IH]; simpl.
+    - apply star_one. apply step_seq.
+    - eapply star_step; [apply step_seq | | reflexivity].
+      eapply star_step; [apply step_skip_seq | exact IH | reflexivity].
+  Qed.
+
   (* A switch goes to the first case with the key of the value *)
   Lemma star_switch f e le m a l v z s k :
     eval_expr ge e le m a v ->
@@ -623,20 +635,19 @@ Section Clight.
                (k' = k \/ exists rest, k' = Kseq rest (Kswitch k)).
   Proof.
     intros Ha Hz Hk.
-    assert (Hsw : star step2 ge (Clight.State f (Sswitch a (labeled l)) k e le m) E0
-                       (Clight.State f s (Kseq (seq_of_labeled_statement
-                                                  (match select_switch z (labeled l) with
-                                                   | LScons _ _ ls => ls
-                                                   | LSnil => LSnil
-                                                   end)) (Kswitch k)) e le m)).
-    { destruct (select_switch_labeled l z s Hk) as (o & ls & Hsel).
-      eapply star_step; [eapply step_switch; eauto | | reflexivity].
-      rewrite Hsel. simpl. apply star_one. apply step_seq. }
-    destruct l as [| [z0 s0] l].
-    - destruct Hk as (pre & post & H & _). destruct pre; discriminate.
-    - destruct l as [| c l].
-      + apply first_key_single in Hk. subst s0. exists k. split; [apply star_refl | now left].
-      + eexists. split; [exact Hsw | right; eauto].
+    destruct (select_switch_labeled l z s Hk) as (ls & Hr).
+    unfold switch. destruct (labeled l) as [| o s0 ls0] eqn:Hl.
+    { inversion Hr. }
+    assert (Hsw : star step2 ge (Clight.State f (Sswitch a (LScons o s0 ls0)) k e le m) E0
+                       (Clight.State f s (Kseq (seq_of_labeled_statement ls) (Kswitch k)) e le m)).
+    { eapply star_step; [eapply step_switch; eauto | | reflexivity]. apply star_reaches. exact Hr. }
+    destruct o as [z0 |]; [eexists; split; [exact Hsw | right; eauto] |].
+    destruct ls0 as [| o1 s1 ls1]; [| eexists; split; [exact Hsw | right; eauto]].
+    (* only the default case: its body, without a switch *)
+    unfold select_switch in Hr. simpl in Hr.
+    inversion Hr as [? ? ? | ? ? ? ? Hnil]; subst.
+    - exists k. split; [apply star_refl | now left].
+    - inversion Hnil.
   Qed.
 
   (** * Words in memory *)

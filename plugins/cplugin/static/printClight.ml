@@ -155,145 +155,6 @@ let rec print_expr_list p (first, rl) =
       expr p (2, r);
       print_expr_list p (false, rl)
 
-(* Sharing the bodies of the cases of a switch.
-
-   The cases of a switch often have the same body up to the names of the
-   temporaries they assign: in the table of MetaRocq's ByteCompare.compare,
-   256 x 256 cases are [$y_N = 3LL; return $y_N;] for three constants only.
-   Such cases are printed once, with all their labels ([case 3: case 5: ...]),
-   when no case of the switch falls through into the next one (each ends in
-   a jump), so that their order does not matter.
-
-   Two cases are the same when they are equal once the temporaries they assign
-   are renamed in the order of their first assignment. Only the temporaries
-   assigned once in the whole function are renamed: those are the variables of
-   LambdaANF, which the case reads after it assigns them. The others ($alloc...)
-   must have the same names. *)
-
-(* The number of assignments of each temporary in the function being printed *)
-let assignments : (int, int) Hashtbl.t = Hashtbl.create 64
-
-let rec count_assignments = function
-  | Sset (id, _) | Scall (Some id, _, _) | Sbuiltin (Some id, _, _, _) ->
-      let k = P.to_int id in
-      Hashtbl.replace assignments k
-        (1 + Stdlib.Option.value ~default:0 (Hashtbl.find_opt assignments k))
-  | Ssequence (s1, s2) | Sifthenelse (_, s1, s2) | Sloop (s1, s2) ->
-      count_assignments s1; count_assignments s2
-  | Sswitch (_, ls) -> count_assignments_ls ls
-  | Slabel (_, s) -> count_assignments s
-  | _ -> ()
-and count_assignments_ls = function
-  | LSnil -> ()
-  | LScons (_, s, ls) -> count_assignments s; count_assignments_ls ls
-
-let rec pos_of_int n =
-  if n <= 1 then BinNums.Coq_xH
-  else if n land 1 = 1 then BinNums.Coq_xI (pos_of_int (n lsr 1))
-  else BinNums.Coq_xO (pos_of_int (n lsr 1))
-
-(* Above all the identifiers of a program *)
-let canonical_base = 1 lsl 40
-
-(* The statement with its temporaries assigned once renamed canonically *)
-let normalize s =
-  let tbl = Hashtbl.create 8 in
-  let rn id =
-    let k = P.to_int id in
-    match Hashtbl.find_opt tbl k with
-    | Some id' -> id'
-    | None -> id in
-  let def id =
-    let k = P.to_int id in
-    if Hashtbl.find_opt assignments k = Some 1 && not (Hashtbl.mem tbl k) then
-      Hashtbl.add tbl k (pos_of_int (canonical_base + Hashtbl.length tbl));
-    rn id in
-  let rec e = function
-    | Etempvar (id, t) -> Etempvar (rn id, t)
-    | Ederef (a, t) -> Ederef (e a, t)
-    | Eaddrof (a, t) -> Eaddrof (e a, t)
-    | Eunop (op, a, t) -> Eunop (op, e a, t)
-    | Ebinop (op, a, b, t) -> let a = e a in Ebinop (op, a, e b, t)
-    | Ecast (a, t) -> Ecast (e a, t)
-    | Efield (a, f, t) -> Efield (e a, f, t)
-    | x -> x in
-  (* in the order of execution, so that a temporary is renamed from its assignment on *)
-  let rec st = function
-    | Sassign (a, b) -> let a = e a in Sassign (a, e b)
-    | Sset (id, a) -> let a = e a in Sset (def id, a)
-    | Scall (r, f, args) ->
-        let f = e f in let args = List.map e args in
-        Scall (Datatypes.option_map def r, f, args)
-    | Sbuiltin (r, ef, ts, args) ->
-        let args = List.map e args in Sbuiltin (Datatypes.option_map def r, ef, ts, args)
-    | Ssequence (a, b) -> let a = st a in Ssequence (a, st b)
-    | Sifthenelse (c, a, b) -> let c = e c in let a = st a in Sifthenelse (c, a, st b)
-    | Sloop (a, b) -> let a = st a in Sloop (a, st b)
-    | Sreturn r -> Sreturn (Datatypes.option_map e r)
-    | Sswitch (c, ls) -> let c = e c in Sswitch (c, lst ls)
-    | Slabel (l, a) -> Slabel (l, st a)
-    | x -> x
-  and lst = function
-    | LSnil -> LSnil
-    | LScons (l, a, r) -> let a = st a in LScons (l, a, lst r) in
-  st s
-
-(* The statement ends in a jump: it cannot fall through into what follows it. A break
-   counts at the top level of a case ([brk]), not inside a nested switch or loop. *)
-let rec ends_in_jump brk = function
-  | Sreturn _ | Sgoto _ -> true
-  | Sbreak | Scontinue -> brk
-  | Ssequence (s1, Sskip) -> ends_in_jump brk s1
-  | Ssequence (_, s2) -> ends_in_jump brk s2
-  | Sifthenelse (_, s1, s2) -> ends_in_jump brk s1 && ends_in_jump brk s2
-  | Sswitch (_, ls) -> has_default ls && cases_end_in_jumps false ls
-  | _ -> false
-and cases_end_in_jumps brk = function
-  | LSnil -> true
-  | LScons (_, s, ls) -> ends_in_jump brk s && cases_end_in_jumps brk ls
-and has_default = function
-  | LSnil -> false
-  | LScons (None, _, _) -> true
-  | LScons (Some _, _, ls) -> has_default ls
-
-let rec has_label = function
-  | Slabel _ -> true
-  | Ssequence (s1, s2) | Sifthenelse (_, s1, s2) | Sloop (s1, s2) -> has_label s1 || has_label s2
-  | Sswitch (_, ls) ->
-      let rec go = function LSnil -> false | LScons (_, s, ls) -> has_label s || go ls in go ls
-  | _ -> false
-
-module StmtTbl = Hashtbl.Make (struct
-  type t = statement
-  let equal = (=)
-  let hash = Hashtbl.hash_param 64 512
-end)
-
-(* The cases grouped by body, in the order of their first case; None when no two
-   cases share a body or when the cases cannot be reordered *)
-let shared_cases cases =
-  let rec to_list = function
-    | LSnil -> []
-    | LScons (l, s, ls) -> (l, s) :: to_list ls in
-  let cs = to_list cases in
-  if List.compare_length_with cs 2 < 0
-     || not (List.for_all (fun (_, s) -> ends_in_jump true s && not (has_label s)) cs)
-  then None
-  else
-    try
-      let classes = StmtTbl.create 16 and order = ref [] in
-      List.iter (fun (l, s) ->
-          let k = normalize s in
-          match StmtTbl.find_opt classes k with
-          | Some labels -> labels := l :: !labels
-          | None ->
-              let labels = ref [l] in
-              StmtTbl.add classes k labels;
-              order := (labels, s) :: !order) cs;
-      if StmtTbl.length classes = List.length cs then None
-      else Some (List.rev_map (fun (labels, s) -> (List.rev !labels, s)) !order)
-    with Invalid_argument _ -> None (* a functional value in the statements *)
-
 (* Statements *)
 
 let rec print_stmt p s =
@@ -355,7 +216,7 @@ let rec print_stmt p s =
   | Sswitch(e, cases) ->
       fprintf p "@[<v 2>switch (%a) {@ %a@;<0 -2>}@]"
               print_expr e
-              print_switch_cases cases
+              print_cases cases
   | Sreturn None ->
       fprintf p "return;"
   | Sreturn (Some e) ->
@@ -378,19 +239,6 @@ and print_cases p cases =
               print_case_label lbl
               print_stmt s
               print_cases rem
-
-and print_switch_cases p cases =
-  match shared_cases cases with
-  | None -> print_cases p cases
-  | Some groups ->
-      List.iteri (fun i (labels, s) ->
-          if i > 0 then fprintf p "@ ";
-          (* the labels one per line, the body indented under the last one *)
-          let rec go = function
-            | [] -> ()
-            | [l] -> fprintf p "@[<v 2>%a:@ %a@]" print_case_label l print_stmt s
-            | l :: ls -> fprintf p "%a:@ " print_case_label l; go ls in
-          go labels) groups
 
 and print_case_label p = function
   | None -> fprintf p "default"
@@ -453,8 +301,6 @@ let print_function ver p id f =
     (fun (id, ty) ->
       fprintf p "register %s;@ " (name_cdecl (temp_name id) ty))
     f.fn_temps;
-  Hashtbl.reset assignments;
-  count_assignments f.fn_body;
   print_stmt p f.fn_body;
   fprintf p "@;<0 -2>}@]@ @ "
 
