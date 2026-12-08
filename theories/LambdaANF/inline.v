@@ -305,6 +305,90 @@ Definition forall_fundefs (f : exp -> bool) : fundefs -> bool :=
     end
   in aux fns.
 
+(* [term_size] within a budget: [term_size_within e b] is [Some (b - term_size e)]
+   if [term_size e <= b], else [None] (term_size_within_spec). It stops as soon as
+   the budget is spent, where [term_size] would compute the size of the whole
+   term in unary, with additions whose cost grows with the size: InlineSmall asks
+   it about every function of every bundle, at each round of the inliner. *)
+Fixpoint term_size_within (e : exp) (b : nat) {struct e} : option nat :=
+  match b with
+  | 0%nat => None
+  | S b =>
+    match e with
+    | Econstr _ _ _ e | Eproj _ _ _ _ e | Eletapp _ _ _ _ e
+    | Eprim_val _ _ e | Eprim _ _ _ e => term_size_within e b
+    | Ecase _ cl =>
+      (fix branches (cl : list (ctor_tag * exp)) (b : nat) : option nat :=
+         match cl with
+         | [] => Some b
+         | (_, e) :: cl =>
+           match term_size_within e b with
+           | Some b => branches cl b
+           | None => None
+           end
+         end) cl b
+    | Eapp _ _ _ | Ehalt _ => Some b
+    | Efun fds e =>
+      match funs_size_within fds b with
+      | Some b => term_size_within e b
+      | None => None
+      end
+    end
+  end
+with funs_size_within (fds : fundefs) (b : nat) {struct fds} : option nat :=
+  match b with
+  | 0%nat => None
+  | S b =>
+    match fds with
+    | Fnil => Some b
+    | Fcons _ _ _ e fds =>
+      match funs_size_within fds b with
+      | Some b => term_size_within e b
+      | None => None
+      end
+    end
+  end.
+
+Lemma term_size_within_spec e b :
+  term_size_within e b =
+  if (term_size e <=? b)%nat then Some (b - term_size e)%nat else None.
+Proof.
+  Local Ltac leb_cases :=
+    repeat match goal with |- context [(?x <=? ?y)%nat] => destruct (Nat.leb_spec x y) end;
+    try reflexivity; try (f_equal; lia); lia.
+  revert b.
+  induction e using exp_mut with
+    (P0 := fun fds => forall b, funs_size_within fds b =
+      if (funs_size fds <=? b)%nat then Some (b - funs_size fds)%nat else None);
+    intros [|b]; try reflexivity;
+    simpl term_size; simpl funs_size; simpl term_size_within; simpl funs_size_within.
+  all: simpl Nat.leb; simpl Nat.sub; try (rewrite IHe; reflexivity);
+    try (rewrite Nat.sub_0_r; reflexivity).
+  - (* Ecase v ((c, e) :: l), from Ecase v l *)
+    rewrite IHe. destruct (Nat.leb_spec (term_size e) b); [|leb_cases].
+    pose proof (IHe0 (S (b - term_size e))) as Hl.
+    simpl term_size_within in Hl. simpl term_size in Hl. rewrite Hl. leb_cases.
+  - (* Efun *)
+    rewrite IHe. destruct (Nat.leb_spec (funs_size f2) b); [rewrite IHe0|]; leb_cases.
+  - (* Fcons *)
+    rewrite IHe0. destruct (Nat.leb_spec (funs_size f5) b); [rewrite IHe|]; leb_cases.
+Qed.
+
+(* [term_size e <? bound], without computing all of [term_size e] *)
+Definition term_size_lt (e : exp) (bound : nat) : bool :=
+  match bound with
+  | 0%nat => false
+  | S b => match term_size_within e b with Some _ => true | None => false end
+  end.
+
+Lemma term_size_lt_spec e bound : term_size_lt e bound = (term_size e <? bound)%nat.
+Proof.
+  unfold term_size_lt. destruct bound as [|b].
+  - destruct (term_size e); reflexivity.
+  - rewrite term_size_within_spec.
+    destruct (Nat.leb_spec (term_size e) b), (Nat.ltb_spec (term_size e) (S b)); auto; lia.
+Qed.
+
 (* Don't inline functions with nested function definitions (code duplication)
    and functions with case analysis (to avoid inlining uncurried functions)
    and recursive functions *)
@@ -329,7 +413,7 @@ Definition InlineSmall (bound:nat): InlineHeuristic (M.t bool) :=
                          let s' :=
                              (fix upd (fds:fundefs) (sigma:r_map) (s:_) :=
                                 match fds with
-                                | Fcons f t xs e fdc' => if ((term_size e <? bound) && do_inline f e)%bool then
+                                | Fcons f t xs e fdc' => if (term_size_lt e bound && do_inline f e)%bool then
                                                           upd fdc' sigma (M.set f true s)
                                                         else  upd fdc' sigma s
                                 | Fnil => s
