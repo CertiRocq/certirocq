@@ -342,22 +342,24 @@ Section IDENT.
         | _ => default
         end
     in
+    (* The overrides of [--anf-opt], applied after the defaults *)
+    let flag := anf_flag (anf_overrides opts) in
     {| time := Pipeline_utils.time_anf opts;
        cps  := negb (Pipeline_utils.direct opts);
-       do_lambda_lift := (1 <=? o_level opts);
+       do_lambda_lift := flag AnfLambdaLift (1 <=? o_level opts);
        args := if anf_variant opts =? 9 then 1000 else Pipeline_utils.c_args opts;
        no_push := no_push;
-       inl_wrappers := inl_wrappers;
-       inl_known    := inl_known;
-       inl_before   := inl_before;
-       inl_after    := inl_after;
-       dpe          := true;
-       opt_unthunk  := o2;
-       opt_literals := o2;
-       opt_case     := o2;
-       opt_eta      := o2;
-       opt_spec     := o2;
-       opt_apply    := o2;
+       inl_wrappers := flag AnfInlWrappers inl_wrappers;
+       inl_known    := flag AnfInlKnown inl_known;
+       inl_before   := flag AnfInlineBefore inl_before;
+       inl_after    := flag AnfInlineAfter inl_after;
+       dpe          := flag AnfDpe true;
+       opt_unthunk  := flag AnfUnthunk o2;
+       opt_literals := flag AnfLiterals o2;
+       opt_case     := flag AnfCase o2;
+       opt_eta      := flag AnfEta o2;
+       opt_spec     := flag AnfSpec o2;
+       opt_apply    := flag AnfApply o2;
     |}.
 
 

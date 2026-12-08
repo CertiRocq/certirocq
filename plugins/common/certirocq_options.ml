@@ -16,6 +16,7 @@ type command_args =
  | OUTPUT of string
  | C_BACKEND
  | LBOX_OPT of string
+ | ANF_OPT of string
  | VERIFIED
  | QUOTE_SHARING
 
@@ -41,6 +42,22 @@ type lbox_optimizations =
     lift_constants : bool;
   }
 
+(** The settings of the λANF pipeline that [--anf-opt] turns on or off
+    ([Pipeline_utils.AnfFlag]) *)
+type anf_flag =
+  | Anf_lambda_lift
+  | Anf_inline_wrappers
+  | Anf_inline_known
+  | Anf_inline_before
+  | Anf_inline_after
+  | Anf_dpe
+  | Anf_unthunk
+  | Anf_literals
+  | Anf_case
+  | Anf_eta
+  | Anf_spec
+  | Anf_apply
+
 type options =
   { typed_erasure : bool;
     no_inlining : bool;
@@ -62,6 +79,9 @@ type options =
     extracted_inductives : extract_inductives;
     c_backend : bool; (* CompileIO: print C even with COMPCERT_BACKEND=1 *)
     lbox_opts : lbox_optimizations;
+    anf_opts : (anf_flag * bool) list;
+    (* The λANF settings turned on (true) or off (false) by --anf-opt, in order, on top of
+       the defaults of -O and --anf-variant ([Pipeline_utils.anf_overrides]) *)
     verified : bool;
     quote_sharing : bool; (* MetaRocq's quotation shares the quoted values of shared subterms *)
   }
@@ -128,6 +148,46 @@ let set_lbox_opt (o : lbox_optimizations) (name : string) : lbox_optimizations =
     CErrors.user_err Pp.(str "Unknown LambdaBox optimisation " ++ str name ++ str ", expected one of: " ++
       prlist_with_sep (fun () -> str ", ") str lbox_opt_names ++ str ".")
 
+(* The settings of the λANF pipeline, by name *)
+let anf_opt_flags =
+  [ "lambda_lift", Anf_lambda_lift;
+    "inline_wrappers", Anf_inline_wrappers;
+    "inline_known", Anf_inline_known;
+    "inline_before", Anf_inline_before;
+    "inline_after", Anf_inline_after;
+    "dpe", Anf_dpe;
+    "unthunk", Anf_unthunk;
+    "literals", Anf_literals;
+    "case", Anf_case;
+    "eta", Anf_eta;
+    "spec", Anf_spec;
+    "apply", Anf_apply ]
+
+let anf_opt_passes = List.map fst anf_opt_flags
+
+let anf_opt_names =
+  anf_opt_passes @ ["all"; "noall"] @ List.map (fun n -> "no" ^ n) anf_opt_passes
+
+(* [--anf-opt P] turns the λANF setting P on, [--anf-opt noP] off, [--anf-opt all] /
+   [--anf-opt noall] all of them on / off, in the order of the options, after the
+   defaults of -O and --anf-variant: [-O 2 --anf-opt nospec] is -O 2 without the
+   specialization *)
+let add_anf_opt (l : (anf_flag * bool) list) (name : string) : (anf_flag * bool) list =
+  let set b n =
+    if n = "all" then Some (List.map (fun (_, f) -> (f, b)) anf_opt_flags)
+    else Option.map (fun f -> [f, b]) (List.assoc_opt n anf_opt_flags)
+  in
+  let set =
+    if String.length name > 2 && String.sub name 0 2 = "no" then
+      set false (String.sub name 2 (String.length name - 2))
+    else set true name
+  in
+  match set with
+  | Some fs -> l @ fs
+  | None ->
+    CErrors.user_err Pp.(str "Unknown LambdaANF setting " ++ str name ++ str ", expected one of: " ++
+      prlist_with_sep (fun () -> str ", ") str anf_opt_names ++ str ".")
+
 let check_build_dir d =
   if d = "" then "." else
   let isdir =
@@ -180,6 +240,7 @@ let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : op
     extracted_inductives;
     c_backend = false;
     lbox_opts = no_lbox_optimizations;
+    anf_opts = [];
     verified = false;
     quote_sharing = false;
   }
@@ -206,6 +267,7 @@ let make_options ~build_dir ~inductives_mapping ~extracted_inductives
     | OUTPUT s :: xs -> aux {o with filename = s} xs
     | C_BACKEND :: xs -> aux {o with c_backend = true} xs
     | LBOX_OPT s :: xs -> aux {o with lbox_opts = set_lbox_opt o.lbox_opts s} xs
+    | ANF_OPT s :: xs -> aux {o with anf_opts = add_anf_opt o.anf_opts s} xs
     | VERIFIED :: xs -> aux {o with verified = true} xs
     | QUOTE_SHARING :: xs -> aux {o with quote_sharing = true} xs
   in

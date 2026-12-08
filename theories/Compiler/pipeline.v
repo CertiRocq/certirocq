@@ -161,6 +161,7 @@ Definition default_opts : Options :=
      Pipeline_utils.body_name := "body";
      prims := [];
      unboxed_ctors := [];
+     anf_overrides := [];
   |}.
 
 Definition make_opts
@@ -176,6 +177,7 @@ Definition make_opts
            (toplevel_name : string)                  (* Name of the toplevel function ("body" by default) *)
            (prims : list primitive)  (* list of extracted constants *)
            (unboxed : list (string * string))        (* constructors to unbox *)
+           (anf_overrides : list (AnfFlag * bool))   (* λANF settings turned on/off, in order *)
   : Options :=
   {| erasure_config := erasure_config;
      lbox_optimizations := lbox_optimizations;
@@ -190,7 +192,8 @@ Definition make_opts
      debug := debug;
      Pipeline_utils.body_name := toplevel_name;
      prims :=  prims;
-     unboxed_ctors := unboxed |}.
+     unboxed_ctors := unboxed;
+     anf_overrides := anf_overrides |}.
 
 
 Definition compile (opts : Options) (p : Template.Ast.Env.program)

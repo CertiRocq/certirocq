@@ -16,6 +16,7 @@ type command_args =
  | OUTPUT of string
  | C_BACKEND
  | LBOX_OPT of string
+ | ANF_OPT of string
  | VERIFIED
  | QUOTE_SHARING
 
@@ -41,6 +42,22 @@ type lbox_optimizations =
     lift_constants : bool;
   }
 
+(** The settings of the λANF pipeline that [--anf-opt] turns on or off
+    ([Pipeline_utils.AnfFlag]) *)
+type anf_flag =
+  | Anf_lambda_lift
+  | Anf_inline_wrappers
+  | Anf_inline_known
+  | Anf_inline_before
+  | Anf_inline_after
+  | Anf_dpe
+  | Anf_unthunk
+  | Anf_literals
+  | Anf_case
+  | Anf_eta
+  | Anf_spec
+  | Anf_apply
+
 type options =
   { typed_erasure : bool;
     no_inlining : bool;
@@ -62,6 +79,9 @@ type options =
     extracted_inductives : extract_inductives;
     c_backend : bool; (* CompileIO: print C even with COMPCERT_BACKEND=1 *)
     lbox_opts : lbox_optimizations;
+    anf_opts : (anf_flag * bool) list;
+    (* The λANF settings turned on (true) or off (false) by --anf-opt, in order, on top of
+       the defaults of -O and --anf-variant ([Pipeline_utils.anf_overrides]) *)
     verified : bool;
     quote_sharing : bool; (* MetaRocq's quotation shares the quoted values of shared subterms *)
     (** Only the verified passes of the pipeline (see [verified_options] in
@@ -77,6 +97,10 @@ val any_lbox_optimization : lbox_optimizations -> bool
 (** The names accepted by [--lbox-opt]: each optimisation P, [all], and [noP] to turn P off
     (the options apply in order: [--lbox-opt all --lbox-opt nocse]) *)
 val lbox_opt_names : string list
+
+(** The names accepted by [--anf-opt]: each λANF setting P, [all], and [noP] to turn P off
+    (the options apply in order, after the defaults of [-O] and [--anf-variant]) *)
+val anf_opt_names : string list
 
 val check_build_dir : string -> string
 

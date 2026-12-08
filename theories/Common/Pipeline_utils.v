@@ -51,6 +51,38 @@ Definition strip_prim_bodies (prs : primitives) (p : Ast.Env.program) : Ast.Env.
   | _ => (Ast.Env.set_declarations (fst p) (map (strip_prim_decl prs) (fst p).(Ast.Env.declarations)), snd p)
   end.
 
+(** The boolean settings of the λANF pipeline ([toplevel.anf_options]) that the option
+    [--anf-opt] of the plugins turns on or off, on top of the defaults of [o_level] and
+    [anf_variant] (see [anf_overrides] below and [toplevel.make_anf_options]). *)
+Inductive AnfFlag :=
+| AnfLambdaLift    (* [do_lambda_lift]: lambda lifting *)
+| AnfInlWrappers   (* [inl_wrappers]: inline the wrappers of lambda lifted functions *)
+| AnfInlKnown      (* [inl_known]: inline known calls inside wrappers *)
+| AnfInlineBefore  (* [inl_before]: inline/shrink loop before closure conversion *)
+| AnfInlineAfter   (* [inl_after]: inline/shrink loop after closure conversion *)
+| AnfDpe           (* [dpe]: dead parameter elimination *)
+| AnfUnthunk       (* [opt_unthunk]: evaluate constants once *)
+| AnfLiterals      (* [opt_literals]: lift literal data *)
+| AnfCase          (* [opt_case]: inline case functions, tail calls *)
+| AnfEta           (* [opt_eta]: sink recursive calls, eta expansion *)
+| AnfSpec          (* [opt_spec]: specialization of recursive functions *)
+| AnfApply.        (* [opt_apply]: unknown calls with two arguments *)
+
+Definition AnfFlag_eqb (f g : AnfFlag) : bool :=
+  match f, g with
+  | AnfLambdaLift, AnfLambdaLift | AnfInlWrappers, AnfInlWrappers
+  | AnfInlKnown, AnfInlKnown | AnfInlineBefore, AnfInlineBefore
+  | AnfInlineAfter, AnfInlineAfter | AnfDpe, AnfDpe | AnfUnthunk, AnfUnthunk
+  | AnfLiterals, AnfLiterals | AnfCase, AnfCase | AnfEta, AnfEta
+  | AnfSpec, AnfSpec | AnfApply, AnfApply => true
+  | _, _ => false
+  end.
+
+(** The value of the setting [f] of the λANF pipeline, [default] overridden by the
+    entries of [ovs] for [f], applied in order: the last one wins *)
+Definition anf_flag (ovs : list (AnfFlag * bool)) (f : AnfFlag) (default : bool) : bool :=
+  fold_left (fun b '(g, b') => if AnfFlag_eqb f g then b' else b) ovs default.
+
 (* Compiler options *)
 Record Options :=
   { erasure_config : erasure_configuration;
@@ -78,6 +110,11 @@ Record Options :=
     unboxed_ctors : list (string * string);
     (* The constructors to unbox in C, by the names of their inductive and their own,
      * set by [CertiRocq Unbox Constructors] in the plugin *)
+    anf_overrides : list (AnfFlag * bool);
+    (* Settings of the λANF pipeline turned on (true) or off (false), applied in order
+     * after the defaults that [o_level] and [anf_variant] give (the last one wins), see
+     * [toplevel.make_anf_options]: [--anf-opt NAME] / [--anf-opt noNAME] in the plugin,
+     * to bisect the λANF passes. The correctness of the pipeline holds for any of them. *)
   }.
 
 
