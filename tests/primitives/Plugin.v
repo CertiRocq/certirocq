@@ -1,6 +1,8 @@
 (* The test programs (Programs.v), compiled with the CertiRocq plugin. *)
 
 From CertiRocq.Plugin Require Import CertiRocq.
+(* The programs use primitives, which MetaRocq quotes as axioms: CertiRocq implements them *)
+Set Warnings "-primitive-turned-into-axiom".
 From CertiRocq.Tests.Primitives Require Import Programs.
 
 CertiRocq Compile --output-suffix "_plugin" uint63.

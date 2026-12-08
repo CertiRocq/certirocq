@@ -88,6 +88,12 @@ in
 } // optionalAttrs (isSourceDir version && !bootstrap) {
   src = filtered;
 })).overrideAttrs (o: {
+  # Rocq warns about COQPATH, deprecated, which the setup hooks of the Rocq packages set
+  # along with ROCQPATH: its directories go to ROCQPATH
+  preBuild = (o.preBuild or "") + ''
+    export ROCQPATH="''${ROCQPATH:+$ROCQPATH:}''${COQPATH-}"
+    unset COQPATH
+  '';
   # With the bootstrap, only the theories of the compiler, without its proofs (the
   # CertiRocq job builds them), the plugins and the runtime, and the theories of the .vo
   # reader with their proofs (they only depend on MetaRocq)

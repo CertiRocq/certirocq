@@ -169,7 +169,10 @@ let
       _certirocq_install=${toString ./.}/_build/install/default
       export PATH="$_certirocq_install/bin''${PATH:+:$PATH}"
       export OCAMLPATH="$_certirocq_install/lib''${OCAMLPATH:+:$OCAMLPATH}"
-      export ROCQPATH="$_certirocq_install/lib/coq/user-contrib''${ROCQPATH:+:$ROCQPATH}"
+      export ROCQPATH="$_certirocq_install/lib/coq/user-contrib''${ROCQPATH:+:$ROCQPATH}''${COQPATH:+:$COQPATH}"
+      # Rocq warns about COQPATH, deprecated, which the setup hooks of the Rocq packages
+      # set along with ROCQPATH: its directories are in ROCQPATH now
+      unset COQPATH
       unset _certirocq_install
     '';
     passthru = {

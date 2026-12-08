@@ -26,6 +26,8 @@ From Stdlib Require Import ExtrOcamlBasic ExtrOCamlFloats ExtrOCamlInt63 ExtrOCa
    that Wasm.bytes does not shadow Stdlib.Bytes. *)
 From Stdlib Require Import ExtrOcamlNativeString.
 From Stdlib Require Import extraction.Extraction.
+(* The files go to the directory of the rule (dune runs Rocq there) *)
+Set Extraction Output Directory ".".
 From Stdlib Require Import ZArith NArith.
 
 Extraction Inline Program.Wf.Fix_F_sub.

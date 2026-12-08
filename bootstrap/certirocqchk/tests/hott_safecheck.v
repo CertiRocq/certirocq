@@ -2,7 +2,9 @@
     [hott_certirocqchk.v]. *)
 
 From MetaRocq.SafeCheckerPlugin Require Import Loader.
-From CertiRocq.CertiRocqCheck.tests Require Import hott_example.
+(* The constants only: not the notations of hott_example, which redefine those of the prelude *)
+From CertiRocq.CertiRocqCheck.tests Require hott_example.
+Import hott_example(issect', ap_pp, isequiv_adjointify, IsEquiv).
 
 Time MetaRocq SafeCheck @issect'.
 Time MetaRocq SafeCheck @ap_pp.

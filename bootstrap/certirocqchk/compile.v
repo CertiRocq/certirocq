@@ -54,7 +54,8 @@ From MetaRocq.PCUIC Require PCUICAst PCUICTyping PCUICProgram PCUICPretty.
 From MetaRocq.TemplatePCUIC Require TemplateToPCUIC.
 
 Module Collect.
-  Import PCUICWfEnv PCUICAst PCUICTyping PCUICProgram TemplateToPCUIC.
+  (* Not the notations of PCUICAst, which redefine those of Template's Ast *)
+  Import PCUICWfEnv PCUICAst.PCUICEnvironment PCUICAst.PCUICLookup PCUICTyping PCUICProgram TemplateToPCUIC.
 
   Section Collect.
     Context {cf : config.checker_flags} {nor : normalizing_flags}.
@@ -113,7 +114,7 @@ Module Collect.
       pose proof (abstract_env_lookup_correct' _ kn He) as hl.
       rewrite <- Heq_anonymous0 in hl. cbn in hl.
       sq. destruct Hwf as [_ Hu]. constructor; auto.
-      - now apply fresh_global_iff_lookup_global_None.
+      - now apply PCUICAst.fresh_global_iff_lookup_global_None.
       - destruct Σ; exact H.
     Qed.
 

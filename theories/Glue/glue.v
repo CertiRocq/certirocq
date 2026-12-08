@@ -377,10 +377,15 @@ Section CtorEnumTag.
           ((boxed, total) :: bs, us)
     end.
 
+  (* The cases of the ordinals [pairs], which are all those of the boxed (or unboxed)
+     constructors: the last one is the default, so that the function returns on all
+     paths *)
   Fixpoint matches_to_LS
            (pairs : list (nat * nat)) : labeled_statements :=
     match pairs with
     | nil => LSnil
+    | (_, tag) :: nil =>
+      LScons None (Sreturn (Some (Econst_int (Int.repr (Z.of_nat tag)) uval))) LSnil
     | (ordinal, tag) :: pairs' =>
       LScons (Some (Z.of_nat ordinal))
              (Sreturn (Some (Econst_int (Int.repr (Z.of_nat tag)) uval)))
@@ -506,7 +511,7 @@ Section CConstructors.
         let asgn_s := make_constrAsgn argv_ident arg_list in
         let header := c_int ((Z.shiftl (Z.of_nat ar) 10) + (Z.of_nat ord)) val in
         let body :=
-            Sassign (Field(var argv_ident, 0%Z)) ([val] header) ;;;
+            Sassign (Field(var argv_ident, 0%Z)) (Ecast header val) ;;;
             asgn_s ;;;
             Sreturn (Some (Ecast (add (Etempvar argv_ident argvTy) (c_int 1%Z val)) val)) in
 
@@ -732,10 +737,10 @@ Section FunctionCalls.
                  end) ;;;
       match backend with
       | ANF =>
-        Scall (Some _tmp) ([ret_ty] (var _f)) (firstn (S c_args) fargs) ;;;
+        Scall (Some _tmp) (Ecast (var _f) ret_ty) (firstn (S c_args) fargs) ;;;
         Sreturn (Some (Etempvar _tmp val))
       | CPS =>
-        Scall None ([ret_ty] (var _f)) (firstn (S c_args) fargs) ;;;
+        Scall None (Ecast (var _f) ret_ty) (firstn (S c_args) fargs) ;;;
         Sreturn (Some (Field(argsExpr, Z.of_nat 1)))
       end in
 

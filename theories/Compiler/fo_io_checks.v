@@ -8,6 +8,7 @@ From MetaRocq.Template Require Import Ast TemplateEnvMap EtaExpand TemplateProgr
 From MetaRocq.TemplatePCUIC Require Import TemplateToPCUIC TemplateToPCUICExpanded.
 From MetaRocq.PCUIC Require PCUICAst PCUICAstUtils PCUICTyping PCUICEtaExpand PCUICProgram.
 From MetaRocq.ErasurePlugin Require Import Erasure ErasureFirstorder.
+From Stdlib Require ssreflect ssrbool.
 Import ListNotations.
 
 (** ** Axiom-freeness *)
@@ -28,8 +29,9 @@ Qed.
 (** ** Eta-expansion of the main term (the plugin's wrapper) *)
 
 Module ExpandedCheck.
-From Stdlib Require Import ssreflect ssrbool.
-Import PCUICAst PCUICAstUtils PCUICAst.PCUICEnvironment.
+Import ssreflect ssrbool.
+(* Not the notations of PCUICAst, which redefine those of Template's Ast *)
+Import PCUICAst(term(..)) PCUICAst.PCUICLookup PCUICAstUtils PCUICAst.PCUICEnvironment.
 
 Definition rel0 (Γ : list nat) (n : nat) : bool :=
   match nth_error Γ n with Some 0 => true | _ => false end.

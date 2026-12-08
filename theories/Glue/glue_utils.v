@@ -119,11 +119,6 @@ Notation " p ';;;' q " := (Ssequence p q)
 
 Notation "'*' p " := (Ederef p val) (at level 40).
 
-Notation "'[' t ']' e " := (Ecast e t) (at level 34).
-
-Notation "'Field(' t ',' n ')'" :=
-  ( *(add ([valPtr] t) (c_int n%Z val))) (at level 36). (* what is the type of int being added? *)
-
 Definition multiple (xs : list statement) : statement :=
   fold_right Ssequence Sskip xs.
 
@@ -306,34 +301,3 @@ Section Ctor_Info.
     in aux O O ctors.
 
 End Ctor_Info.
-
-Module MetaRocqNotations.
-  Import MetaRocq.Template.All.
-
-  (* Recursive quoting *)
-  Notation "<%% x %%>" :=
-    ((ltac:(let p y := exact y in run_template_program (tmQuoteRec x) p)))
-    (only parsing).
-  (* Check <%% nat %%>. *)
-
-  (* Splicing / top level antiquotation *)
-  Notation "~( x )" :=
-    (ltac:(let p y :=
-              let e := eval unfold my_projT2 in (my_projT2 y) in
-              exact e in
-          run_template_program (tmUnquote x) p))
-    (only parsing).
-  (* Check (~( <% fun (x : bool) => if x then false else true  %>)). *)
-  (* Compute (~(<% fun (x : bool) => if x then false else true %>) false). *)
-
-  (* Data type name resolution *)
-  Notation "<? x ?>" :=
-    (ltac:(let p y :=
-              match y with
-              | tInd {| inductive_mind := ?name |} _ =>
-                exact name
-              | _ => fail "not a type constructor" end in
-          run_template_program (tmQuote x) p))
-    (only parsing).
-  (* Compute <? option ?>. *)
-End MetaRocqNotations.
