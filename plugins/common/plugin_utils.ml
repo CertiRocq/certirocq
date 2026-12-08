@@ -70,13 +70,14 @@ To produce an .ir file with the last IR (lambda-anf) of the compiler type:\n\
 Valid options:\n\
 --output S                 : Use S as the output name stem. Default: the fully qualified name of <gid>.\n\
 --output-suffix S          : Append S to generated output names.\n\
--O N                       : Control closure-allocation optimization. N=0 disables lambda lifting; N=1 optimizes closures with lambda lifting. N=2 also runs the passes that reduce allocation.\n\
+-O N                       : Control closure-allocation optimization. N=0 disables lambda lifting; N=1 optimizes closures with lambda lifting. N=2 also runs the passes that reduce allocation (unthunk, literals, case, eta, spec, apply of --anf-opt).\n\
 --debug                    : Show debugging information.\n\
 --c-args N                 : Set the C-argument threshold used by lambda lifting and C translation.\n\
 --cps                      : Compile through continuation-passing style (default: direct style).\n\
 --time                     : Time the main compilation phases.\n\
 --time-anf                 : Time LambdaANF optimization subphases.\n\
 --anf-variant N            : Select an experimental LambdaANF pipeline variant.\n\
+--anf-opt NAME             : Turn a setting of the LambdaANF pipeline on, or off with noNAME, on top of the defaults of -O and --anf-variant (repeatable, applied in order, the last one wins): lambda_lift (lambda lifting, on from -O 1), inline_wrappers (inline the wrappers of lambda lifted functions at known calls), inline_known (inline known calls inside wrappers), inline_before / inline_after (the inline/shrink loop before / after closure conversion), dpe (dead parameter elimination), unthunk (evaluate constants once), literals (lift literal data), case (inline case functions, tail calls), eta (sink recursive calls, eta expansion), spec (specialize recursive functions), apply (unknown calls with two arguments), or all / noall. The last six are on from -O 2. For bisecting the LambdaANF passes; all settings are verified.\n\
 --allow-unverified-remappings : Allow remapping inductive types to constants (CertiRocq Extract Inductive To Constants). That the constants behave as the constructors and eliminators of the inductive type is not verified.\n\
 --typed-erasure            : Use MetaRocq typed erasure and dearging.\n\
 --lbox-opt NAME            : Enable a verified LambdaBox optimisation after erasure (repeatable): recursors (inlining of the recursors I_rect/I_rec of the program, allowed with --verified), specialize (instance specialisation), cse (common subexpression elimination, allowed with --verified), iota (generalised iota), case_id (identity cases), fix_eta, case_fun, let_fun (LambdaBox simplifications), lift_constants (lifting closed constructor values to constants), or all; noNAME turns NAME off. cse is slow on large terms (e.g. unary numbers). Not supported by CompileIO.\n\

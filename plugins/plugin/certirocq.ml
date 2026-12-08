@@ -322,6 +322,21 @@ let quote_lbox_optimizations (o : Certirocq_options.lbox_optimizations)
         Optimizations.implement_boxes = false;
         Optimizations.implement_lazy_force = false } }
 
+(* The λANF settings that --anf-opt turns on or off, in order *)
+let quote_anf_flag : Certirocq_options.anf_flag -> Pipeline_utils.coq_AnfFlag = function
+  | Certirocq_options.Anf_lambda_lift -> Pipeline_utils.AnfLambdaLift
+  | Certirocq_options.Anf_inline_wrappers -> Pipeline_utils.AnfInlWrappers
+  | Certirocq_options.Anf_inline_known -> Pipeline_utils.AnfInlKnown
+  | Certirocq_options.Anf_inline_before -> Pipeline_utils.AnfInlineBefore
+  | Certirocq_options.Anf_inline_after -> Pipeline_utils.AnfInlineAfter
+  | Certirocq_options.Anf_dpe -> Pipeline_utils.AnfDpe
+  | Certirocq_options.Anf_unthunk -> Pipeline_utils.AnfUnthunk
+  | Certirocq_options.Anf_literals -> Pipeline_utils.AnfLiterals
+  | Certirocq_options.Anf_case -> Pipeline_utils.AnfCase
+  | Certirocq_options.Anf_eta -> Pipeline_utils.AnfEta
+  | Certirocq_options.Anf_spec -> Pipeline_utils.AnfSpec
+  | Certirocq_options.Anf_apply -> Pipeline_utils.AnfApply
+
 (* [~unboxing:false] ignores the [CertiRocq Unbox Constructors] registrations *)
 let make_pipeline_options ?(unboxing = true) (opts : options) =
   let erasure_config =
@@ -350,7 +365,8 @@ let make_pipeline_options ?(unboxing = true) (opts : options) =
     if not unboxing then [] else
     List.map (fun (i, c) -> (bytestring_of_string i, bytestring_of_string c)) (global_unboxed opts) in
   let lbox_opts = quote_lbox_optimizations opts.lbox_opts in
-  Pipeline.make_opts erasure_config lbox_opts inductives_mapping cps args anf_variant olevel timing timing_anf debug toplevel_name prims unboxed
+  let anf_overrides = List.map (fun (f, b) -> (quote_anf_flag f, b)) opts.anf_opts in
+  Pipeline.make_opts erasure_config lbox_opts inductives_mapping cps args anf_variant olevel timing timing_anf debug toplevel_name prims unboxed anf_overrides
 
 (** Main Compilation Functions *)
 
