@@ -13,6 +13,7 @@
 #include <caml/callback.h>
 #include <caml/threads.h>
 #include <pthread.h>
+#include "certirocq_raw.h"
 #if defined(__APPLE__)
 #include <dlfcn.h>
 #include <mach-o/getsect.h>
@@ -26,8 +27,11 @@ extern value call(struct thread_info *, value, value);
 
 /* Besides blocks of the CertiRocq heap, the result of the compiler can point to OCaml values of
    the input, which are kept as they are, and to code: MetaRocq implements erased proofs (boxes)
-   as closures. The OCaml side never inspects erased proofs, so pointers to code become unit. */
+   as closures. The OCaml side never inspects erased proofs, so pointers to code become unit.
+   When the program is a raw one (certirocq_raw.h), the result can also point to its blocks,
+   which are copied too, and to the code of the plugin that made it. */
 static struct heap *certirocq_heap;
+static const struct certirocq_raw *raw_input;
 static uintptr_t code_start, code_end;
 
 static int in_certirocq_heap(value v) {
@@ -79,8 +83,9 @@ value copy_value(value v) {
     // printf ("Copying immediate int of value %i\n", Long_val(v));
     result = v;
   }
-  else if (!in_certirocq_heap(v)) {
-    result = ((uintptr_t) v >= code_start && (uintptr_t) v < code_end) ? Val_unit : v;
+  else if (!in_certirocq_heap(v) && !certirocq_raw_in_heap(raw_input, v)) {
+    result = (((uintptr_t) v >= code_start && (uintptr_t) v < code_end)
+              || certirocq_raw_in_code(raw_input, v)) ? Val_unit : v;
   }
   else {
     mlsize_t size = Wosize_val(v);
@@ -133,6 +138,7 @@ CAMLprim value certirocq_pipeline_wrapper(value opts, value prog) {
   CAMLparam2 (opts, prog);
   CAMLlocal1 (res);
   struct pipeline_call c;
+  struct certirocq_raw *raw = certirocq_raw_val(prog);
   pthread_attr_t attr;
   pthread_t thread;
   int created;
@@ -141,8 +147,10 @@ CAMLprim value certirocq_pipeline_wrapper(value opts, value prog) {
   caml_minor_collection();
 
   // Only now that they have been promoted can the arguments be read without the roots
+  // A raw program is passed as it is: it is not an OCaml value, so it is never a root
   c.opts = opts;
-  c.prog = prog;
+  c.prog = raw != NULL ? raw->program : prog;
+  raw_input = raw;
   c.res = Val_unit;
   c.ran = 0;
 
@@ -159,15 +167,17 @@ CAMLprim value certirocq_pipeline_wrapper(value opts, value prog) {
     res = c.res;
   else {
     printf("could not run the compiler on a large stack, using the current one\n");
-    res = run_pipeline(opts, prog);
+    res = run_pipeline(opts, c.prog);
   }
   caml_remove_generational_global_root(&c.res);
+  raw_input = NULL;
 
   CAMLreturn(res);
 }
 
+// [prog] is not a root: it can be a raw program, and the caller keeps it alive
 static value run_pipeline(value opts, value prog) {
-  CAMLparam2 (opts, prog);
+  CAMLparam1 (opts);
   CAMLlocal1 (res);
   value closure;
   value restemp;

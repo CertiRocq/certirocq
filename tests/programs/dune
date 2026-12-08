@@ -10,6 +10,7 @@
  (deps
   (glob_files %{workspace_root}/plugins/plugin/*.vo)
   %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.toolchain:certirocq_toolchain.cmxs}
   %{lib:rocq-certirocq.plugin:../META}
   (glob_files %{workspace_root}/tests/lib/*.vo)
   (glob_files %{workspace_root}/runtime/*.{c,h})

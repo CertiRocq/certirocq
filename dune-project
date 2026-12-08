@@ -9,3 +9,8 @@
 ; The bootstrapped compiler and checker
 (package (name rocq-certirocqc))
 (package (name rocq-certirocqchk))
+; The certirocq command (bootstrap/certirocq)
+(package (name rocq-certirocq-cli))
+; The verified reader of .vo files (bootstrap/voreader)
+(package (name rocq-voreader))
+(package (name rocq-voreader-plugin))

@@ -1,0 +1,13 @@
+; The certirocq command: compiles, checks and evaluates the definitions of a Rocq
+; library with the bootstrapped compiler and checker. It is a custom Rocq toplevel,
+; which links the vanilla plugin, where the plugins of the compiler and of the checker
+; register their functions. The theories that it requires load them: -linkall links
+; all the modules of the vanilla plugin, which they use, and which findlib does not
+; load again.
+(executable
+ (name certirocq)
+ (public_name certirocq)
+ (package rocq-certirocq-cli)
+ (flags (:standard -rectypes))
+ (link_flags (-linkall))
+ (libraries unix rocq-runtime.toplevel rocq-certirocq-vanilla.plugin rocq-certirocq.toolchain))

@@ -21,6 +21,12 @@ val register_inlines : Kernames.kername list -> unit
 
 val get_name : Names.GlobRef.t -> string
 
+(** The MetaRocq program [p], as MetaRocq's quotation represents it in OCaml, from its
+    representation by a program compiled by CertiRocq (the reader of .vo files, see
+    bootstrap/voreader/plugin), where the sets of universes and of constraints are in a
+    block with the proof that they are well-formed *)
+val unfix_program : Obj.t -> Obj.t
+
 (* Support for running dynamically linked certirocq-compiled programs *)
 type certirocq_run_function = unit -> Obj.t
 
@@ -44,6 +50,10 @@ module CompileFunctor (CI : CompilerInterface) : sig
                      options -> Names.GlobRef.t -> import list -> unit
   val generate_glue_only : opaque_access:Global.indirect_accessor ->
                            options -> Names.GlobRef.t -> unit
+  val build_C : opaque_access:Global.indirect_accessor ->
+                options -> Names.GlobRef.t -> import list -> string
+  (** Compiles to C, then to an executable linked with the runtime, whose path it
+      returns *)
   val compile_C : opaque_access:Global.indirect_accessor ->
                   options -> Names.GlobRef.t -> import list -> unit
   val show_ir : opaque_access:Global.indirect_accessor ->
@@ -55,6 +65,7 @@ end
 
 val compile_only : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> import list -> unit
 val generate_glue_only : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> unit
+val build_C : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> import list -> string
 val compile_C : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> import list -> unit
 val show_ir : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> unit
 val glue_command : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t list -> unit

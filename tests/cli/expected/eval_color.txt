@@ -1,0 +1,9 @@
+= (BinNums.Zpos
+      (BinNums.xI
+         (BinNums.xO
+            (BinNums.xI
+               (BinNums.xI (BinNums.xO (BinNums.xO (BinNums.xO BinNums.xH))))))),
+    BinNums.Zpos
+      (BinNums.xO
+         (BinNums.xO
+            (BinNums.xI (BinNums.xI (BinNums.xI (BinNums.xI BinNums.xH)))))))

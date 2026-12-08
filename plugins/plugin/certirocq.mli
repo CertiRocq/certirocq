@@ -44,6 +44,10 @@ module CompileFunctor (CI : CompilerInterface) : sig
                      options -> Names.GlobRef.t -> import list -> unit
   val generate_glue_only : opaque_access:Global.indirect_accessor ->
                            options -> Names.GlobRef.t -> unit
+  val build_C : opaque_access:Global.indirect_accessor ->
+                options -> Names.GlobRef.t -> import list -> string
+  (** Compiles to C, then to an executable linked with the runtime, whose path it
+      returns *)
   val compile_C : opaque_access:Global.indirect_accessor ->
                   options -> Names.GlobRef.t -> import list -> unit
   val show_ir : opaque_access:Global.indirect_accessor ->
@@ -57,6 +61,7 @@ end
 
 val compile_only : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> import list -> unit
 val generate_glue_only : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> unit
+val build_C : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> import list -> string
 val compile_C : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> import list -> unit
 val show_ir : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> unit
 val compile_wasm : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> unit

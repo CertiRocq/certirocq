@@ -40,28 +40,6 @@ Definition register_prims (id : positive) (env : Ast.Env.global_declarations) : 
   o <- get_options ;;
   ret (pick_prim_ident id (prims o)).
 
-(** Constants implemented in C lose their bodies, so that extracted constants are bodiless.
-    The plugin strips the quoted program before compiling. *)
-Definition is_prim (prs : primitives) (kn : kername) : bool :=
-  existsb (fun pr => ReflectEq.eqb kn pr.(prim_name)) prs.
-
-Definition strip_prim_decl (prs : primitives) (d : kername * Ast.Env.global_decl) :=
-  match d with
-  | (kn, Ast.Env.ConstantDecl cb) =>
-      (* record syntax would extract via the alias [TemplateToPCUICCorrectness.S] *)
-      if is_prim prs kn then (kn, Ast.Env.ConstantDecl
-        (Ast.Env.Build_constant_body cb.(Ast.Env.cst_type) None
-           cb.(Ast.Env.cst_ulvls) cb.(Ast.Env.cst_relevance)))
-      else d
-  | _ => d
-  end.
-
-Definition strip_prim_bodies (prs : primitives) (p : Ast.Env.program) : Ast.Env.program :=
-  match prs with
-  | [] => p
-  | _ => (Ast.Env.set_declarations (fst p) (map (strip_prim_decl prs) (fst p).(Ast.Env.declarations)), snd p)
-  end.
-
 (** * CertiRocq's Compilation Pipeline, without code generation *)
 
 Section Pipeline.
@@ -71,17 +49,30 @@ Section Pipeline.
           (prims : list (primitive * positive))
           (debug : bool).
 
-  Fixpoint find_axioms acc (env : EAst.global_declarations) :=
+  (** The constants that the program refers to: those of the bodies of its constants and of its
+      main term. *)
+  Definition program_deps (p : toplevel.LambdaBoxEAstTerm) : KernameSet.t :=
+    fold_left (fun s d => match snd d with
+                          | EAst.ConstantDecl {| EAst.cst_body := Some b |} =>
+                              KernameSet.union (EAstUtils.term_global_deps b) s
+                          | _ => s
+                          end) (fst p) (EAstUtils.term_global_deps (snd p)).
+
+  (** The axioms of [env] that are referred to ([used]) and not realized by primitives. The
+      others are never looked up: these are the axioms on types that the typed erasure keeps,
+      e.g. [PrimString.string] when an inductive type has a field of this type. *)
+  Fixpoint find_axioms (used : KernameSet.t) acc (env : EAst.global_declarations) :=
     match env with
     | [] => acc
     | (kn, EAst.ConstantDecl {| EAst.cst_body := None |}) :: decls =>
-        if List.find (fun prim => ReflectEq.eqb kn (fst prim).(prim_name)) prims then find_axioms acc decls
-        else find_axioms (kn :: acc) decls
-    | _ :: decls => find_axioms acc decls
+        if List.find (fun prim => ReflectEq.eqb kn (fst prim).(prim_name)) prims then find_axioms used acc decls
+        else if KernameSet.mem kn used then find_axioms used (kn :: acc) decls
+        else find_axioms used acc decls
+    | _ :: decls => find_axioms used acc decls
       end.
 
   Definition check_axioms (p : toplevel.LambdaBoxEAstTerm) : pipelineM Datatypes.unit :=
-    match find_axioms [] (fst p) with
+    match find_axioms (program_deps p) [] (fst p) with
     | [] => ret tt
     | l => failwith ("Axioms found, use Extract Constant to realize them in C: " ++ newline ++
       print_list string_of_kername ", " l)%bs

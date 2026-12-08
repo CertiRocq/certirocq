@@ -110,7 +110,19 @@ typedef const uintnat *fun_info;
 #if SIZEOF_PTR == 4
 #define LOG_WORDSIZE 2
 #endif
+/* The nursery (generation 0) has 2^LOG_NURSERY_SIZE words. All the C files of a program,
+   and of the programs that share their heaps (raw programs, certirocq_raw.h), must agree
+   on it: it sets MAX_SPACES, hence the layout of [struct heap]. On 64-bit machines, the
+   default is 2^20 words (8 MB): the bootstrapped checker runs about 8 % faster than with
+   2^16 on an Apple M-series machine, whose caches are much larger than those the rationale
+   in gc_stack.c assumes. */
+#ifndef LOG_NURSERY_SIZE
+#if SIZEOF_PTR == 8
+#define LOG_NURSERY_SIZE 20
+#else
 #define LOG_NURSERY_SIZE 16
+#endif
+#endif
 #define NURSERY_SIZE (1<<LOG_NURSERY_SIZE)
 /* Keep byte differences within the signed pointer-offset range; see gc_stack.c. */
 #define MAX_SPACES (8*sizeof(value)-(1+LOG_WORDSIZE+LOG_NURSERY_SIZE)) /* how many generations */

@@ -299,6 +299,107 @@ Section RootLayout.
 
 End RootLayout.
 
+(** * Equality of statements *)
+
+Lemma option_beq_sound {A} (f : A -> A -> bool) a b :
+  (forall x y, f x y = true -> x = y) -> option_beq f a b = true -> a = b.
+Proof. intros Hf H. destruct a, b; simpl in H; try discriminate; [f_equal; auto | reflexivity]. Qed.
+
+Lemma attr_beq_sound a b : attr_beq a b = true -> a = b.
+Proof.
+  destruct a as [v n], b as [v' n']. unfold attr_beq. simpl. intros H.
+  apply andb_true_iff in H as [H1 H2]. apply eqb_prop in H1.
+  apply (option_beq_sound N.eqb) in H2; [| intros; apply N.eqb_eq; auto]. congruence.
+Qed.
+
+Lemma callconv_beq_sound a b : callconv_beq a b = true -> a = b.
+Proof.
+  destruct a as [v u s], b as [v' u' s']. unfold callconv_beq. simpl. intros H.
+  repeat rewrite andb_true_iff in H. destruct H as [[H1 H2] H3].
+  apply eqb_prop in H2, H3.
+  apply (option_beq_sound Z.eqb) in H1; [| intros; apply Z.eqb_eq; auto]. congruence.
+Qed.
+
+Fixpoint type_beq_sound a b {struct a} : type_beq a b = true -> a = b.
+Proof.
+  destruct a, b; simpl; intros H; try discriminate; repeat rewrite andb_true_iff in H.
+  - reflexivity.
+  - destruct H as [[H1 H2] H3]. apply attr_beq_sound in H3.
+    destruct i, i0; try discriminate; destruct s, s0; try discriminate; congruence.
+  - destruct H as [H1 H2]. apply attr_beq_sound in H2. destruct s, s0; try discriminate; congruence.
+  - destruct H as [H1 H2]. apply attr_beq_sound in H2. destruct f, f0; try discriminate; congruence.
+  - destruct H as [H1 H2]. apply attr_beq_sound in H2. apply type_beq_sound in H1. congruence.
+  - destruct H as [[H1 H2] H3]. apply attr_beq_sound in H3. apply type_beq_sound in H1.
+    apply Z.eqb_eq in H2. congruence.
+  - destruct H as [[H1 H2] H3]. apply callconv_beq_sound in H3. apply type_beq_sound in H2.
+    assert (l = l0).
+    { revert l0 H1. induction l as [| v l IH]; intros [| v' l'] Hl; try discriminate; [reflexivity |].
+      apply andb_true_iff in Hl as [Hv Hl].
+      f_equal; [apply type_beq_sound; exact Hv | apply IH; exact Hl]. }
+    congruence.
+  - destruct H as [H1 H2]. apply attr_beq_sound in H2. apply Pos.eqb_eq in H1. congruence.
+  - destruct H as [H1 H2]. apply attr_beq_sound in H2. apply Pos.eqb_eq in H1. congruence.
+Qed.
+
+Lemma unop_beq_sound a b : unop_beq a b = true -> a = b.
+Proof. destruct a, b; simpl; congruence. Qed.
+
+Lemma binop_beq_sound a b : binop_beq a b = true -> a = b.
+Proof. destruct a, b; simpl; congruence. Qed.
+
+Lemma int_unsigned_inj n n' : Int.unsigned n = Int.unsigned n' -> n = n'.
+Proof. intros H. rewrite <- (Int.repr_unsigned n), <- (Int.repr_unsigned n'). congruence. Qed.
+
+Lemma int64_unsigned_inj n n' : Int64.unsigned n = Int64.unsigned n' -> n = n'.
+Proof. intros H. rewrite <- (Int64.repr_unsigned n), <- (Int64.repr_unsigned n'). congruence. Qed.
+
+Fixpoint expr_beq_sound a b {struct a} : expr_beq a b = true -> a = b.
+Proof.
+  destruct a, b; simpl; intros H; try discriminate; repeat rewrite andb_true_iff in H;
+    repeat match goal with
+           | H : _ /\ _ |- _ => destruct H
+           | H : type_beq _ _ = true |- _ => apply type_beq_sound in H
+           | H : expr_beq _ _ = true |- _ => apply expr_beq_sound in H
+           | H : Pos.eqb _ _ = true |- _ => apply Pos.eqb_eq in H
+           | H : Z.eqb _ _ = true |- _ => apply Z.eqb_eq in H
+           | H : unop_beq _ _ = true |- _ => apply unop_beq_sound in H
+           | H : binop_beq _ _ = true |- _ => apply binop_beq_sound in H
+           end; subst; try reflexivity.
+  - f_equal. apply int_unsigned_inj; assumption.
+  - f_equal. apply int64_unsigned_inj; assumption.
+Qed.
+
+Lemma exprs_beq_sound l l' : exprs_beq l l' = true -> l = l'.
+Proof.
+  revert l'. induction l as [| a l IH]; intros [| a' l'] H; simpl in H; try discriminate;
+    [reflexivity |].
+  apply andb_true_iff in H as [Ha Hl]. f_equal; [apply expr_beq_sound | apply IH]; assumption.
+Qed.
+
+Fixpoint stmt_beq_sound s s' {struct s} : stmt_beq s s' = true -> s = s'.
+Proof.
+  destruct s as [| | | | | | | | | | | a ls | |], s' as [| | | | | | | | | | | a' ls' | |];
+    simpl; intros H; try discriminate; repeat rewrite andb_true_iff in H;
+    repeat match goal with
+           | H : _ /\ _ |- _ => destruct H
+           | H : stmt_beq _ _ = true |- _ => apply stmt_beq_sound in H
+           | H : expr_beq _ _ = true |- _ => apply expr_beq_sound in H
+           | H : exprs_beq _ _ = true |- _ => apply exprs_beq_sound in H
+           | H : Pos.eqb _ _ = true |- _ => apply Pos.eqb_eq in H
+           | H : option_beq Pos.eqb _ _ = true |- _ =>
+             apply (option_beq_sound Pos.eqb) in H; [| intros; apply Pos.eqb_eq; assumption]
+           | H : option_beq expr_beq _ _ = true |- _ =>
+             apply (option_beq_sound expr_beq) in H; [| exact expr_beq_sound]
+           end; subst; try reflexivity.
+  (* the cases of a switch *)
+  match goal with H : _ ls ls' = true |- _ => rename H into Hls end.
+  f_equal. revert ls' Hls. induction ls as [| z s ls IH]; intros [| z' s' ls'] Hls;
+    try discriminate; [reflexivity |].
+  repeat rewrite andb_true_iff in Hls. destruct Hls as [[Hz Hs] Hls].
+  apply (option_beq_sound Z.eqb) in Hz; [| intros; apply Z.eqb_eq; assumption].
+  apply stmt_beq_sound in Hs. subst. f_equal. apply IH. exact Hls.
+Qed.
+
 (** * The layout of a switch *)
 
 (* The first case of [l] with the key [z] is [s] *)
@@ -318,21 +419,247 @@ Qed.
 Lemma first_key_not_nil z s : ~ first_key [] z s.
 Proof. intros (pre & post & H & _). destruct pre; discriminate. Qed.
 
-Lemma select_switch_labeled : forall l z s,
-    first_key l z s ->
-    exists o ls, select_switch z (labeled l) = LScons o s ls.
+Lemma first_key_inv z0 s0 l z s :
+  first_key ((z0, s0) :: l) z s -> (z0 = z /\ s0 = s) \/ (z0 <> z /\ first_key l z s).
 Proof.
-  intros l z s (pre & post & -> & Hpre). induction pre as [| [z' s'] pre IH]; simpl.
-  - destruct post as [| c post].
-    + exists None, LSnil. reflexivity.
-    + exists (Some z), (labeled (c :: post)). unfold select_switch. simpl.
-      destruct (zeq z z); [reflexivity | congruence].
-  - assert (Hne : z' <> z) by (eapply Hpre; now left).
-    destruct IH as (o & ls & IH). { intros z0 s0 Hin. eapply Hpre. right. eauto. }
-    exists o, ls.
-    destruct (pre ++ (z, s) :: post) as [| c rest] eqn:Hl; [destruct pre; discriminate |].
-    rewrite <- IH. unfold select_switch. simpl.
-    destruct (zeq z' z); [contradiction |]. reflexivity.
+  intros (pre & post & H & Hpre). destruct pre as [| [z1 s1] pre]; simpl in H.
+  - injection H as -> ->. now left.
+  - injection H as -> -> ->. right. split; [apply (Hpre z1 s1); now left |].
+    exists pre, post. split; [reflexivity |]. intros z' s' Hin. apply (Hpre z' s'). now right.
+Qed.
+
+Lemma NoDup_app_not_in {A} (l1 l2 : list A) x : NoDup (l1 ++ l2) -> In x l1 -> ~ In x l2.
+Proof.
+  induction l1 as [| a l1 IH]; simpl; intros Hnd Hin; [contradiction |].
+  inversion Hnd as [| ? ? Ha Hnd']; subst. destruct Hin as [-> | Hin].
+  - intros Hx. apply Ha. apply in_or_app. now right.
+  - now apply IH.
+Qed.
+
+(** ** The first case of each key *)
+
+Lemma first_cases_in l : forall seen z s,
+    first_key l z s -> ~ In z seen -> In (z, s) (first_cases seen l).
+Proof.
+  induction l as [| [z0 s0] l IH]; intros seen z s Hk Hseen.
+  - destruct Hk as (pre & post & H & _). destruct pre; discriminate.
+  - simpl. apply first_key_inv in Hk as [[-> ->] | [Hne Hk]].
+    + destruct (existsb (Z.eqb z) seen) eqn:He.
+      * apply existsb_exists in He as (z' & Hz' & Heq). apply Z.eqb_eq in Heq. subst. contradiction.
+      * now left.
+    + destruct (existsb (Z.eqb z0) seen); [now apply IH |].
+      right. apply IH; [exact Hk |]. intros [-> | Hin]; [congruence | contradiction].
+Qed.
+
+Lemma first_cases_keys l : forall seen,
+    NoDup (map fst (first_cases seen l)) /\
+    (forall z, In z (map fst (first_cases seen l)) -> ~ In z seen).
+Proof.
+  induction l as [| [z0 s0] l IH]; intros seen; simpl.
+  - split; [constructor | intros _ []].
+  - destruct (existsb (Z.eqb z0) seen) eqn:He; [apply IH |].
+    destruct (IH (z0 :: seen)) as [Hnd Hout]. simpl. split.
+    + constructor; [| exact Hnd]. intros Hin. apply (Hout z0 Hin). now left.
+    + intros z [<- | Hin] Hz.
+      * assert (existsb (Z.eqb z0) seen = true); [| congruence].
+        apply existsb_exists. exists z0. split; [exact Hz | apply Z.eqb_refl].
+      * apply (Hout z Hin). now right.
+Qed.
+
+Lemma first_cases_length l : forall seen, (length (first_cases seen l) <= length l)%nat.
+Proof.
+  induction l as [| [z0 s0] l IH]; intros seen; simpl; [lia |].
+  pose proof (IH seen). pose proof (IH (z0 :: seen)).
+  destruct (existsb (Z.eqb z0) seen); simpl; lia.
+Qed.
+
+(** ** The groups of cases *)
+
+Lemma partition_perm {A} (f : A -> bool) l : forall l1 l2,
+    partition f l = (l1, l2) -> Permutation l (l1 ++ l2).
+Proof.
+  induction l as [| a l IH]; intros l1 l2 H; simpl in H.
+  - injection H as <- <-. constructor.
+  - destruct (partition f l) as [m1 m2]. specialize (IH m1 m2 eq_refl).
+    destruct (f a); injection H as <- <-; simpl.
+    + now constructor.
+    + apply Permutation_cons_app. exact IH.
+Qed.
+
+(* The groups have the keys of the cases, and each case is in the group of its body *)
+Lemma group_cases_spec fuel : forall l, (length l <= fuel)%nat ->
+    Permutation (flat_map fst (group_cases fuel l)) (map fst l) /\
+    (forall z s, In (z, s) l -> exists zs, In (zs, s) (group_cases fuel l) /\ In z zs).
+Proof.
+  induction fuel as [| fuel IH]; intros l Hlen.
+  - destruct l; [| simpl in Hlen; lia]. split; [constructor | intros _ _ []].
+  - destruct l as [| [z s] l]; [split; [constructor | intros _ _ []] |]. simpl.
+    destruct (partition (fun c => stmt_beq (snd c) s) l) as [same other] eqn:Hp.
+    pose proof (partition_perm _ _ _ _ Hp) as Hperm.
+    assert (Hlo : (length other <= fuel)%nat).
+    { apply Permutation_length in Hperm. rewrite length_app in Hperm. simpl in Hlen. lia. }
+    destruct (IH other Hlo) as [IHperm IHin]. split.
+    + simpl. constructor. rewrite IHperm, <- map_app. symmetry. apply Permutation_map. exact Hperm.
+    + intros z' s' [Heq | Hin].
+      * injection Heq as -> ->. exists (z' :: map fst same). split; [now left | now left].
+      * apply (Permutation_in _ Hperm) in Hin. apply in_app_or in Hin as [Hin | Hin].
+        -- assert (Hs : stmt_beq s' s = true).
+           { rewrite partition_as_filter in Hp. injection Hp as Hsame _. subst same.
+             apply filter_In in Hin as [_ Hin]. exact Hin. }
+           apply stmt_beq_sound in Hs. subst s'.
+           exists (z :: map fst same). split; [now left |].
+           right. apply in_map_iff. exists (z', s). auto.
+        -- destruct (IHin z' s' Hin) as (zs & Hzs & Hz). exists zs. split; [now right | exact Hz].
+Qed.
+
+Lemma pick_spec n gs : forall d rest,
+    pick n gs = Some (d, rest) -> exists zs, Permutation gs ((zs, d) :: rest).
+Proof.
+  induction gs as [| [zs0 s0] gs IH]; intros d rest H; simpl in H; [discriminate |].
+  destruct (pick n gs) as [[d' rest'] |] eqn:Hp.
+  - injection H as <- <-. destruct (IH d' rest' eq_refl) as (zs & Hperm).
+    exists zs. rewrite Hperm. apply perm_swap.
+  - destruct (Nat.eqb (length zs0) n); [| discriminate].
+    injection H as <- <-. exists zs0. reflexivity.
+Qed.
+
+Lemma pick_none n gs : pick n gs = None -> forall g, In g gs -> length (fst g) <> n.
+Proof.
+  induction gs as [| g0 gs IH]; intros H g Hin; [contradiction |]. simpl in H.
+  destruct (pick n gs) as [[d' rest'] |]; [discriminate |].
+  destruct (Nat.eqb (length (fst g0)) n) eqn:Hn; [discriminate |].
+  destruct Hin as [<- | Hin]; [apply Nat.eqb_neq; exact Hn | now apply IH].
+Qed.
+
+Lemma max_keys_attained gs : gs <> [] -> exists g, In g gs /\ length (fst g) = max_keys gs.
+Proof.
+  induction gs as [| g0 gs IH]; intros Hne; [congruence |]. simpl.
+  destruct gs as [| g1 gs].
+  - exists g0. simpl. split; [now left | lia].
+  - destruct IH as (g & Hg & Hlen); [discriminate |].
+    destruct (Nat.max_spec (length (fst g0)) (max_keys (g1 :: gs))) as [[_ ->] | [_ ->]].
+    + exists g. split; [now right | exact Hlen].
+    + exists g0. split; [now left | reflexivity].
+Qed.
+
+Lemma pick_max gs : gs <> [] -> exists d rest, pick (max_keys gs) gs = Some (d, rest).
+Proof.
+  intros Hne. destruct (pick (max_keys gs) gs) as [[d rest] |] eqn:Hp; [eauto |].
+  destruct (max_keys_attained gs Hne) as (g & Hg & Hlen).
+  exfalso. exact (pick_none _ _ Hp g Hg Hlen).
+Qed.
+
+(** ** The cases of the switch *)
+
+(* The cases [ls] run [s] and then [ls'], after empty cases *)
+Inductive reaches : labeled_statements -> statement -> labeled_statements -> Prop :=
+| reaches_here o s ls : reaches (LScons o s ls) s ls
+| reaches_skip o ls s ls' : reaches ls s ls' -> reaches (LScons o Sskip ls) s ls'.
+
+Lemma case_labels_reaches zs s r : zs <> [] -> reaches (case_labels zs s r) s r.
+Proof.
+  induction zs as [| z zs IH]; intros Hne; [congruence |].
+  destruct zs as [| z' zs]; simpl; [constructor |].
+  apply reaches_skip. apply IH. discriminate.
+Qed.
+
+Lemma case_labels_found zs s r z :
+  In z zs -> exists ls, select_switch_case z (case_labels zs s r) = Some ls /\ reaches ls s r.
+Proof.
+  induction zs as [| z0 zs IH]; intros Hin; [contradiction |].
+  destruct zs as [| z1 zs].
+  - destruct Hin as [<- | []]. simpl. rewrite zeq_true.
+    eexists. split; [reflexivity | constructor].
+  - change (case_labels (z0 :: z1 :: zs) s r)
+      with (LScons (Some z0) Sskip (case_labels (z1 :: zs) s r)).
+    simpl select_switch_case. destruct (zeq z0 z) as [-> | Hne].
+    + eexists. split; [reflexivity |]. apply reaches_skip.
+      exact (case_labels_reaches (z1 :: zs) s r ltac:(discriminate)).
+    + apply IH. destruct Hin as [-> | Hin]; [congruence | exact Hin].
+Qed.
+
+Lemma case_labels_other zs s r z :
+  ~ In z zs -> select_switch_case z (case_labels zs s r) = select_switch_case z r.
+Proof.
+  induction zs as [| z0 zs IH]; intros Hnin; [reflexivity |].
+  assert (Hne : z0 <> z) by (intros ->; apply Hnin; now left).
+  destruct zs as [| z1 zs].
+  - simpl. rewrite zeq_false by exact Hne. reflexivity.
+  - change (case_labels (z0 :: z1 :: zs) s r)
+      with (LScons (Some z0) Sskip (case_labels (z1 :: zs) s r)).
+    simpl select_switch_case. rewrite zeq_false by exact Hne.
+    apply IH. intros Hin. apply Hnin. now right.
+Qed.
+
+Lemma case_labels_default zs s r :
+  select_switch_default (case_labels zs s r) = select_switch_default r.
+Proof.
+  induction zs as [| z0 zs IH]; [reflexivity |].
+  destruct zs as [| z1 zs]; [reflexivity |].
+  change (case_labels (z0 :: z1 :: zs) s r)
+    with (LScons (Some z0) Sskip (case_labels (z1 :: zs) s r)).
+  simpl select_switch_default. exact IH.
+Qed.
+
+(* The cases of the groups [rest], then the default case [d] *)
+Definition emit (rest : list (list Z * statement)) (d : statement) : labeled_statements :=
+  fold_right (fun g ls => case_labels (fst g) (snd g) ls) (LScons None d LSnil) rest.
+
+Lemma emit_cons zs s rest d : emit ((zs, s) :: rest) d = case_labels zs s (emit rest d).
+Proof. reflexivity. Qed.
+
+Lemma emit_found rest d z zs s :
+  NoDup (flat_map fst rest) -> In (zs, s) rest -> In z zs ->
+  exists ls ls', select_switch_case z (emit rest d) = Some ls /\ reaches ls s ls'.
+Proof.
+  induction rest as [| [zs0 s0] rest IH]; intros Hnd Hin Hz; [contradiction |].
+  simpl in Hnd. rewrite emit_cons.
+  destruct (in_dec Z.eq_dec z zs0) as [Hz0 | Hz0].
+  - destruct Hin as [Heq | Hin].
+    + injection Heq as -> ->.
+      destruct (case_labels_found zs s (emit rest d) z Hz0) as (ls & Hls & Hr). eauto.
+    + exfalso. apply (NoDup_app_not_in _ _ z Hnd Hz0). apply in_flat_map. exists (zs, s). auto.
+  - rewrite case_labels_other by exact Hz0.
+    destruct Hin as [Heq | Hin]; [injection Heq as -> ->; contradiction |].
+    apply IH; auto. eapply NoDup_app_remove_l; eauto.
+Qed.
+
+Lemma emit_default rest d z :
+  ~ In z (flat_map fst rest) -> select_switch z (emit rest d) = LScons None d LSnil.
+Proof.
+  intros Hnin. unfold select_switch.
+  assert (Hcase : select_switch_case z (emit rest d) = None).
+  { induction rest as [| [zs0 s0] rest IH]; [reflexivity |].
+    simpl in Hnin. rewrite emit_cons.
+    rewrite case_labels_other; [apply IH |]; intros Hin; apply Hnin; apply in_or_app; auto. }
+  rewrite Hcase. clear Hnin Hcase.
+  induction rest as [| [zs0 s0] rest IH]; [reflexivity |].
+  rewrite emit_cons, case_labels_default. exact IH.
+Qed.
+
+(* The switch on the key of the first case with the key [z] runs its body *)
+Lemma select_switch_labeled l z s :
+  first_key l z s -> exists ls, reaches (select_switch z (labeled l)) s ls.
+Proof.
+  intros Hk. unfold labeled.
+  pose proof (first_cases_in l [] z s Hk (fun H => H)) as Hin.
+  destruct (first_cases_keys l []) as [Hnd _].
+  pose proof (first_cases_length l []) as Hlen.
+  destruct (group_cases_spec (length l) (first_cases [] l) Hlen) as [Hperm Hgrp].
+  set (gs := group_cases (length l) (first_cases [] l)) in *.
+  destruct (Hgrp z s Hin) as (zs & Hzs & Hz).
+  destruct (pick_max gs) as (d & rest & Hpick); [intros Hgs; rewrite Hgs in Hzs; contradiction |].
+  rewrite Hpick. fold (emit rest d).
+  destruct (pick_spec _ _ _ _ Hpick) as (zd & Hp).
+  assert (Hnd' : NoDup (zd ++ flat_map fst rest)).
+  { change (zd ++ flat_map fst rest) with (flat_map fst ((zd, d) :: rest)).
+    eapply Permutation_NoDup; [| exact Hnd]. rewrite <- Hp. symmetry. exact Hperm. }
+  apply (Permutation_in _ Hp) in Hzs. destruct Hzs as [Heq | Hzs].
+  - injection Heq as -> ->. exists LSnil. rewrite emit_default; [constructor |].
+    exact (NoDup_app_not_in _ _ z Hnd' Hz).
+  - destruct (emit_found rest d z zs s (NoDup_app_remove_l _ _ Hnd') Hzs Hz)
+      as (ls & ls' & Hsel & Hr).
+    exists ls'. unfold select_switch. rewrite Hsel. exact Hr.
 Qed.
 
 Lemma first_key_single z0 s0 z s : first_key [(z0, s0)] z s -> s0 = s.

@@ -1,0 +1,177 @@
+#!/usr/bin/env sh
+# The tests of the certirocq command, on small programs of the benchmarks
+# (Programs.v) and on benchmarks of tests/lib (Benchmarks.v), loaded compiled (a .vo,
+# or a module of the load path) or interpreted (source/Programs.v, without a .vo):
+#
+# - the values that `certirocq eval` prints, against expected/eval_NAME.txt;
+# - the output of `certirocq check`, against expected/check_NAME.txt;
+# - the executables that `certirocq compile` builds, in several variants
+#   (optimization levels, CPS, CompCert, --verified), which must run;
+# - the options that it refuses.
+#
+# The dune rule sets CERTIROCQ, the command, and FLAGS, the -Q options mapping the
+# theories of the plugins, which the command passes to Rocq. With UPDATE=1, the
+# script writes the expected outputs instead of comparing with them. The tests of
+# CompCert are skipped when ccomp is not in the PATH.
+
+set -eu
+
+CERTIROCQ=${CERTIROCQ:-certirocq}
+FLAGS=${FLAGS:?FLAGS must give the -Q options of the theories of the plugins}
+UPDATE=${UPDATE:-0}
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/certirocq-cli.XXXXXX")
+trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+TOTAL=0
+PASSED=0
+FAILED=""
+
+pass() {
+    PASSED=$((PASSED + 1))
+    echo "PASS $1"
+}
+
+# Reports the failure of the test $1, with what the command printed ($2: its
+# output, $3: its errors)
+fail() {
+    FAILED="${FAILED} $1"
+    echo "FAIL $1" >&2
+    for f in "$2" "$3"; do
+        if [ -s "$f" ]; then head -c 4000 "$f" >&2; fi
+    done
+}
+
+# certirocq COMMAND ARGS...: the command, with FLAGS, output $TMP/$name.out and
+# errors $TMP/$name.err
+certirocq() {
+    subcommand=$1
+    shift
+    # shellcheck disable=SC2086 # FLAGS is a list of options
+    "$CERTIROCQ" "$subcommand" $FLAGS "$@" >"$TMP/$name.out" 2>"$TMP/$name.err"
+}
+
+# expect_output NAME EXPECTED ARGS...: certirocq ARGS... succeeds and prints
+# expected/EXPECTED.txt (which UPDATE=1 writes, unless the test is named otherwise:
+# it then compares with the output of the test EXPECTED)
+expect_output() {
+    name=$1
+    reference=$2
+    expected="expected/$reference.txt"
+    shift 2
+    TOTAL=$((TOTAL + 1))
+    cmd=$1
+    shift
+    if ! certirocq "$cmd" "$@"; then
+        fail "$name: certirocq $cmd failed" "$TMP/$name.out" "$TMP/$name.err"
+    elif [ "$UPDATE" = 1 ] && [ "$name" = "$reference" ]; then
+        cp "$TMP/$name.out" "$expected"
+        pass "$name (wrote $expected)"
+    elif cmp -s "$TMP/$name.out" "$expected"; then
+        pass "$name"
+    else
+        echo "Expected:" >"$TMP/$name.diff"
+        cat "$expected" >>"$TMP/$name.diff"
+        echo "Actual:" >>"$TMP/$name.diff"
+        cat "$TMP/$name.out" >>"$TMP/$name.diff"
+        fail "$name: the output differs from $expected" "$TMP/$name.diff" "$TMP/$name.err"
+    fi
+}
+
+# expect_program NAME LIB DEF ARGS...: certirocq compile ARGS... LIB DEF (LIB alone
+# when DEF is empty) builds an executable, which runs and exits with code 0
+expect_program() {
+    name=$1
+    lib=$2
+    def=$3
+    shift 3
+    TOTAL=$((TOTAL + 1))
+    exe="$TMP/$name"
+    if ! certirocq compile "$@" -o "$exe" "$lib" ${def:+"$def"}; then
+        fail "$name: certirocq compile failed" "$TMP/$name.out" "$TMP/$name.err"
+    elif ! "$exe" >"$TMP/$name.run" 2>&1; then
+        fail "$name: the program failed" "$TMP/$name.run" /dev/null
+    else
+        pass "$name"
+    fi
+}
+
+# expect_error NAME MESSAGE ARGS...: certirocq ARGS... fails, and its errors
+# contain MESSAGE
+expect_error() {
+    name=$1
+    message=$2
+    shift 2
+    TOTAL=$((TOTAL + 1))
+    if certirocq "$@"; then
+        fail "$name: certirocq $1 succeeded" "$TMP/$name.out" "$TMP/$name.err"
+    elif ! grep -q -F -e "$message" "$TMP/$name.out" "$TMP/$name.err"; then
+        fail "$name: the error does not say \"$message\"" "$TMP/$name.out" "$TMP/$name.err"
+    else
+        pass "$name"
+    fi
+}
+
+# Evaluation
+
+for d in demo1 demo2 list_sum clos rec_clos rec_clos2; do
+    expect_output "eval_$d" "eval_$d" eval Programs.vo "$d"
+done
+for d in vs_easy binom color; do
+    expect_output "eval_$d" "eval_$d" eval CertiRocq.Tests.cli.Benchmarks "$d"
+done
+# The verified pipeline, with its own representation of booleans, gives the same value
+expect_output eval_verified_demo2 eval_demo2 eval --verified Programs.vo demo2
+# Interpreted, the value is printed with the notations of the file
+expect_output eval_source_demo1 eval_source_demo1 eval source/Programs.v demo1
+
+# Checking
+
+expect_output check_Programs check_Programs check Programs.vo
+expect_output check_source_Programs check_source_Programs check source/Programs.v
+# The declarations checked (--scope): only those of the library, the others trusted,
+# as Rocq when it compiles it; all those of its dependencies only with --quoting verified
+expect_output check_library_Programs check_Programs check --scope library Programs.vo
+expect_error check_all_metarocq "needs the verified quotation" check --scope all Programs.vo
+# The flags of the checker: Flags.v needs --eta and --type-in-type, and fails with
+# --indices-matter or --no-prop-sub-type (without --type-in-type, which does not check
+# the universes at all). The check of the environment goes on after a declaration that
+# does not typecheck, and reports all of them: without the flags, eta_fun and
+# type_in_set.
+expect_error check_Flags "while checking CertiRocq.Tests.cli.Flags.eta_fun" check Flags.vo
+expect_error check_Flags_all_errors "while checking CertiRocq.Tests.cli.Flags.type_in_set" check Flags.vo
+expect_error check_Flags_count "2 of the" check Flags.vo
+expect_output check_Flags_flags check_Flags_flags check --eta --type-in-type Flags.vo
+expect_output check_Flags_no_check_univs check_Flags_flags check --eta --no-check-univs Flags.vo
+expect_error check_Flags_indices_matter "CertiRocq.Tests.cli.Flags.index_type" check --eta --indices-matter Flags.vo
+expect_error check_Flags_prop_sub_type "while checking CertiRocq.Tests.cli.Flags.prop_type" check --eta --no-prop-sub-type Flags.vo
+
+# Compilation
+
+# The definition main, by default
+expect_program compile_main Programs.vo ""
+expect_program compile_O0 Programs.vo demo2 -O 0
+expect_program compile_cps Programs.vo rec_clos --cps
+expect_program compile_binom CertiRocq.Tests.cli.Benchmarks binom
+expect_program compile_source source/Programs.v list_sum
+
+if command -v ccomp >/dev/null 2>&1; then
+    expect_program compile_compcert Programs.vo list_sum --cc compcert
+    expect_program compile_verified Programs.vo demo1 --verified
+    expect_error eval_compcert "position-independent" eval --cc compcert Programs.vo demo1
+else
+    echo "SKIP the tests of CompCert: ccomp is not in the PATH"
+fi
+
+# Errors
+
+expect_error verified_cps "the CPS translation (--cps) is not verified" \
+    compile --verified --cps Programs.vo demo1
+expect_error verified_clang "--verified compiles the C code with CompCert" \
+    compile --verified --cc clang Programs.vo demo1
+expect_error eval_unknown "not_a_definition" eval Programs.vo not_a_definition
+expect_error load_unknown "Unable to locate library" eval CertiRocq.Tests.cli.NoSuchModule demo1
+
+if [ -n "$FAILED" ]; then
+    echo "FAIL $((TOTAL - PASSED))/$TOTAL tests of certirocq:$FAILED" >&2
+    exit 1
+fi
+echo "PASS $PASSED/$TOTAL tests of certirocq"

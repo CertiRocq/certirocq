@@ -37,6 +37,13 @@ VERNAC COMMAND EXTEND CertiRocqCCompile CLASSIFIED AS QUERY STATE opaque_access
   let opts = make_options l [] (get_name gr) in
   Certirocqc.compile_C opts gr []
   }
+| [ "CertiRocqC" "Build" cargs_list(l) global(gr) ] -> {
+  let gr = Nametab.global gr in
+  let opts = make_options l [] (get_name gr) in
+  fun ~opaque_access ->
+    let exe = Certirocqc.build_C ~opaque_access opts gr [] in
+    Feedback.msg_notice (str "Built " ++ str exe)
+  }
 | [ "CertiRocqC" "Show" "IR" cargs_list(l) global(gr) ] -> {
     let gr = Nametab.global gr in
     let opts = make_options l [] (get_name gr) in
@@ -66,14 +73,14 @@ VERNAC COMMAND EXTEND CertiRocqC_Eval CLASSIFIED AS SIDEFF
   fun ~opaque_access ->
   let gr = Nametab.global gr in
   let opts = Certirocq.make_options l cs (get_name gr) in
-  let result = Certirocq.eval_gr ~opaque_access opts gr imps in
+  let result = Certirocqc.eval_gr ~opaque_access opts gr imps in
   Feedback.msg_notice Pp.(str" = " ++ Printer.pr_constr_env (Global.env ()) Evd.empty result)
   }
 | ![ opaque_access ] [ "CertiRocqC" "Eval" cargs_list(l) global(gr) ] -> {
   fun ~opaque_access ->
   let gr = Nametab.global gr in
   let opts = Certirocq.make_options l [] (get_name gr) in
-  let result = Certirocq.eval_gr ~opaque_access opts gr [] in
+  let result = Certirocqc.eval_gr ~opaque_access opts gr [] in
   Feedback.msg_notice Pp.(str" = " ++ Printer.pr_constr_env (Global.env ()) Evd.empty result)
   }
 END
@@ -86,7 +93,7 @@ TACTIC EXTEND CertiRocqc_eval
       let sigma = Proofview.Goal.sigma gl in
       let opts = Certirocq.make_options l [] "goal" in
       let opts = Certirocq.{ opts with toplevel_name = "goal" } in
-      let c' = Certirocq.eval ~opaque_access:Library.indirect_accessor opts env sigma c [] in
+      let c' = Certirocqc.eval ~opaque_access:Library.indirect_accessor opts env sigma c [] in
       ltac_apply tac (List.map to_ltac_val [EConstr.of_constr c'])
   end }
 END

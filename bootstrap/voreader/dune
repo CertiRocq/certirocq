@@ -1,0 +1,24 @@
+; What the scripts of this directory load, without the correctness proofs:
+; dune build @bootstrap/voreader/deps
+; The theories of the reader, the plugins and the bootstrapped compiler (CertiRocqC),
+; which the certirocq command loads, are read from the build directory, and the files of the plugins that findlib loads
+; from the install directory, as in the tests of bootstrap/certirocqc (see
+; build_common.sh).
+(alias
+ (name deps)
+ (deps
+  (alias_rec %{workspace_root}/plugins/all)
+  (alias_rec %{workspace_root}/runtime/all)
+  (alias_rec %{workspace_root}/bootstrap/certirocqc/all)
+  %{bin:certirocq}
+  %{workspace_root}/bootstrap/voreader/theories/Library.vo
+  %{workspace_root}/bootstrap/voreader/theories/Decode.vo
+  %{workspace_root}/bootstrap/voreader/theories/VoFile.vo
+  %{workspace_root}/bootstrap/voreader/theories/Schemas.vo
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.toolchain:certirocq_toolchain.cmxs}
+  %{lib:rocq-certirocq.plugin:../META}
+  %{lib:rocq-certirocq-vanilla.plugin:certirocq_vanilla_plugin.cmxs}
+  %{lib:rocq-certirocq-vanilla.plugin:../META}
+  %{lib:rocq-certirocqc.plugin:certirocqc_plugin.cmxs}
+  %{lib:rocq-certirocqc.plugin:../META}))

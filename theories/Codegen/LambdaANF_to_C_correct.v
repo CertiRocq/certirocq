@@ -2711,12 +2711,48 @@ Section Correct.
         + apply Hptr. exact Hw.
     Qed.
 
+    (* A constant returned at once is returned without a variable *)
+    Lemma constr_halt_correct rho (x : var) t ord (c : fuel) r :
+      ctor_rep_of cenv t = Ret (Constant ord) ->
+      (to_nat c <= 1)%nat -> r = OOT \/ r = Res (Vconstr t []) ->
+      exp_correct rho (Econstr x t [] (Ehalt x)) c r 1.
+    Proof.
+      intros Hrep Hc1 Hr i st s le h m Hc Hi Htr Hinv Huse Hexp.
+      cbn [trans] in Htr. rewrite (ctor_rep_of_at _ unboxed _ _ _ Hrep) in Htr. cbn [returns] in Htr. rewrite Pos.eqb_refl in Htr.
+      apply Ret_inj in Htr. subst s.
+      destruct (leave_correct i st rho (Econstr x t [] (Ehalt x)) le h m Hinv)
+        as (m1 & Hrun & Hti & Hk & Hstep & Hloc).
+      destruct (free_locals h m1 Hloc Hti) as (m2 & Hfree & Hti2 & Hk2 & Hstep2).
+      set (w := Vlong (Int64.repr (constant_value ord))).
+      assert (Hrun2 : forall k0 k, is_call_cont k0 -> cont_ok k0 k ->
+                 runs_for (to_nat c + 1) (depth (Econstr x t [] (Ehalt x)))
+                          (Clight.State fn (seq (leave st) (Sreturn (Some (const (constant_value ord) tvalue))))
+                                        k lenv le m)
+                          (Returnstate w k0 m2)).
+      { intros k0 k Hk0 Hcont.
+        apply runs_for_le with (c := 0%nat) (slack := 0%nat); [| cbn [depth]; lia].
+        apply runs_for_star.
+        eapply star_trans; [apply seq_star; exact Hrun | | reflexivity].
+        rewrite <- (cont_ok_call_cont k0 k Hk0 Hcont).
+        eapply star_return; [apply eval_const | | exact Hfree].
+        rewrite Hreturn. apply sem_cast_word; reflexivity. }
+      right. destruct Hr as [-> | ->].
+      - intros k0 k Hk0 Hcont. eexists. exact (Hrun2 k0 k Hk0 Hcont).
+      - exists w, h, m2. split; [| split; [| split; [exact Hti2 |]]].
+        + exact Hrun2.
+        + assert (Hv : val_rel i h m (Vconstr t []) w) by (constructor; exact Hrep).
+          eapply val_rel_mono with (k := i); [lia |].
+          eapply val_rel_kept; [exact Hk2 |]. eapply val_rel_kept; [exact Hk | exact Hv].
+        + eapply step_ok_trans; eauto.
+    Qed.
+
     Lemma constr_correct rho (x : var) t (ys : list var) e vs (c : fuel) r :
+      (forall ord, ctor_rep_of cenv t = Ret (Constant ord) -> ys = [] -> returns x e = false) ->
       get_list ys rho = Some vs ->
       exp_correct (M.set x (Vconstr t vs) rho) e c r 0 ->
       exp_correct rho (Econstr x t ys e) c r 1.
     Proof.
-      intros Hvs IH i st s le h m Hc Hi Htr Hinv Huse Hexp.
+      intros Hconst Hvs IH i st s le h m Hc Hi Htr Hinv Huse Hexp.
       pose proof Hinv as (Hm & Hs & Htm).
       pose proof (exp_ok_constr _ _ _ _ _ Hexp) as Hexp'.
       destruct (eo_bound _ _ Hexp x) as (Hxr & Hxf & Hxs & Hxfree); [constructor |].
@@ -2728,6 +2764,7 @@ Section Correct.
       - (* a constant *)
         destruct (ctor_rep_at_inv _ _ _ _ _ Hrep) as [Hrep_of | (_ & _ & _ & [=])].
         destruct ys as [| y ys]; [| discriminate].
+        rewrite (Hconst ord Hrep_of eq_refl) in Htr.
         bind_inv_as Htr s' Htr'. apply Ret_inj in Htr. subst s.
         simpl in Hvs. injection Hvs as <-.
         assert (Hr : val_rel i h m (Vconstr t []) (Vlong (Int64.repr (constant_value ord)))).
@@ -4112,7 +4149,22 @@ Section Correct.
                (fun rho e c r t => exp_correct rho e c r 1)
                (fun rho e c r t => exp_correct rho e c r 0)).
       - intros x t ys e rho rho' vs r cin cout Hys Hrho Hstep IH. subst.
-        eapply constr_correct; eauto.
+        (* a constant returned at once *)
+        assert (Hcase : (exists ord, ctor_rep_of cenv t = Ret (Constant ord) /\ ys = [] /\
+                                     e = Ehalt x) \/
+                        (forall ord, ctor_rep_of cenv t = Ret (Constant ord) -> ys = [] ->
+                                     returns x e = false)).
+        { destruct (returns x e) eqn:Hret; [| right; auto].
+          destruct e; try discriminate. simpl in Hret. apply Pos.eqb_eq in Hret. subst.
+          destruct ys; [| right; discriminate].
+          destruct (ctor_rep_of cenv t) as [? | [ord | ord n]];
+            [right; discriminate | left; eauto | right; discriminate]. }
+        destruct Hcase as [(ord & Hrep & -> & ->) | Hnot]; [| eapply constr_correct; eauto].
+        simpl in Hys. injection Hys as <-.
+        destruct (bstep_fuel_halt _ _ _ _ _ Hstep) as [Hc Hr].
+        eapply constr_halt_correct; [exact Hrep | exact Hc |].
+        destruct Hr as [-> | (v & -> & Hv)]; [now left | right].
+        rewrite M.gss in Hv. congruence.
       - intros t vs rho x n y e v0 r cin cout Hy Hn Hstep IH.
         eapply proj_correct; eauto.
       - intros y r e t cl vl rho cin n cout Hy Hcc Hfind Hstep IH.

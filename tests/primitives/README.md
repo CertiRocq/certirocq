@@ -1,8 +1,8 @@
 # Tests of the primitive integers, floats, strings and arrays
 
-Programs compiled by CertiRocq, with both plugins (`CertiRocq.Plugin` and
-`CertiRocq.VanillaPlugin`), that check the C implementations of the
-primitives (`runtime/prim_*.c`) against Rocq:
+Programs compiled by CertiRocq, with both plugins (`CertiRocq.Plugin`, also
+with the typed erasure, and `CertiRocq.VanillaPlugin`), that check the C
+implementations of the primitives (`runtime/prim_*.c`) against Rocq:
 `dune build @tests/primitives/runtest`.
 
 - `uint63/`, `sint63/`, `float/`, `string/`: Rocq's own tests of the

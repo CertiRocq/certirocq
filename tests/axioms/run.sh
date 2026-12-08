@@ -35,7 +35,7 @@ extra_files() {
 for f in $FILES
 do
     TOTAL=$((TOTAL + 1))
-    if ! run ${CCOMPILER} -o "${f}" -w -Wno-everything -O2 -fomit-frame-pointer -I"${RUNTIME}" \
+    if ! run ${CCOMPILER} -o "${f}" -w -Wno-everything -O2 -fno-omit-frame-pointer -I"${RUNTIME}" \
          main.c "${RUNTIME}/gc_stack.c" "${RUNTIME}/certirocq_gc.c" "CertiRocq.Tests.tests.${f}.c" glue.c $(extra_files "${f}"); then
         echo "FAIL ${f}: compilation failed" >&2
         exit 1

@@ -290,7 +290,7 @@ Lemma CertiRocq_pipeline_inv nid dbg p o hwt hmap w r w' :
   runState (CertiRocq_pipeline nid [] dbg o p hwt hmap) o w = (compM.Ret r, w') ->
   let p_er := erase_program [] (erasure_config o) (lbox_optimizations o) (Pipeline_utils.inductives_mapping o) p hwt hmap in
   let ie := inductive_env_east p_er.1 in
-  find_axioms [] [] p_er.1 = [] /\
+  find_axioms [] (program_deps p_er) [] p_er.1 = [] /\
   check_wf_eprogram (certirocq_check_flags false) p_er /\
   exists e_anf data log,
     anf.convert_top_anf fun_fun_tag default_ctor_tag (M.empty _) default_ind_tag nid []
@@ -314,7 +314,7 @@ Proof.
     | context [if dbg then _ else _] => destruct dbg
     | context [debug o] => destruct (debug o)
     | context [Pipeline_utils.time o] => destruct (Pipeline_utils.time o)
-    | context [find_axioms ?a ?b ?c] => destruct (find_axioms a b c) eqn:hax; [|discriminate heq]
+    | context [find_axioms ?a ?b ?c ?d] => destruct (find_axioms a b c d) eqn:hax; [|discriminate heq]
     | context [check_wf_eprogram ?f ?p] =>
       destruct (check_wf_eprogram f p) eqn:hwf; [|discriminate heq]
     | context [anf.convert_top_anf ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j] =>
@@ -583,8 +583,8 @@ Qed.
 
 (** ** Totality: the pipeline does not fail on programs without axioms nor primitive arrays *)
 
-Lemma find_axioms_no_axioms {efl : EEnvFlags} (Σ : EAst.global_context) acc :
-  has_axioms = false -> wf_glob Σ -> find_axioms [] acc Σ = acc.
+Lemma find_axioms_no_axioms {efl : EEnvFlags} (Σ : EAst.global_context) used acc :
+  has_axioms = false -> wf_glob Σ -> find_axioms [] used acc Σ = acc.
 Proof.
   intros hax wfΣ. induction wfΣ as [|kn d Σ _ IH hd _] in acc |- *; cbn => //.
   destruct d as [[[]]|]; cbn in hd |- * => //. now rewrite hax in hd.
@@ -612,7 +612,7 @@ Lemma CertiRocq_pipeline_succeeds nid dbg p o hwt hmap w :
   direct o = true ->
   let p_er := erase_program [] (erasure_config o) (lbox_optimizations o) (Pipeline_utils.inductives_mapping o) p hwt hmap in
   let ie := inductive_env_east p_er.1 in
-  find_axioms [] [] p_er.1 = [] ->
+  find_axioms [] (program_deps p_er) [] p_er.1 = [] ->
   check_wf_eprogram (certirocq_check_flags false) p_er ->
   forall e_anf data,
     anf.convert_top_anf fun_fun_tag default_ctor_tag (M.empty _) default_ind_tag nid []

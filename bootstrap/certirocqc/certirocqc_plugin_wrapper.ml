@@ -14,10 +14,19 @@ let msg_info s =
   Feedback.msg_info (str s)
   
 let _ = Callback.register "rocq_msg_info" msg_info
-let user_error s = 
-  CErrors.user_err (str (Caml_bytestring.caml_string_of_bytestring s))
-  
+(* The compiled code calls it on a thread of its own, where an exception would not be
+   caught: the error is raised once the code has returned *)
+let error = ref None
+
+let user_error s =
+  if !error = None then error := Some (Caml_bytestring.caml_string_of_bytestring s)
+
 let _ = Callback.register "rocq_user_error" user_error
+
+let raise_error () =
+  match !error with
+  | None -> ()
+  | Some s -> error := None; CErrors.user_err (str s)
 
 let msg_debug s = 
   Feedback.msg_debug (str (Caml_bytestring.caml_string_of_bytestring s))
@@ -192,10 +201,16 @@ let compile opts prog =
   let opts = fix_opts opts in
   (* let pretty= Pretty.print_program false (Obj.magic (Caml_nat.nat_of_caml_int 100)) (Obj.magic prog) in *)
   (* let _ = info (Caml_bytestring.caml_string_of_bytestring (Obj.magic pretty)) in *)
-  let prog = fix_quoted_program prog in
-  info "Fixed quoted program";
+  (* A raw program, from the verified quoter, is already in the representation of the
+     compiled code, which reads it as it is (certirocqc_wrapper.c) *)
+  let prog =
+    if Plugin_utils.is_raw_program prog then prog
+    else (let prog = fix_quoted_program (Plugin_utils.ml_program prog) in
+          info "Fixed quoted program"; prog) in
   (* time (str"Compilation with bootstrapped compiler") *)
+  error := None;
   let res = certirocq_pipeline opts prog in
   info "Certirocq pipeline ran";
+  raise_error ();
   (* print_obj 10 (Obj.repr (fst res)); *)
   res

@@ -37,33 +37,37 @@
   %{read-lines:compiler_theories}
   (glob_files %{workspace_root}/plugins/plugin/*.vo)
   %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.toolchain:certirocq_toolchain.cmxs}
   %{lib:rocq-certirocq.plugin:../META})
  (action
   (system
    "rocq c -Q %{workspace_root}/theories CertiRocq -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q compiler CertiRocq.CertiRocqC.Compiler compile.v")))
 
-; C identifiers cannot contain Greek letters, nor can foreign stubs have dots in their
-; names
+; Foreign stubs cannot have dots in their names
 (rule
- (targets certirocqc_compiler.c)
- (deps ../certirocqc/unicode.sed CertiRocq.CertiRocqC.Compiler.CertiRocqC.certirocqc.c)
- (action
-  (with-stdout-to
-   %{targets}
-   (run sed -f ../certirocqc/unicode.sed CertiRocq.CertiRocqC.Compiler.CertiRocqC.certirocqc.c))))
+ (copy CertiRocq.CertiRocqC.Compiler.CertiRocqC.certirocqc.c certirocqc_compiler.c))
 
 (rule
- (targets certirocqc_glue.c)
- (deps ../certirocqc/unicode.sed glue.c)
- (action
-  (with-stdout-to
-   %{targets}
-   (run sed -f ../certirocqc/unicode.sed glue.c))))
+ (copy glue.c certirocqc_glue.c))
 
 (copy_files# ../../runtime/{gc_stack,certirocq_gc,prim_floats,prim_string,prim_int63,rocq_c_ffi}.c)
 
 (rocq.pp
  (modules g_certirocqc))
+
+; gcc's tracking of where variables live, for the debugging information of -g, grows
+; faster than linearly with the size of a function. The top-level function of the
+; generated C is large at -O 2 (it builds the lifted literals): gcc compiled the checker
+; in 45 min in the CI with it, and in half a minute without it here (clang too).
+; -fno-var-tracking-assignments turns it off and keeps the rest of -g; clang has no
+; such option and needs none.
+(rule
+ (targets gcc_cflags.sexp)
+ (action
+  (with-stdout-to
+   %{targets}
+   (system
+    "if %{cc} --version 2>/dev/null | grep -q 'Free Software Foundation'; then echo '(-fno-var-tracking-assignments)'; else echo '()'; fi"))))
 
 (library
  (name certirocqc_plugin)
@@ -81,10 +85,12 @@
   ; The generated code stores function pointers in values, without casts
   (flags
    (:standard
-    -fomit-frame-pointer
+    ; Kept for profiling; a released version should use -fomit-frame-pointer
+    -fno-omit-frame-pointer
     -w
     -Wno-int-conversion
-    -Wno-incompatible-pointer-types))
+    -Wno-incompatible-pointer-types
+    (:include gcc_cflags.sexp)))
   (include_dirs ../../runtime)))
 
 ; The test, with the theories and the plugins of the build directory, as above
@@ -99,6 +105,7 @@
   (glob_files %{workspace_root}/plugins/plugin/*.vo)
   (glob_files %{workspace_root}/plugins/cplugin/*.vo)
   %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.toolchain:certirocq_toolchain.cmxs}
   %{lib:rocq-certirocq.plugin:../META}
   %{lib:rocq-certirocq-vanilla.plugin:certirocq_vanilla_plugin.cmxs}
   %{lib:rocq-certirocq-vanilla.plugin:../META}

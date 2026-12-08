@@ -99,6 +99,7 @@
  (libraries
   rocq-runtime.plugins.ltac
   rocq-metarocq-template.extractable
+  rocq-certirocq.toolchain
   stdlib-shims
   unix)
  (foreign_stubs

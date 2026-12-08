@@ -243,23 +243,188 @@ with assigns_ls (i : ident) (ls : labeled_statements) : bool :=
   | LScons _ s ls' => assigns i s || assigns_ls i ls'
   end.
 
+(** * Equality of statements *)
+
+(* These comparisons are [true] only of equal terms. They are [false] of floats and
+   builtins, which the translation does not put in the cases of a switch. *)
+
+Definition option_beq {A} (f : A -> A -> bool) (a b : option A) : bool :=
+  match a, b with
+  | None, None => true
+  | Some x, Some y => f x y
+  | _, _ => false
+  end.
+
+Definition attr_beq (a b : attr) : bool :=
+  Bool.eqb (attr_volatile a) (attr_volatile b) &&
+  option_beq N.eqb (attr_alignas a) (attr_alignas b).
+
+Definition intsize_beq (a b : intsize) : bool :=
+  match a, b with
+  | I8, I8 | I16, I16 | I32, I32 | IBool, IBool => true
+  | _, _ => false
+  end.
+
+Definition signedness_beq (a b : signedness) : bool :=
+  match a, b with
+  | Signed, Signed | Unsigned, Unsigned => true
+  | _, _ => false
+  end.
+
+Definition floatsize_beq (a b : floatsize) : bool :=
+  match a, b with
+  | F32, F32 | F64, F64 => true
+  | _, _ => false
+  end.
+
+Definition callconv_beq (a b : calling_convention) : bool :=
+  option_beq Z.eqb (cc_vararg a) (cc_vararg b) &&
+  Bool.eqb (cc_unproto a) (cc_unproto b) && Bool.eqb (cc_structret a) (cc_structret b).
+
+Fixpoint type_beq (a b : type) : bool :=
+  match a, b with
+  | Tvoid, Tvoid => true
+  | Tint n g t, Tint n' g' t' => intsize_beq n n' && signedness_beq g g' && attr_beq t t'
+  | Tlong g t, Tlong g' t' => signedness_beq g g' && attr_beq t t'
+  | Tfloat n t, Tfloat n' t' => floatsize_beq n n' && attr_beq t t'
+  | Tpointer u t, Tpointer u' t' => type_beq u u' && attr_beq t t'
+  | Tarray u n t, Tarray u' n' t' => type_beq u u' && Z.eqb n n' && attr_beq t t'
+  | Tfunction us u c, Tfunction us' u' c' =>
+    (fix go (l l' : list type) : bool :=
+       match l, l' with
+       | [], [] => true
+       | v :: l, v' :: l' => type_beq v v' && go l l'
+       | _, _ => false
+       end) us us' && type_beq u u' && callconv_beq c c'
+  | Tstruct i t, Tstruct i' t' | Tunion i t, Tunion i' t' => Pos.eqb i i' && attr_beq t t'
+  | _, _ => false
+  end.
+
+Definition unop_beq (a b : unary_operation) : bool :=
+  match a, b with
+  | Onotbool, Onotbool | Onotint, Onotint | Oneg, Oneg | Oabsfloat, Oabsfloat => true
+  | _, _ => false
+  end.
+
+Definition binop_beq (a b : binary_operation) : bool :=
+  match a, b with
+  | Oadd, Oadd | Osub, Osub | Omul, Omul | Odiv, Odiv | Omod, Omod
+  | Oand, Oand | Oor, Oor | Oxor, Oxor | Oshl, Oshl | Oshr, Oshr
+  | Oeq, Oeq | One, One | Olt, Olt | Ogt, Ogt | Ole, Ole | Oge, Oge => true
+  | _, _ => false
+  end.
+
+Fixpoint expr_beq (a b : expr) : bool :=
+  match a, b with
+  | Econst_int n t, Econst_int n' t' =>
+    Z.eqb (Int.unsigned n) (Int.unsigned n') && type_beq t t'
+  | Econst_long n t, Econst_long n' t' =>
+    Z.eqb (Int64.unsigned n) (Int64.unsigned n') && type_beq t t'
+  | Evar i t, Evar i' t' | Etempvar i t, Etempvar i' t' => Pos.eqb i i' && type_beq t t'
+  | Ederef a t, Ederef a' t' | Eaddrof a t, Eaddrof a' t' | Ecast a t, Ecast a' t' =>
+    expr_beq a a' && type_beq t t'
+  | Eunop o a t, Eunop o' a' t' => unop_beq o o' && expr_beq a a' && type_beq t t'
+  | Ebinop o a1 a2 t, Ebinop o' a1' a2' t' =>
+    binop_beq o o' && expr_beq a1 a1' && expr_beq a2 a2' && type_beq t t'
+  | Efield a f t, Efield a' f' t' => expr_beq a a' && Pos.eqb f f' && type_beq t t'
+  | Esizeof u t, Esizeof u' t' | Ealignof u t, Ealignof u' t' => type_beq u u' && type_beq t t'
+  | _, _ => false
+  end.
+
+Fixpoint exprs_beq (l l' : list expr) : bool :=
+  match l, l' with
+  | [], [] => true
+  | a :: l, a' :: l' => expr_beq a a' && exprs_beq l l'
+  | _, _ => false
+  end.
+
+Fixpoint stmt_beq (s s' : statement) : bool :=
+  match s, s' with
+  | Sskip, Sskip | Sbreak, Sbreak | Scontinue, Scontinue => true
+  | Sassign a b, Sassign a' b' => expr_beq a a' && expr_beq b b'
+  | Sset i a, Sset i' a' => Pos.eqb i i' && expr_beq a a'
+  | Scall r f l, Scall r' f' l' => option_beq Pos.eqb r r' && expr_beq f f' && exprs_beq l l'
+  | Ssequence a b, Ssequence a' b' | Sloop a b, Sloop a' b' => stmt_beq a a' && stmt_beq b b'
+  | Sifthenelse c a b, Sifthenelse c' a' b' => expr_beq c c' && stmt_beq a a' && stmt_beq b b'
+  | Sreturn r, Sreturn r' => option_beq expr_beq r r'
+  | Sswitch a ls, Sswitch a' ls' =>
+    expr_beq a a' &&
+    (fix go (ls ls' : labeled_statements) : bool :=
+       match ls, ls' with
+       | LSnil, LSnil => true
+       | LScons z s ls, LScons z' s' ls' => option_beq Z.eqb z z' && stmt_beq s s' && go ls ls'
+       | _, _ => false
+       end) ls ls'
+  | Slabel l a, Slabel l' a' => Pos.eqb l l' && stmt_beq a a'
+  | Sgoto l, Sgoto l' => Pos.eqb l l'
+  | _, _ => false
+  end.
+
 (** * Case analysis *)
 
-(* A switch with a case for each element of the list. The last one is the default case. *)
-Fixpoint labeled (cases : list (Z * statement)) : labeled_statements :=
+(* The cases are grouped by body: a group is printed once, under the labels of all its
+   cases ([case 1: case 4: s]), which C compilers need for large tables. On arm64 a
+   conditional branch reaches 1 MB, and CompCert does not compile a longer one. The cases
+   of the translation never fall through, so their order does not matter. *)
+
+(* The cases without those whose key an earlier case has *)
+Fixpoint first_cases (seen : list Z) (cases : list (Z * statement)) : list (Z * statement) :=
   match cases with
-  | [] => LSnil
+  | [] => []
   | (z, s) :: cases' =>
-    match cases' with
-    | [] => LScons None s LSnil
-    | _ => LScons (Some z) s (labeled cases')
+    if existsb (Z.eqb z) seen then first_cases seen cases'
+    else (z, s) :: first_cases (z :: seen) cases'
+  end.
+
+(* The keys of each body, in the order of their first case. [fuel] is at least the
+   number of cases. *)
+Fixpoint group_cases (fuel : nat) (cases : list (Z * statement)) : list (list Z * statement) :=
+  match fuel, cases with
+  | S fuel', (z, s) :: cases' =>
+    let '(same, other) := partition (fun c => stmt_beq (snd c) s) cases' in
+    (z :: map fst same, s) :: group_cases fuel' other
+  | _, _ => []
+  end.
+
+Definition max_keys (groups : list (list Z * statement)) : nat :=
+  fold_right (fun g n => Nat.max (length (fst g)) n) 0%nat groups.
+
+(* The body of the last group with [n] keys, and the other groups *)
+Fixpoint pick (n : nat) (groups : list (list Z * statement))
+  : option (statement * list (list Z * statement)) :=
+  match groups with
+  | [] => None
+  | g :: groups' =>
+    match pick n groups' with
+    | Some (d, rest) => Some (d, g :: rest)
+    | None => if Nat.eqb (length (fst g)) n then Some (snd g, groups') else None
     end
   end.
 
+(* A case for each key, all but the last one empty *)
+Fixpoint case_labels (zs : list Z) (s : statement) (rest : labeled_statements)
+  : labeled_statements :=
+  match zs with
+  | [] => rest
+  | [z] => LScons (Some z) s rest
+  | z :: zs' => LScons (Some z) Sskip (case_labels zs' s rest)
+  end.
+
+(* A switch with a case for the first element of the list with each key. The group with
+   the most keys is the default case, without labels: with one case for each body, the
+   last case. *)
+Definition labeled (cases : list (Z * statement)) : labeled_statements :=
+  let groups := group_cases (length cases) (first_cases [] cases) in
+  match pick (max_keys groups) groups with
+  | Some (d, rest) =>
+    fold_right (fun g ls => case_labels (fst g) (snd g) ls) (LScons None d LSnil) rest
+  | None => LSnil
+  end.
+
 Definition switch (a : expr) (cases : list (Z * statement)) : statement :=
-  match cases with
-  | [(_, s)] => s
-  | _ => Sswitch a (labeled cases)
+  match labeled cases with
+  | LScons None s LSnil => s
+  | ls => Sswitch a ls
   end.
 
 (* [blocks]: the cases of constructors with arguments, by ordinal.
@@ -793,8 +958,13 @@ Section Translation.
         | Constant ordinal =>
           match ys with
           | [] =>
-            s <- trans st e' ;;
-            ret (Sset x (const (constant_value ordinal) tvalue) ;;; s)
+            (* the constant is returned without a variable, so that the cases of a
+               switch that return the same constant are the same *)
+            if returns x e' then
+              ret (leave st ;;; Sreturn (Some (const (constant_value ordinal) tvalue)))
+            else
+              s <- trans st e' ;;
+              ret (Sset x (const (constant_value ordinal) tvalue) ;;; s)
           | _ => Err ("Codegen: constructor " ++ show_pos t ++ " takes no arguments")
           end
         | Block ordinal n =>

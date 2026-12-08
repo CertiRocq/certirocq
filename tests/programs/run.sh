@@ -31,7 +31,7 @@ run_variant() {
 
     TOTAL=$((TOTAL + 1))
 
-    if ! run ${CCOMPILER} -o "${exe}" -w -Wno-everything -O2 -fomit-frame-pointer -I"${RUNTIME}" \
+    if ! run ${CCOMPILER} -o "${exe}" -w -Wno-everything -O2 -fno-omit-frame-pointer -I"${RUNTIME}" \
          "${f}_main.c" "glue_${f}.c" "${RUNTIME}/gc_stack.c" "${RUNTIME}/certirocq_gc.c" "CertiRocq.Tests.tests.${exe}.c"; then
         echo "FAIL ${exe}: compilation failed" >&2
         exit 1

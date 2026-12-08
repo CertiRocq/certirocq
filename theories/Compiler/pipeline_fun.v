@@ -31,7 +31,7 @@ Lemma CertiRocq_pipeline_fun_inv nid p o hwt hmap w r w' :
   runState (CertiRocq_pipeline_fun nid [] o p hwt hmap) o w = (compM.Ret r, w') ->
   let p_er := erase_program [] (erasure_config o) (lbox_optimizations o) (Pipeline_utils.inductives_mapping o) p hwt hmap in
   let ie := inductive_env_east p_er.1 in
-  find_axioms [] [] p_er.1 = [] /\
+  find_axioms [] (program_deps p_er) [] p_er.1 = [] /\
   check_wf_eprogram (certirocq_check_flags false) p_er /\
   exists e_anf data log,
     convert_fun_anf fun_fun_tag default_ctor_tag (M.empty _) default_ind_tag nid []
@@ -56,7 +56,7 @@ Proof.
     match type of heq with
     | context [debug o] => destruct (debug o)
     | context [Pipeline_utils.time o] => destruct (Pipeline_utils.time o)
-    | context [find_axioms ?a ?b ?c] => destruct (find_axioms a b c) eqn:hax; [|discriminate heq]
+    | context [find_axioms ?a ?b ?c ?d] => destruct (find_axioms a b c d) eqn:hax; [|discriminate heq]
     | context [check_wf_eprogram ?f ?p] =>
       destruct (check_wf_eprogram f p) eqn:hwf; [|discriminate heq]
     | context [convert_fun_anf ?a ?b ?c ?d ?e ?f ?g ?h ?i] =>
