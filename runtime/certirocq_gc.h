@@ -25,20 +25,45 @@ static inline _Bool certirocq_is_ptr(value x)
    for a collection of all of generation i (the words of its blocks and of its
    remembered set): so each generation k >= 1 has room for all of generation
    k - 1. certirocq_alloc_old keeps that true: it allocates n words in the
-   first generation k >= 1 that still has room for all of generation k - 1
-   afterwards, creating k if needed (with the size the collector would give
-   it, RATIO times that of k - 1, and possibly leaving lower generations
-   uncreated). It returns NULL if there is none. The caller writes the header
-   at the address returned, then initialises the n - 1 words that follow it
-   before anything can collect. A pointer from such a block to a value of a
-   younger generation must be written with mutable_update, as for any older
-   block. */
+   first generation k >= 1 that, empty, has room for them and for all of
+   generation k - 1, creating it if needed (with the size the collector would
+   give it, RATIO times that of k - 1).
+
+   First it collects generations 0 to k - 1 (certirocq_collect_younger). So
+   every value the block can point to when it is initialised is in generation
+   k or an older one: the block points to no younger generation, and the
+   remembered sets need nothing. It returns NULL, without collecting, if there
+   is no such k. The caller writes the header at the address returned, then
+   initialises the n - 1 words that follow it before anything can collect.
+
+   Both keep the invariants of CertiGraph's proof of the collector
+   (CertiGC/GCGraph.v, gc_spec.v): the generations that exist are 0 to some
+   m, generation i has NURSERY_SIZE * 2^i words (ti_size_spec), each has room
+   for all of the one below it (safe_to_copy_heap), do_generation collects a
+   generation when all the younger ones are empty, and a pointer from a block
+   to a younger generation j is in the remembered set of some generation
+   k <= j (no_unrecorded_backward_edge: a later write to the block goes
+   through mutable_update, which records it in the nursery's, k = 0). Issue
+   #234: the earlier certirocq_alloc_old could create generation k before
+   generations 1 to k - 1, and recorded a remembered-set entry for every word
+   of the block that pointed to a younger generation. */
 
 int certirocq_generation(struct thread_info *ti, value v);
 /* The generation of v, or -1 if v is not a pointer into the heap. */
 
-value *certirocq_alloc_old(struct thread_info *ti, uintnat n, int *gen);
-/* n words (the header included) in an older generation, *gen, as above. */
+void certirocq_collect_younger(struct thread_info *ti, int k, uintnat n,
+                              value *roots, uintnat nroots);
+/* Collects generations 0 to k - 1 (k >= 1), and on, as the collector does,
+   until a generation i + 1 >= k has room for all of generation i, and for n
+   more words if i + 1 = k, with roots[0..nroots) as additional roots, kept
+   alive and updated. Then every value is in generation k or an older one, and
+   the nursery is empty. */
+
+value *certirocq_alloc_old(struct thread_info *ti, uintnat n, int *gen,
+                          value *roots, uintnat nroots);
+/* n words (the header included) in an older generation, *gen, as above,
+   after collecting the younger generations, with roots[0..nroots) as
+   additional roots. */
 
 value closure_call(struct thread_info *, value, value);
 /* Applies a closure of the generated code to an argument. */

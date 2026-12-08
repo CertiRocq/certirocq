@@ -7,4 +7,4 @@
   (glob_files %{workspace_root}/runtime/*.{c,h}))
  (action
   (system
-   "%{cc} -O2 -g -Wall -Wno-unused-function -I %{workspace_root}/runtime -o test_prims test_prims.c %{workspace_root}/runtime/prim_int63.c %{workspace_root}/runtime/prim_floats.c %{workspace_root}/runtime/prim_string.c -lm && ./test_prims")))
+   "%{cc} -O2 -g -Wall -Wno-unused-function -I %{workspace_root}/runtime -o test_prims test_prims.c %{workspace_root}/runtime/prim_int63.c %{workspace_root}/runtime/prim_floats.c %{workspace_root}/runtime/prim_string.c %{workspace_root}/runtime/prim_array.c -lm && ./test_prims")))
