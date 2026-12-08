@@ -775,7 +775,7 @@ Section Properties.
      and keeps the data and the thread info *)
   Lemma new_block_repr F h fs m m0 m' tb tofs t vs ws ord :
     tinfo_wf h fs m tb tofs ->
-    ctor_rep_of cenv t = Ret (Block ord (length vs)) ->
+    ctor_rep_at cenv unboxed t (length vs) = Ret (Block ord (length vs)) ->
     0 <= ord <= max_block_ordinal -> vs <> [] ->
     Forall2 (repr_val F h m) vs ws ->
     free_start h + 8 * (Z.of_nat (length vs) + 1) <= free_end h ->

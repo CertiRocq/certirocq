@@ -118,7 +118,7 @@
 (rocq.theory
  (name CertiRocq.Plugin)
  (package rocq-certirocq)
- (modules Loader RocqMsgFFI PrimInt63 PrimFloats PrimString GMP CertiRocq)
+ (modules Loader RocqMsgFFI PrimInt63 PrimFloats PrimString PrimArray GMP CertiRocq)
  (plugins rocq-certirocq.plugin)
  (theories
   CertiRocq

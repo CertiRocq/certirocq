@@ -1,4 +1,4 @@
-# Tests of the primitive integers, floats and strings
+# Tests of the primitive integers, floats, strings and arrays
 
 Programs compiled by CertiRocq, with both plugins (`CertiRocq.Plugin` and
 `CertiRocq.VanillaPlugin`), that check the C implementations of the
@@ -15,6 +15,12 @@ primitives (`runtime/prim_*.c`) against Rocq:
   Rocq: `./import_rocq_tests.py <rocq checkout> <tag>`.
 - `Issues.v`: the reproductions of issues #186, #187 and #188.
 - `Gc.v`: the primitives that allocate, in programs that collect.
+- `Arrays.v`: primitive arrays, their literals and operations; only compiled
+  with `CertiRocq.Plugin`, after requiring `CertiRocq.Plugin.PrimArray`.
+  Rerooting, branching versions, copy on write of literals and the write
+  barrier have their own checks.
+- `RocqArrays.v`: Rocq's tests of primitive arrays
+  (`test-suite/primitive/arrays`), ported by hand, in the same program.
 - `Checks.v`: the checks; `Programs.v`: the test programs, compiled by
   `Plugin.v` and `Vanilla.v`; `run.sh` builds and runs them; `main.c` runs a
   program and prints the names of the checks that fail.

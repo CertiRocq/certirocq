@@ -235,7 +235,16 @@ Section Translate.
           | Some pv =>
             x <- get_named_str "prim" ;;
             ret (Eprim_val x pv (Eapp k kon_tag (x :: nil)))
-          | None => failwith "Unsupported primitive type (arrays)"
+          | None =>
+            (* An array literal, built like a constructor (see [array_ctor_tag]) *)
+            match p with
+            | existT _ (EPrimitive.primArrayModel {| EPrimitive.array_default := d; EPrimitive.array_value := vs |}) =>
+              x' <- get_named_str "arr" ;;
+              xs <- get_named_str_lst (map (fun _ => "x") (d :: vs)) ;;
+              ks <- get_named_str_lst (map (fun _ => "k") (d :: vs)) ;;
+              cps_cvt_args cps_cvt (d :: vs) vn (Econstr x' array_ctor_tag xs (Eapp k kon_tag (x'::nil))) xs ks
+            | _ => failwith "Unsupported primitive value"
+            end
           end
 
         (* These should not occur *)

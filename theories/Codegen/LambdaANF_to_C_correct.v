@@ -357,6 +357,24 @@ Proof.
     apply Z.leb_le in Ho. inv H. right. auto.
 Qed.
 
+(* [Econstr] builds the representation of its constructor, or the block of a primitive array *)
+Lemma ctor_rep_at_inv cenv unboxed t n r :
+  ctor_rep_at cenv unboxed t n = Ret r ->
+  ctor_rep_of cenv t = Ret r \/
+  (t = array_ctor_tag /\ n <> 0%nat /\ is_unboxed unboxed t = false /\ r = Block 0 n).
+Proof.
+  unfold ctor_rep_at. destruct (M.get t cenv) eqn:Hget; intros Hr; [now left|].
+  destruct (Pos.eqb t array_ctor_tag) eqn:Ht, (Nat.eqb n 0) eqn:Hn,
+    (is_unboxed unboxed t) eqn:Hu; cbn in Hr; try (now left).
+  right. apply Pos.eqb_eq in Ht. apply Nat.eqb_neq in Hn. injection Hr as <-. auto.
+Qed.
+
+Lemma ctor_rep_of_at cenv unboxed t n r :
+  ctor_rep_of cenv t = Ret r -> ctor_rep_at cenv unboxed t n = Ret r.
+Proof.
+  unfold ctor_rep_at, ctor_rep_of. destruct (M.get t cenv); [now auto | discriminate].
+Qed.
+
 Lemma odd_unsigned_repr z : Z.odd (Int64.unsigned (Int64.repr z)) = Z.odd z.
 Proof.
   rewrite Int64.unsigned_repr_eq.
@@ -2708,11 +2726,12 @@ Section Correct.
       cbn [trans] in Htr. bind_inv_as Htr rep Hrep.
       destruct rep as [ord | ord n].
       - (* a constant *)
+        destruct (ctor_rep_at_inv _ _ _ _ _ Hrep) as [Hrep_of | (_ & _ & _ & [=])].
         destruct ys as [| y ys]; [| discriminate].
         bind_inv_as Htr s' Htr'. apply Ret_inj in Htr. subst s.
         simpl in Hvs. injection Hvs as <-.
         assert (Hr : val_rel i h m (Vconstr t []) (Vlong (Int64.repr (constant_value ord)))).
-        { constructor. exact Hrep. }
+        { constructor. exact Hrep_of. }
         eapply outcome_after
           with (s1 := s') (le1 := PTree.set x (Vlong (Int64.repr (constant_value ord))) le)
                (h1 := h) (m1 := m);
@@ -2794,7 +2813,9 @@ Section Correct.
         { (* an unboxed constructor of an integer: no allocation *)
           set (le1 := PTree.set x (Vlong n0) (PTree.set boxedId Vfalse le)).
           assert (Hr : val_rel i h m (Vconstr t [v1]) (Vlong n0)).
-          { eapply Repr_unboxed; [exact Hrep | exact Hu | exact Hr1]. }
+          { eapply Repr_unboxed; [| exact Hu | exact Hr1].
+            destruct (ctor_rep_at_inv _ _ _ _ _ Hrep) as [Hrep_of | (_ & _ & Hu' & _)];
+              [exact Hrep_of | congruence]. }
           assert (Htm0 : tmp_inv i (LambdaANF_to_C.allocated st) rho (Econstr x t ys e)
                                  (PTree.set boxedId Vfalse le) h m).
           { apply (tmp_inv_temps i _ rho _ le);
@@ -2825,11 +2846,16 @@ Section Correct.
           - intros _. apply Hle0. discriminate.
           - intros z Hz _ _. apply Hle0. apply Hfree100. exact Hz. }
         clear Htm Hws Hrs ws Hinv. rename Htm0 into Htm.
-        destruct (ctor_rep_of_inv _ _ _ Hrep)
-          as (info & Hinfo & [(_ & _ & Hkind) | (Har & Hord_le & Hkind)]); [discriminate |].
-        assert (Hord_eq : ord = Z.of_N (ctor_ordinal info)) by congruence.
-        assert (Hnz : length vs <> 0%nat).
-        { assert (Hl : length vs = N.to_nat (ctor_arity info)) by congruence. lia. }
+        (* the block of a constructor of [cenv], or of a primitive array *)
+        assert (Hord_nz : 0 <= ord <= max_block_ordinal /\ length vs <> 0%nat).
+        { destruct (ctor_rep_at_inv _ _ _ _ _ Hrep) as [Hrep_of | (_ & Hn0 & _ & Hb)].
+          - destruct (ctor_rep_of_inv _ _ _ Hrep_of)
+              as (info & Hinfo & [(_ & _ & Hkind) | (Har & Hord_le & Hkind)]); [discriminate |].
+            injection Hkind as Hord_eq Hl. rewrite Hord_eq. lia.
+          - injection Hb as -> Hl0. unfold max_block_ordinal. lia. }
+        destruct Hord_nz as [Hord_r Hnz].
+        assert (Hrep_vs : ctor_rep_at cenv unboxed t (length vs) = Ret (Block ord (length vs))).
+        { assert (E : length vs = length ys) by (symmetry; exact Hlen). rewrite E at 1. exact Hrep. }
         assert (Hneed : alloc_need prims (Econstr x t ys e)
                         = (S (length vs) + alloc_need prims e)%nat).
         { destruct ys as [| y0 ys'].
@@ -2857,11 +2883,10 @@ Section Correct.
         { intros o Ho. eapply Mem.perm_store_1; [exact Hm0 |]. apply Hfp. lia. }
         { apply Z.divide_add_r; [exact Hfa | exists 1; reflexivity]. }
         subst hdr.
-        assert (Hord_r : 0 <= ord <= max_block_ordinal) by (rewrite Hord_eq; lia).
         assert (Hvs_nil : vs <> []) by (intros ->; apply Hnz; reflexivity).
         destruct (new_block_repr cenv unboxed ge gc_inv aborted Hgc (fun_rel i) h (cur_frames st) m m0 m'
                                  tb tofs
-                                 t vs ws ord Hwf Hrep Hord_r Hvs_nil Hrs)
+                                 t vs ws ord Hwf Hrep_vs Hord_r Hvs_nil Hrs)
           as (Hnew & Hk & Hwf'); auto.
         { lia. }
         set (h' := alloc_block h (Z.of_nat (length vs))) in *.
@@ -3596,7 +3621,8 @@ Section Correct.
               as (le1 & Hle1 & Hbr); auto.
             { rewrite Ho. change Int64.half_modulus with (max_constant_ordinal + 1). lia. }
             exists le1. split; [intros z Hz _; apply Hle1; exact Hz | exact Hbr].
-          + assert (Hr : rep = Block ord (length vs)) by congruence. subst rep.
+          + assert (Hr : rep = Block ord (length vs))
+              by (pose proof (ctor_rep_of_at cenv unboxed _ (length vs) _ Hrep); congruence). subst rep.
             destruct (ctor_rep_of_inv _ _ _ Hrep)
               as (info & Hinfo & [(_ & _ & Hkind) | (_ & Hle_ord & Hkind)]); [discriminate |].
             assert (Ho : ord = Z.of_N (ctor_ordinal info)) by congruence.
@@ -3617,7 +3643,8 @@ Section Correct.
                | ? v ord n0 Hrep' Hu Hrv | | |]; subst.
           + assert (Hr : rep = Constant ord) by congruence. subst rep.
             exfalso. eapply first_key_not_nil; eauto.
-          + assert (Hr : rep = Block ord (length vs)) by congruence. subst rep.
+          + assert (Hr : rep = Block ord (length vs))
+              by (pose proof (ctor_rep_of_at cenv unboxed _ (length vs) _ Hrep); congruence). subst rep.
             destruct (ctor_rep_of_inv _ _ _ Hrep)
               as (info & Hinfo & [(_ & _ & Hkind) | (_ & Hle_ord & Hkind)]); [discriminate |].
             assert (Ho : ord = Z.of_N (ctor_ordinal info)) by congruence.

@@ -266,7 +266,17 @@ Section ANF.
         | Some pv =>
           x <- get_named_or_reserve rname (nNamed "y"%bs) ;;
           ret (x, Eprim_val_c x pv Hole_c)
-        | None => failwith "Unsupported primitive type (arrays)"
+        | None =>
+          (* An array literal: its default value and its elements are bound to variables,
+             then the block [d; v_0; ...; v_{n-1}] is built (see [array_ctor_tag]) *)
+          match p with
+          | existT _ (EPrimitive.primArrayModel {| EPrimitive.array_default := d; EPrimitive.array_value := vs |}) =>
+            x <- get_named_or_reserve rname (nNamed "arr"%bs) ;;
+            '(yd, Cd) <- convert_anf d vm None ;;
+            '(ys, Cs) <- convert_anf_args (fun t vm => convert_anf t vm None) vs vm ;;
+            ret (x, comp_ctx_f Cd (comp_ctx_f Cs (Econstr_c x array_ctor_tag (yd :: ys) Hole_c)))
+          | _ => failwith "Unsupported primitive value"
+          end
         end
 
       (* These should not occur *)

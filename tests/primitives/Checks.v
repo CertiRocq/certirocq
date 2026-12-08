@@ -18,6 +18,8 @@ Definition bool_eqb (x y : bool) : bool :=
 
 #[export] Instance Eqb_int : Eqb int := PrimInt63.eqb.
 
+#[export] Instance Eqb_nat : Eqb nat := Nat.eqb.
+
 #[export] Instance Eqb_comparison : Eqb comparison := fun x y =>
   match x, y with
   | Eq, Eq | Lt, Lt | Gt, Gt => true

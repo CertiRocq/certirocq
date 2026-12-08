@@ -145,7 +145,7 @@ Section Relation.
       ctor_rep_of cenv t = Ret (Constant ord) ->
       repr_val F h m (Vconstr t []) (Vlong (Int64.repr (constant_value ord)))
   | Repr_block : forall t vs ord b ofs,
-      ctor_rep_of cenv t = Ret (Block ord (length vs)) ->
+      ctor_rep_at cenv unboxed t (length vs) = Ret (Block ord (length vs)) ->
       heap_objects h b (Ptrofs.unsigned ofs) ->
       8 <= Ptrofs.unsigned ofs ->
       Ptrofs.unsigned ofs + 8 * Z.of_nat (length vs) <= Ptrofs.max_unsigned ->
