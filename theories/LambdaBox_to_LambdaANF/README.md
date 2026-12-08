@@ -67,6 +67,11 @@ The CPS conversion is not yet proved correct.
   `Eproj`, and `tPrim` is translated through `trans_prim_val` (primitive arrays
   remain unsupported).
 
+- A `tCase` with a single branch (records, pairs, single-constructor types) is
+  translated without a case function: the scrutinee's fields are bound by
+  direct `Eproj`s and the branch body follows, as for a let-in (`anf_CaseProj`);
+  other cases go through a local function whose body is an `Ecase`.
+
 - Divergence is proved separately from termination. `anf_correct.v` handles
   terminating source evaluations, while `anf_divergence.v` handles source
   OOT/divergence with the additional lower-bound structure needed by the target

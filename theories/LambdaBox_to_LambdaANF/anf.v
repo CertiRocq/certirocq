@@ -92,7 +92,10 @@ Section ANF.
       | None => get_named na
       end.
 
-    (** Bind projections for a match branch *)
+    (** Bind projections for a match branch. [names] are the names of the
+        branch's binders, the last argument first (as erasure gives them:
+        [erase_context] of the branch context), like the variables: the
+        first variable is bound to the last field, [tRel 0] in the body. *)
     Definition proj_ctx (names : list name) (n : nat)
                (scrut : var) (vm : var_map) ct : anfM (exp_ctx * var_map) :=
       vars <- get_named_lst (names_lst_len names n) ;;
@@ -184,7 +187,7 @@ Section ANF.
            | None => failwith "Unregistered constructor"
            | Some ctag =>
             pats' <- go brs' (n + 1)%N ;;
-            cm <- proj_ctx (List.rev lnames) (List.length lnames) scrut vm ctag ;;
+            cm <- proj_ctx lnames (List.length lnames) scrut vm ctag ;;
             let (Cproj, vm') := cm in
             '(r, C) <- convert e vm' ;;
             ret ((ctag, app_ctx_f Cproj (C |[ Ehalt r ]|)) :: pats')
@@ -243,6 +246,22 @@ Section ANF.
           '(ys, C) <- convert_anf_args (fun t vm => convert_anf t vm None) args vm ;;
           ret (x, comp_ctx_f C (Econstr_c x c_tag ys Hole_c))
         | None => failwith ("Internal error: unregistered constructor tag")
+        end
+
+      | EAst.tCase (ind, npars) mch [(lnames, e)] =>
+        (* A single branch: the scrutinee can only evaluate to constructor 0,
+           so its fields are projected directly, without a case analysis
+           (which in ANF would have to be in a function, as it is not in tail
+           position). The result is the one of the branch body, as for a
+           let-in. *)
+        match dcon_to_tag (dcon_of_con ind 0) tgm with
+        | None => failwith "Unregistered constructor"
+        | Some ctag =>
+          '(x1, C1) <- convert_anf mch vm None ;;
+          cm <- proj_ctx lnames (List.length lnames) x1 vm ctag ;;
+          let (Cproj, vm') := cm in
+          '(r, C2) <- convert_anf e vm' rname ;;
+          ret (r, comp_ctx_f C1 (comp_ctx_f Cproj C2))
         end
 
       | EAst.tCase (ind, npars) mch brs =>
@@ -436,6 +455,7 @@ Section ANF.
     | anf_Case :
         forall S1 S2 S3 ind npars mch C1 x1 brs pats f y r vn,
           empty_case mch brs = false ->
+          List.length brs <> 1 ->
           f \in S1 ->
           y \in (S1 \\ [set f]) ->
           anf_cvt_rel (S1 \\ [set f] \\ [set y]) mch vn S2 C1 x1 ->
@@ -447,6 +467,20 @@ Section ANF.
                       (S3 \\ [set r])
                       (Efun1_c (Fcons f func_tag [y] (Ecase y pats) Fnil)
                                (comp_ctx_f C1 (Eletapp_c r f func_tag [x1] Hole_c)))
+                      r
+    | anf_CaseProj :
+        forall S1 S2 S3 ind npars mch C1 x1 lnames e vars tg C2 r vn,
+          dcon_to_tag (dcon_of_con ind 0) tgm = Some tg ->
+          anf_cvt_rel S1 mch vn S2 C1 x1 ->
+          FromList vars \subset S2 ->
+          NoDup vars ->
+          Datatypes.length vars = List.length lnames ->
+          anf_cvt_rel (S2 \\ (FromList vars)) e (vars ++ vn) S3 C2 r ->
+          anf_cvt_rel S1
+                      (EAst.tCase (ind, npars) mch [(lnames, e)])
+                      vn S3
+                      (comp_ctx_f C1
+                         (comp_ctx_f (ctx_bind_proj tg x1 vars (Datatypes.length vars)) C2))
                       r
     | anf_Fix :
         forall S1 S2 mfix idx f fnames vn fdefs,

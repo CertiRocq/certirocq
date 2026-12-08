@@ -629,34 +629,16 @@ Section Corresp.
       eexists. split; [econstructor; [assumption | exact Hx | exact Hcvt_args] | exact Hfr].
 
     - (* tCase (ind, npars) mch brs *)
-      destruct p as [ind npars]. simpl.
+      destruct p as [ind npars].
       (* Decompose wellformed:
          has_tCase && ((wf_brs && wellformed mch) && forallb brs) = true *)
       apply Bool.andb_true_iff in Hwf as [_ Hwf].
       apply Bool.andb_true_iff in Hwf as [Hwf_lhs Hwf_brs].
       apply Bool.andb_true_iff in Hwf_lhs as [Hwf_brs' Hwf_mch].
-      simpl.
-      (* An empty case: [□], as tBox *)
-      destruct (empty_case e brs) eqn:Hempty; unfold convert_anf'; simpl; rewrite Hempty.
-      { eapply bind_triple. eapply get_named_fresh.
-        intros x w. eapply return_triple.
-        intros _ s [Hx_in [_ Hfr]].
-        eexists. split; [eapply anf_Case_empty; [exact Hempty | exact Hx_in] | exact Hfr]. }
-      (* Step 1-2: allocate f and y *)
-      eapply bind_triple. eapply get_named_fresh.
-      intros f w. eapply pre_curry_l; intros Hf.
-      eapply pre_strenghtening. { intros ? ? [_ Hfr]. exact Hfr. }
-      eapply bind_triple. eapply get_named_fresh.
-      intros yv w'. eapply pre_curry_l; intros Hyv.
-      eapply pre_strenghtening. { intros ? ? [_ Hfr]. exact Hfr. }
-      (* Step 3: convert scrutinee *)
-      eapply bind_triple. { eapply IHe. apply Hwf_mch. apply Hvm. }
-      intros [x1 C1] w''. eapply pre_existential; intros S2.
-      eapply pre_curry_l; intros Hcvt_mch.
-      (* Step 4: convert branches *)
-      eapply bind_triple.
-      { eapply anf_cvt_branches_corresp; [exact X | exact Hwf_brs | | exact Hvm].
-        cbn. cbn in Hwf_brs'. unfold wf_brs in Hwf_brs'.
+      (* All the constructors of the branches are registered *)
+      assert (Hwfn : forall i, i < List.length brs ->
+                dcon_to_tag (dcon_of_con ind (N.to_nat 0 + i)) tgm <> None).
+      { cbn. cbn in Hwf_brs'. unfold wf_brs in Hwf_brs'.
         destruct lookup_inductive eqn:hli; try congruence.
         destruct p as [mib oib]. apply ReflectEq.eqb_eq in Hwf_brs'.
         rewrite <- Hwf_brs'.
@@ -667,20 +649,66 @@ Section Corresp.
         eapply nth_error_Some in hi. destruct nth_error; try congruence.
         cbn. now intros hl; specialize (hl _ eq_refl).
         Opaque bind. }
-      intros pats w'''. eapply pre_existential; intros S3.
-      eapply pre_curry_l; intros Hcvt_brs.
+      destruct brs as [| [lnames e_br] [| br2 brs']] eqn:Hbrs;
+        [| (* a single branch *) | ].
+      2:{ unfold convert_anf'. simpl.
+          destruct (dcon_to_tag (dcon_of_con ind 0) tgm) as [tg |] eqn:Htag.
+          2:{ exfalso. apply (Hwfn 0); [simpl; lia | exact Htag]. }
+          inversion X as [| ? ? IH_br _]; subst. simpl in IH_br.
+          simpl in Hwf_brs. rewrite Bool.andb_true_r in Hwf_brs.
+          (* Step 1: convert scrutinee *)
+          eapply bind_triple. { eapply IHe. apply Hwf_mch. apply Hvm. }
+          intros [x1 C1] w. eapply pre_existential; intros S2.
+          eapply pre_curry_l; intros Hcvt_mch.
+          (* Step 2: project the fields *)
+          eapply bind_triple. { eapply proj_ctx_spec. exact Hvm. }
+          intros [Cproj vm'] w2.
+          eapply pre_existential; intros vars.
+          eapply pre_curry_l; intros Hnd.
+          eapply pre_curry_l; intros Hlen.
+          eapply pre_curry_l; intros Hsub.
+          eapply pre_curry_l; intros Hctx.
+          eapply pre_curry_l; intros Hvm'.
+          (* Step 3: convert the branch body *)
+          eapply bind_triple.
+          { eapply (IH_br (List.app vars vn)); [| exact Hvm'].
+            rewrite length_app, Hlen. exact Hwf_brs. }
+          intros [r C2] w3. eapply pre_existential; intros S3.
+          eapply pre_curry_l; intros Hcvt_body.
+          eapply return_triple. intros _ s Hfr.
+          eexists. split; [| exact Hfr].
+          subst Cproj.
+          eapply anf_CaseProj; eassumption. }
+      all: clear Hbrs; simpl.
+      (* An empty case ([empty_case], so no branch): [□], as tBox *)
+      1: (unfold convert_anf'; cbn [convert_anf];
+          destruct (empty_case e []) eqn:Hempty; cbn iota beta).
+      1:{ eapply bind_triple. eapply get_named_fresh.
+          intros x w. eapply return_triple.
+          intros _ s [Hx_in [_ Hfr]].
+          eexists. split; [eapply anf_Case_empty; [exact Hempty | exact Hx_in] | exact Hfr]. }
+      (* Step 1-2: allocate f and y *)
+      all: eapply bind_triple; [eapply get_named_fresh |].
+      all: intros f w; eapply pre_curry_l; intros Hf.
+      all: eapply pre_strenghtening; [intros ? ? [_ Hfr]; exact Hfr |].
+      all: eapply bind_triple; [eapply get_named_fresh |].
+      all: intros yv w'; eapply pre_curry_l; intros Hyv.
+      all: eapply pre_strenghtening; [intros ? ? [_ Hfr]; exact Hfr |].
+      (* Step 3: convert scrutinee *)
+      all: eapply bind_triple; [eapply IHe; [apply Hwf_mch | apply Hvm] |].
+      all: intros [x1 C1] w''; eapply pre_existential; intros S2.
+      all: eapply pre_curry_l; intros Hcvt_mch.
+      (* Step 4: convert branches *)
+      all: eapply bind_triple;
+        [eapply anf_cvt_branches_corresp; [exact X | exact Hwf_brs | exact Hwfn | exact Hvm] |].
+      all: intros pats w'''; eapply pre_existential; intros S3.
+      all: eapply pre_curry_l; intros Hcvt_brs.
       (* Step 5: allocate result variable *)
-      eapply bind_triple. eapply get_named_fresh.
-      intros r w4. eapply return_triple.
-      intros _ s [Hr [_ Hfr]].
-      eexists. split; [| exact Hfr].
-      eapply anf_Case.
-      + exact Hempty.
-      + exact Hf.
-      + exact Hyv.
-      + exact Hcvt_mch.
-      + exact Hcvt_brs.
-      + exact Hr.
+      all: eapply bind_triple; [eapply get_named_fresh |].
+      all: intros r w4; eapply return_triple.
+      all: intros _ s [Hr [_ Hfr]].
+      all: eexists; split; [| exact Hfr].
+      all: eapply anf_Case; [first [reflexivity | eassumption] | cbn; lia | eassumption ..].
 
     - (* tProj p c *)
       apply Bool.andb_true_iff in Hwf as [Hwf_rest Hwf_c].

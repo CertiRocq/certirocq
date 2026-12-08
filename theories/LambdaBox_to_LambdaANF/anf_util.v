@@ -293,8 +293,19 @@ Section ANF_Val.
       + eapply Disjoint_Included_r; [exact (anf_cvt_exp_subset _ _ _ _ _ _ Hcvt1) | assumption].
     (* anf_Case *)
     - intros S0 S2 S3 ind npars mch C0 x0 brs pats f y r vn0
-             _ Hf Hy _ IH_mch _ IH_brs Hr Hdis Hdis_cm Hin.
+             _ _ Hf Hy _ IH_mch _ IH_brs Hr Hdis Hdis_cm Hin.
       inv Hin. match goal with H : ~ _ |- _ => apply H; constructor end.
+    (* anf_CaseProj: as for let-in, the result is the one of the body *)
+    - intros S0 S2 S3 ind npars mch C0 x0 lnames e vars tg C2 r vn0
+             _ Hcvt_mch _ Hsub _ _ _ IH_body Hdis Hdis_cm.
+      assert (HS2 : S2 \subset S0) by (eapply anf_cvt_exp_subset; exact Hcvt_mch).
+      eapply IH_body.
+      + rewrite FromList_app. eapply Union_Disjoint_l.
+        * eapply Disjoint_Setminus_r. reflexivity.
+        * eapply Disjoint_Included_r; [| exact Hdis].
+          eapply Included_trans; [eapply Setminus_Included | exact HS2].
+      + eapply Disjoint_Included_r; [| exact Hdis_cm].
+        eapply Included_trans; [eapply Setminus_Included | exact HS2].
     (* anf_Fix: f ∈ FromList fnames, S2 ⊆ S1 \\ FromList fnames, so f ∉ S2 *)
     - intros ? ? ? ? ? ? ? ? _ _ _ Hmfix _ Hnth Hdis Hdis_cm Hin.
       assert (Hsub_mfix : _ \subset _) by (eapply anf_cvt_mfix_subset; exact Hmfix).
@@ -1078,6 +1089,91 @@ Section AlphaEquiv.
           -- exact Henv_extra_inner.
   Qed.
 
+
+  (* Variant of [ctx_bind_proj_Forall2_compat] whose continuation is given
+     a transfer of all the variables that are not bound by the projections. *)
+  Lemma ctx_bind_proj_transfer_compat k rho1 rho2 x1 x2 ctag
+        proj_vars1 proj_vars2 e1 e2 n :
+    preord_var_env cenv PG k rho1 rho2 x1 x2 ->
+    List.length proj_vars1 = List.length proj_vars2 ->
+    NoDup proj_vars1 ->
+    NoDup proj_vars2 ->
+    ~ x1 \in FromList proj_vars1 ->
+    ~ x2 \in FromList proj_vars2 ->
+    (forall rho1' rho2' m',
+        (m' <= k)%nat ->
+        Forall2 (preord_var_env cenv PG m' rho1' rho2') proj_vars1 proj_vars2 ->
+        (forall x y, preord_var_env cenv PG k rho1 rho2 x y ->
+                     ~ x \in FromList proj_vars1 -> ~ y \in FromList proj_vars2 ->
+                     preord_var_env cenv PG m' rho1' rho2' x y) ->
+        preord_exp cenv P1 PG m' (e1, rho1') (e2, rho2')) ->
+    preord_exp cenv P1 PG k
+               (ctx_bind_proj ctag x1 proj_vars1 n |[ e1 ]|, rho1)
+               (ctx_bind_proj ctag x2 proj_vars2 n |[ e2 ]|, rho2).
+  Proof.
+    revert k rho1 rho2 x1 x2 proj_vars2 e1 e2 n.
+    induction proj_vars1 as [| a proj_vars1 IH];
+      intros k rho1 rho2 x1 x2 proj_vars2 e1 e2 n
+             Hvar Hlen Hnd1 Hnd2 Hx1 Hx2 Hexp.
+    - destruct proj_vars2; [| simpl in Hlen; congruence].
+      cbn [ctx_bind_proj app_ctx_f].
+      eapply Hexp; [lia | constructor |].
+      intros x y Hxy _ _. exact Hxy.
+    - destruct proj_vars2 as [| b proj_vars2]; [simpl in Hlen; congruence |].
+      simpl in Hlen. cbn [ctx_bind_proj app_ctx_f].
+      inversion Hnd1 as [| ? ? Ha_nin Hnd1']; subst.
+      inversion Hnd2 as [| ? ? Hb_nin Hnd2']; subst.
+      eapply preord_exp_proj_compat.
+      + eapply Hprops.
+      + eapply Hprops.
+      + exact Hvar.
+      + intros m v1 v2 Hlt Hval.
+        eapply IH.
+        * eapply preord_var_env_extend_neq.
+          -- eapply preord_var_env_monotonic. exact Hvar. lia.
+          -- intros Heq. subst. apply Hx1. now left.
+          -- intros Heq. subst. apply Hx2. now left.
+        * congruence.
+        * exact Hnd1'.
+        * exact Hnd2'.
+        * intros Hc. apply Hx1. now right.
+        * intros Hc. apply Hx2. now right.
+        * intros rho1' rho2' m' Hm' Hpv Htr.
+          eapply Hexp.
+          -- lia.
+          -- constructor; [| exact Hpv].
+             eapply Htr; [eapply preord_var_env_extend_eq; exact Hval
+                         | exact Ha_nin | exact Hb_nin].
+          -- intros x y Hxy Hx Hy.
+             eapply Htr.
+             ++ eapply preord_var_env_extend_neq.
+                ** eapply preord_var_env_monotonic. exact Hxy. lia.
+                ** intros Heq. subst. apply Hx. now left.
+                ** intros Heq. subst. apply Hy. now left.
+             ++ intros Hc. apply Hx. now right.
+             ++ intros Hc. apply Hy. now right.
+  Qed.
+
+  Lemma Forall2_preord_var_env_transfer j k rho1 rho2 rho1' rho2' vars1 vars2
+        (S1 S2 : Ensemble var) :
+    Forall2 (preord_var_env cenv PG k rho1 rho2) vars1 vars2 ->
+    Disjoint _ (FromList vars1) S1 ->
+    Disjoint _ (FromList vars2) S2 ->
+    (forall x y, preord_var_env cenv PG k rho1 rho2 x y ->
+                 ~ x \in S1 -> ~ y \in S2 ->
+                 preord_var_env cenv PG j rho1' rho2' x y) ->
+    Forall2 (preord_var_env cenv PG j rho1' rho2') vars1 vars2.
+  Proof.
+    intros HF Hd1 Hd2 Htr. induction HF as [| x y l1 l2 Hxy HF IHF].
+    - constructor.
+    - constructor.
+      + eapply Htr; [exact Hxy | |].
+        * intros Hc. eapply Hd1. constructor; [now left | exact Hc].
+        * intros Hc. eapply Hd2. constructor; [now left | exact Hc].
+      + eapply IHF.
+        * eapply Disjoint_Included_l; [| exact Hd1]. intros z Hz. now right.
+        * eapply Disjoint_Included_l; [| exact Hd2]. intros z Hz. now right.
+  Qed.
 
 (* ----------------------------------------------------------------- *)
 (** ** Alpha-Equivalence Definitions                                  *)
@@ -1888,9 +1984,12 @@ Section AlphaEquiv.
     { (* tCase (ind,npars) mch brs:
          Efun1_c (Fcons f func_tag [y] (Ecase y pats) Fnil)
                  (comp_ctx_f C_mch (Eletapp_c r f func_tag [x_mch] Hole_c)),
+         or, with a single branch,
+         comp_ctx_f C_mch (comp_ctx_f (ctx_bind_proj tg x_mch vars _) C_body),
          or, for an empty case ([empty_case]), [□] as for tBox *)
       match type of Hrel1 with context [EAst.tCase _ ?m ?b] => destruct (empty_case m b) eqn:Hempty end.
-      { inv Hrel1; try congruence. inv Hrel2; try congruence. simpl.
+      { inv Hrel1; try congruence; try discriminate.
+        inv Hrel2; try congruence; try discriminate. simpl.
         eapply preord_exp_constr_compat.
         - eapply Hprops.
         - eapply Hprops.
@@ -1910,7 +2009,99 @@ Section AlphaEquiv.
             * eapply preord_var_env_monotonic. eassumption. lia.
             * intros Heq. subst. eapply Ha. eassumption.
             * intros Heq. subst. eapply Hb. eassumption. }
-      inv Hrel1; try congruence. inv Hrel2; try congruence. simpl. rewrite <- !app_ctx_f_fuse.
+      inv Hrel1; try congruence; inv Hrel2; try congruence;
+        try match goal with
+            | H : List.length [_] <> 1 |- _ => exfalso; exact (H eq_refl)
+            end.
+      2:{ (* a single branch: the fields are projected out of the scrutinee *)
+        rewrite <- !app_ctx_f_fuse.
+        inversion X as [| ? ? IH_body _]; subst. simpl in IH_body.
+        match goal with
+        | H1 : dcon_to_tag _ _ = Some ?t1, H2 : dcon_to_tag _ _ = Some ?t2 |- _ =>
+            assert (t1 = t2) as <- by congruence
+        end.
+        eapply IHe; [lia | eassumption | eassumption | assumption | assumption
+                    | assumption | assumption | assumption
+                    | eapply preord_env_P_antimon; [exact Hglob |];
+                      eapply cmap_vars_of_monotone; intros kn Hkn;
+                      apply kn_deps_case_mch; exact Hkn
+                    |].
+        intros j rho1' rho2' Hj Hvar_x Henv' Htransfer.
+        match goal with
+        | |- preord_exp' _ _ _ _ _ (ctx_bind_proj _ _ ?v1 (Datatypes.length ?v1) |[ _ ]|, _)
+                                   (ctx_bind_proj _ _ ?v2 (Datatypes.length ?v2) |[ _ ]|, _) =>
+            replace (Datatypes.length v2) with (Datatypes.length v1) by congruence
+        end.
+        eapply ctx_bind_proj_transfer_compat.
+        - exact Hvar_x.
+        - congruence.
+        - assumption.
+        - assumption.
+        - intros Hc.
+          match goal with
+          | H : anf_cvt_rel _ _ _ _ _ _ _ ?S5 _ x1, Hs : FromList _ \subset ?S5 |- _ =>
+              eapply anf_cvt_result_not_in_output;
+                [exact H | eassumption | eassumption | eapply Hs; exact Hc]
+          end.
+        - intros Hc.
+          match goal with
+          | H : anf_cvt_rel _ _ _ _ _ _ _ ?S5 _ x0, Hs : FromList _ \subset ?S5 |- _ =>
+              eapply anf_cvt_result_not_in_output;
+                [exact H | eassumption | eassumption | eapply Hs; exact Hc]
+          end.
+        - intros rho1'' rho2'' m'' Hm'' Hpv Htr.
+          (* all the variables that are not consumed are transferred *)
+          assert (Htr_all : forall a b, preord_var_env cenv PG m rho1 rho2 a b ->
+                    ~ a \in S1 -> ~ b \in S3 ->
+                    preord_var_env cenv PG m'' rho1'' rho2'' a b).
+          { intros a b Hab Ha Hb. eapply Htr.
+            - eapply Htransfer; eassumption.
+            - intros Hc. apply Ha.
+              match goal with
+              | H : anf_cvt_rel _ _ _ _ S1 _ _ ?S5 _ _, Hs : FromList _ \subset ?S5 |- _ =>
+                  eapply anf_cvt_exp_subset; [exact H | eapply Hs; exact Hc]
+              end.
+            - intros Hc. apply Hb.
+              match goal with
+              | H : anf_cvt_rel _ _ _ _ S3 _ _ ?S5 _ _, Hs : FromList _ \subset ?S5 |- _ =>
+                  eapply anf_cvt_exp_subset; [exact H | eapply Hs; exact Hc]
+              end. }
+          eapply IH_body; [lia | eassumption | eassumption | | | | | | |].
+          + rewrite FromList_app. eapply Union_Disjoint_l.
+            * eapply Disjoint_Setminus_r. eapply Included_refl.
+            * eapply Disjoint_Included_r; [eapply Setminus_Included |].
+              eapply Disjoint_Included_r; [eapply anf_cvt_exp_subset; eassumption | exact Hdis1].
+          + rewrite FromList_app. eapply Union_Disjoint_l.
+            * eapply Disjoint_Setminus_r. eapply Included_refl.
+            * eapply Disjoint_Included_r; [eapply Setminus_Included |].
+              eapply Disjoint_Included_r; [eapply anf_cvt_exp_subset; eassumption | exact Hdis2].
+          + eapply Disjoint_Included_r; [eapply Setminus_Included |].
+            eapply Disjoint_Included_r; [eapply anf_cvt_exp_subset; eassumption | exact Hdis_cm1].
+          + eapply Disjoint_Included_r; [eapply Setminus_Included |].
+            eapply Disjoint_Included_r; [eapply anf_cvt_exp_subset; eassumption | exact Hdis_cm2].
+          + eapply Forall2_app; [exact Hpv |].
+            eapply Forall2_preord_var_env_transfer; [exact Henv | exact Hdis1 | exact Hdis2 | exact Htr_all].
+          + intros v0 Hv0. eapply Htr_all.
+            * eapply Hglob. eapply cmap_vars_of_monotone; [| exact Hv0].
+              intros kn Hkn. apply kn_deps_case_proj_body. exact Hkn.
+            * intros Hc. eapply Hdis_cm1. constructor; [eapply cmap_vars_of_subset; exact Hv0 | exact Hc].
+            * intros Hc. eapply Hdis_cm2. constructor; [eapply cmap_vars_of_subset; exact Hv0 | exact Hc].
+          + intros j' rho1''' rho2''' Hj' Hvar_r Henv_b Htr_b.
+            assert (Htr_all' : forall a b, preord_var_env cenv PG m rho1 rho2 a b ->
+                      ~ a \in S1 -> ~ b \in S3 ->
+                      preord_var_env cenv PG j' rho1''' rho2''' a b).
+            { intros a b Hab Ha Hb. eapply Htr_b; [eapply Htr_all; eassumption | |].
+              - intros Hc. apply Ha. eapply anf_cvt_exp_subset; [eassumption |].
+                eapply Setminus_Included. exact Hc.
+              - intros Hc. apply Hb. eapply anf_cvt_exp_subset; [eassumption |].
+                eapply Setminus_Included. exact Hc. }
+            eapply Hcont.
+            * lia.
+            * exact Hvar_r.
+            * eapply Forall2_preord_var_env_transfer;
+                [exact Henv | exact Hdis1 | exact Hdis2 | exact Htr_all'].
+            * exact Htr_all'. }
+      simpl. rewrite <- !app_ctx_f_fuse.
       (* Efun1_c: case function *)
       eapply preord_exp_fun_compat.
       - eapply Hprops.

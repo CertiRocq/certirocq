@@ -100,6 +100,16 @@ Section Correct.
       + right. exact (IH _ Hfind).
   Qed.
 
+  (* With a single branch, only constructor 0 has a branch *)
+  Lemma find_branch_single ind c nargs lnames e body :
+    find_branch ind c nargs [(lnames, e)] = Some body ->
+    c = 0 /\ List.length lnames = nargs /\ body = e.
+  Proof.
+    simpl. destruct (Nat.eqb c 0) eqn:Hc; [| simpl; intros H; discriminate H].
+    destruct (Nat.eqb (Datatypes.length lnames) nargs) eqn:Hlen; [| discriminate].
+    intros [= <-]. apply Nat.eqb_eq in Hc, Hlen. auto.
+  Qed.
+
   (* wellformed for the branch body extracted by find_branch.
      tCase wellformedness includes forallb over branches;
      find_branch selects one branch whose body is wellformed at the right index. *)
@@ -572,56 +582,38 @@ Section Correct.
       intros ? ? ? ? ? ? ? ? ? ? ? Hcvt1 _ Hcvt2 _ Hin.
       right; left. eapply (anf_cvt_exp_subset _ _ _ _ _ _ _ _ _ _ Hcvt1).
       eapply (anf_cvt_exp_subset _ _ _ _ _ _ _ _ _ _ Hcvt2). exact Hin.
-    all: try (intros; right; left; eassumption).
-    all: try (intros; right; right; match goal with
-      | [ Hl : lookup_const _ _ = Some _ |- _ ] => exists _; exact Hl end).
-    all: try (intros; right; left; match goal with
-      | [ Hsub : FromList _ \subset _, Hnth : nth_error _ _ = Some _ |- _ ] =>
-        eapply Hsub; eapply nth_error_In; eassumption end).
-    all: try (intros; match goal with
-    | [ IH : _ \/ _ \/ _ |- _ ] =>
-      destruct IH as [?Hvn | [?Hs | ?Hcm]];
-      [ unfold FromList, Ensembles.In in *; simpl in *;
-        match goal with
-        | [ H : _ = _ \/ _ |- _ ] =>
-          destruct H as [<- | ?]; [left; assumption | left; assumption]
-        | _ => left; assumption
-        end
-      | right; left; eapply anf_cvt_exp_subset; eassumption
-      | right; right; assumption ]
-    end).
-    (* Construct: x ∈ S1 is a premise *)
-    - intros. right; left. assumption.
-    (* LetIn: x2 from body conversion *)
-    - intros ? ? ? ? ? ? ? ? ? ? ? ? IH1 ? IH2.
+    - (* Construct: x ∈ S1 is a premise *)
+      intros. right; left. assumption.
+    - (* LetIn: x2 from body conversion *)
+      intros ? ? ? ? ? ? ? ? ? ? ? ? IH1 ? IH2.
       destruct IH2 as [Hin_vn | [Hin_S2 | Hin_cm]].
       + unfold FromList, Ensembles.In in Hin_vn. simpl in Hin_vn.
         destruct Hin_vn as [<- | ?]; [exact IH1 | left; assumption].
       + right; left. eapply anf_cvt_exp_subset; eassumption.
       + right; right. exact Hin_cm.
-    all: try solve [intros; right; left; assumption].
-    all: try solve [intros; right; left;
-      match goal with
-      | [Hsub : FromList _ \subset _, Hnth : nth_error _ _ = Some _ |- _] =>
-        eapply Hsub; eapply nth_error_In; eassumption end].
-    all: try solve [intros; right; right;
-      match goal with
-      | [Hl : lookup_const _ _ = Some _ |- _] => exists _; exact Hl end].
-    all: try solve [intros; right; left; eapply anf_cvt_exp_subset; eassumption].
-    (* Case: r ∈ S3 ⊆ S2 ⊆ S1\\f\\y ⊆ S1 *)
-    - intros S1 S2 S3 ind npars mch C1 x1 brs pats f y r vn _ _ _ Hmch _ Hbrs _ Hr.
+    - (* Case: r ∈ S3 ⊆ S2 ⊆ S1\\f\\y ⊆ S1 *)
+      intros S1 S2 S3 ind npars mch C1 x1 brs pats f y r vn _ _ Hf Hy Hcvt_mch _ Hcvt_brs _ Hr.
       right; left.
-      apply (anf_cvt_branches_subset _ _ _ _ _ _ _ _ _ _ _ _ Hbrs) in Hr.
-      apply (anf_cvt_exp_subset _ _ _ _ _ _ _ _ _ _ Hmch) in Hr.
-      destruct Hr as [Hr _]. destruct Hr as [Hr _]. exact Hr.
-    (* Fix: f ∈ fnames ⊆ S1 *)
-    - intros. right; left. apply H. eapply nth_error_In. exact H4.
-    - intros. right; left. assumption.
-    (* Case_empty: x ∈ S is a premise *)
-    - intros. right; left. assumption.
-    - intros. right; right. eexists. eassumption.
-    - intros. right; left. eapply anf_cvt_exp_subset; eassumption.
-    - intros. right; left. assumption.
+      apply (anf_cvt_branches_subset _ _ _ _ _ _ _ _ _ _ _ _ Hcvt_brs) in Hr.
+      apply (anf_cvt_exp_subset _ _ _ _ _ _ _ _ _ _ Hcvt_mch) in Hr.
+      destruct Hr as [[Hr _] _]. exact Hr.
+    - (* CaseProj: as for let-in, the result is the one of the body *)
+      intros S1 S2 S3 ind npars mch C1 x1 lnames e vars tg C2 r vn
+             _ Hcvt_mch _ Hsub _ _ Hcvt_body IH_body.
+      destruct IH_body as [Hin | [Hin | Hin]].
+      + unfold FromList, Ensembles.In in Hin. apply in_app_or in Hin as [Hin | Hin].
+        * right; left. eapply anf_cvt_exp_subset; [exact Hcvt_mch | apply Hsub; exact Hin].
+        * left. exact Hin.
+      + right; left. eapply anf_cvt_exp_subset; [exact Hcvt_mch |].
+        eapply Setminus_Included. exact Hin.
+      + right; right. exact Hin.
+    - (* Fix: f ∈ fnames ⊆ S1 *)
+      intros. right; left. apply H. eapply nth_error_In. exact H4.
+    - (* Box *) intros. right; left. assumption.
+    - (* Case_empty: x ∈ S is a premise *) intros. right; left. assumption.
+    - (* Const *) intros. right; right. eexists. eassumption.
+    - (* Proj *) intros. right; left. eapply anf_cvt_exp_subset; eassumption.
+    - (* Prim *) intros. right; left. assumption.
   Qed.
 
   (** ** Helpers for [anf_cvt_rel_args] and [eval_fuel_many] *)
@@ -1143,6 +1135,75 @@ Section Correct.
       cmap_consistent using Part 2's IH for the binding.
       The conjunction is placed after the shared hypotheses so that
       intros works uniformly for both parts in each case. *)
+  (* env_consistent for concatenated lists:
+     NoDup on left half + env_consistent on right half
+     + disjointness + length match *)
+  Lemma env_consistent_app l1 l2 v1 v2 :
+    NoDup l1 ->
+    env_consistent l2 v2 ->
+    Disjoint _ (FromList l1) (FromList l2) ->
+    Datatypes.length l1 = Datatypes.length v1 ->
+    env_consistent (l1 ++ l2) (v1 ++ v2).
+  Proof.
+    intros Hnd Hcons Hdis Hlen i j y Hi Hj.
+    destruct (Nat.lt_ge_cases i (Datatypes.length l1)) as [Hli | Hli],
+             (Nat.lt_ge_cases j (Datatypes.length l1)) as [Hlj | Hlj].
+    - (* both in l1 *)
+      rewrite nth_error_app1 in Hi by lia.
+      rewrite nth_error_app1 in Hj by lia.
+      assert (i = j).
+      { apply (proj1 (NoDup_nth_error l1) Hnd i j Hli).
+        rewrite Hi, Hj. reflexivity. }
+      subst j. reflexivity.
+    - (* i in l1, j in l2 — contradiction *)
+      rewrite nth_error_app1 in Hi by lia.
+      rewrite nth_error_app2 in Hj by lia.
+      exfalso. destruct Hdis as [Hd]. apply (Hd y). constructor.
+      + eapply nth_error_In. exact Hi.
+      + eapply nth_error_In. exact Hj.
+    - (* i in l2, j in l1 — contradiction *)
+      rewrite nth_error_app2 in Hi by lia.
+      rewrite nth_error_app1 in Hj by lia.
+      exfalso. destruct Hdis as [Hd]. apply (Hd y). constructor.
+      + eapply nth_error_In. exact Hj.
+      + eapply nth_error_In. exact Hi.
+    - (* both in l2 *)
+      rewrite nth_error_app2 in Hi by lia.
+      rewrite nth_error_app2 in Hj by lia.
+      assert (Hli' : (Datatypes.length v1 <= i)%nat) by lia.
+      assert (Hlj' : (Datatypes.length v1 <= j)%nat) by lia.
+      rewrite nth_error_app2 by exact Hli'.
+      rewrite nth_error_app2 by exact Hlj'.
+      replace (i - Datatypes.length v1)%nat with (i - Datatypes.length l1)%nat by lia.
+      replace (j - Datatypes.length v1)%nat with (j - Datatypes.length l1)%nat by lia.
+      eapply Hcons; eassumption.
+  Qed.
+
+
+  (* cmap_consistent extends to l1 ++ l2 when l1 ∩ cmap_vars = ∅ *)
+  Lemma cmap_consistent_app l1 l2 v1 v2 :
+    cmap_consistent l2 v2 ->
+    Disjoint _ (cmap_vars cmap) (FromList l1) ->
+    Datatypes.length l1 = Datatypes.length v1 ->
+    cmap_consistent (l1 ++ l2) (v1 ++ v2).
+  Proof.
+    intros Hcm Hdis Hlen i x k decl body Hi Hlk Hdecl Hbody.
+    destruct (Nat.lt_ge_cases i (Datatypes.length l1)) as [Hli | Hli].
+    - (* i in l1: l1[i] = x is a cmap var, contradicts disjointness *)
+      rewrite nth_error_app1 in Hi by lia.
+      exfalso. destruct Hdis as [Hd]. apply (Hd x).
+      constructor.
+      + exists k. exact Hlk.
+      + eapply nth_error_In. exact Hi.
+    - (* i in l2 *)
+      rewrite nth_error_app2 in Hi by lia.
+      destruct (Hcm _ _ _ _ _ Hi Hlk Hdecl Hbody) as (v_i & f_i & t_i & Hnth_i & Heval_i).
+      exists v_i, f_i, t_i. split; [| exact Heval_i].
+      rewrite nth_error_app2 by lia.
+      replace (i - Datatypes.length v1)%nat with (i - Datatypes.length l1)%nat by lia.
+      exact Hnth_i.
+  Qed.
+
   Lemma anf_cvt_rel_var_lookup_and_cmap_eval :
     forall rho e r f t,
       src_eval rho e r f t ->
@@ -1330,12 +1391,53 @@ Section Correct.
         * assumption.
 
     - (* Case *)
-      intros ? ? ? ? ? ? ? ? ? ? ? ? ? ?
-             ? IH_mch ? ? ? IH_body
+      intros ind0 npars0 mch0 brs0 rho_c dc0 vs0 body0 c0 r_c f1_c f2_c t1_c t2_c
+             Heval_mch IH_mch Hdc Hfind Heval_body IH_body
              v Hv S0 vn0 S0' C0 x0 Hcvt Hdis Hdis_cm Hcons Hcmap.
       subst.
       remember (EAst.tCase _ _ _) as e_case.
-      destruct Hcvt; try discriminate. clear Heqe_case.
+      destruct Hcvt; try discriminate.
+      2:{ (* a single branch: the result is the one of the body *)
+        injection Heqe_case; intros; subst.
+        apply find_branch_single in Hfind as [-> [Hlen_vs ->]].
+        match goal with
+        | Hm : anf_cvt_rel _ _ _ _ _ mch0 _ ?S2 _ _,
+          Hb : anf_cvt_rel _ _ _ _ (_ \\ FromList ?vars) _ (?vars ++ _) _ _ _,
+          Hs : FromList ?vars \subset ?S2,
+          Hnd : NoDup ?vars,
+          Hl : Datatypes.length ?vars = _ |- _ =>
+            rename Hm into Hcvt_m; rename Hb into Hcvt_b; rename Hs into Hvars_sub;
+            rename Hnd into Hvars_nd; rename Hl into Hvars_len
+        end.
+        assert (Hvars_S0 : FromList vars \subset S1).
+        { eapply Included_trans; [exact Hvars_sub |]. eapply anf_cvt_exp_subset; exact Hcvt_m. }
+        assert (Hlen_rev : Datatypes.length vars = Datatypes.length (rev vs0)).
+        { rewrite length_rev. congruence. }
+        edestruct (IH_body v eq_refl _ _ _ _ _ Hcvt_b) as [IH1 IH2].
+        - rewrite FromList_app. eapply Union_Disjoint_l.
+          + eapply Disjoint_Setminus_r. eapply Included_refl.
+          + eapply Disjoint_Included_r; [| exact Hdis].
+            eapply Included_trans; [eapply Setminus_Included |].
+            eapply anf_cvt_exp_subset; exact Hcvt_m.
+        - eapply Disjoint_Included_r; [| exact Hdis_cm].
+          eapply Included_trans; [eapply Setminus_Included |].
+          eapply anf_cvt_exp_subset; exact Hcvt_m.
+        - eapply env_consistent_app; [exact Hvars_nd | exact Hcons | | exact Hlen_rev].
+          eapply Disjoint_Included_l; [exact Hvars_S0 |].
+          eapply Disjoint_sym. exact Hdis.
+        - eapply cmap_consistent_app; [exact Hcmap | | exact Hlen_rev].
+          eapply Disjoint_Included_r; [exact Hvars_S0 | exact Hdis_cm].
+        - split; [| exact IH2].
+          intros i Hnth.
+          specialize (IH1 (Datatypes.length vars + i)).
+          rewrite nth_error_app2 in IH1 by lia.
+          replace (Datatypes.length vars + i - Datatypes.length vars) with i in IH1 by lia.
+          specialize (IH1 Hnth).
+          rewrite nth_error_app2 in IH1 by lia.
+          rewrite <- Hlen_rev in IH1.
+          replace (Datatypes.length vars + i - Datatypes.length vars) with i in IH1 by lia.
+          exact IH1. }
+      clear Heqe_case.
       2:{ (* an empty case: [x0 ∈ S0], as for Construct *)
           split.
           + intros i Hnth_i. exfalso. eapply Hdis. constructor.
@@ -1800,7 +1902,7 @@ Section Correct.
 
     (* ===== anf_Case ===== *)
     - intros S1_0 S2_0 S3_0 ind0 npars0 mch0 C1_0 x1_0 brs0 pats0 f0 y0 r0 vn0
-             _ Hf0 Hy0 Hcvt_mch IH_mch Hcvt_brs IH_brs Hr0 Hdis Hdis_cm.
+             _ _ Hf0 Hy0 Hcvt_mch IH_mch Hcvt_brs IH_brs Hr0 Hdis Hdis_cm.
       assert (Hsub_mch : S2_0 \subset S1_0 \\ [set f0] \\ [set y0])
         by (eapply anf_cvt_exp_subset; exact Hcvt_mch).
       assert (Hsub_brs : S3_0 \subset S2_0)
@@ -1887,6 +1989,53 @@ Section Correct.
                    eapply (anf_cvt_result_not_in_output _ _ _ _ _ _ _ _ _ _ Hcvt_mch Hdis_mch Hdis_cm_mch).
                    eapply Hsub_brs. exact Hc.
              ++ now right.
+
+    (* ===== anf_CaseProj ===== *)
+    - intros S1_0 S2_0 S3_0 ind0 npars0 mch0 C1_0 x1_0 lnames0 e0 vars0 tg0 C2_0 r0 vn0
+             Htg Hcvt_mch IH_mch Hvars_sub Hvars_nd Hvars_len Hcvt_body IH_body Hdis Hdis_cm.
+      assert (Hsub_mch : S2_0 \subset S1_0) by (eapply anf_cvt_exp_subset; exact Hcvt_mch).
+      assert (Hsub_body : S3_0 \subset S2_0 \\ FromList vars0)
+        by (eapply anf_cvt_exp_subset; exact Hcvt_body).
+      specialize (IH_mch Hdis Hdis_cm).
+      assert (Hdis_b : Disjoint _ (FromList (vars0 ++ vn0)) (S2_0 \\ FromList vars0)).
+      { rewrite FromList_app. eapply Union_Disjoint_l.
+        - eapply Disjoint_Setminus_r. eapply Included_refl.
+        - eapply Disjoint_Included_r; [| exact Hdis].
+          eapply Included_trans; [eapply Setminus_Included | exact Hsub_mch]. }
+      assert (Hdis_cm_b : Disjoint _ (cmap_vars cmap) (S2_0 \\ FromList vars0)).
+      { eapply Disjoint_Included_r; [| exact Hdis_cm].
+        eapply Included_trans; [eapply Setminus_Included | exact Hsub_mch]. }
+      specialize (IH_body Hdis_b Hdis_cm_b).
+      eapply Included_trans; [eapply occurs_free_ctx_comp|].
+      eapply Union_Included.
+      + eapply Included_trans; [exact IH_mch|].
+        eapply Hmono_sub; [now sets |].
+        eapply Included_trans; [exact Hsub_body | eapply Setminus_Included].
+      + eapply Included_trans; [eapply Setminus_Included|].
+        eapply Included_trans; [eapply occurs_free_ctx_comp|].
+        eapply Union_Included.
+        * (* the projections only read the scrutinee *)
+          eapply Included_trans; [eapply ctx_bind_proj_occurs_free_ctx|].
+          intros z Hz. inv Hz.
+          destruct (anf_cvt_result_in_consumed _ _ _ _ _ _ Hcvt_mch) as [Hv | [Hs | Hcm]].
+          -- now left; left.
+          -- left. right. constructor; [exact Hs|].
+             intros Hc.
+             eapply (anf_cvt_result_not_in_output _ _ _ _ _ _ _ _ _ _ Hcvt_mch Hdis Hdis_cm).
+             apply Hsub_body in Hc. exact (proj1 Hc).
+          -- now right.
+        * eapply Included_trans; [eapply Setminus_Included|].
+          eapply Included_trans; [exact IH_body|].
+          rewrite FromList_app.
+          eapply Union_Included; [| now sets].
+          eapply Union_Included; [eapply Union_Included |].
+          -- (* the projected fields *)
+             intros z Hz. left. right. constructor.
+             ++ apply Hsub_mch. apply Hvars_sub. exact Hz.
+             ++ intros Hc. apply Hsub_body in Hc. exact (proj2 Hc Hz).
+          -- now left; left.
+          -- intros z [[Hz1 _] Hz3]. left. right.
+             constructor; [apply Hsub_mch; exact Hz1 | exact Hz3].
 
     (* ===== anf_Fix ===== *)
     - intros S1_0 S2_0 mfix0 idx0 f0 fnames0 vn0 fdefs0
@@ -2349,6 +2498,80 @@ Section Correct.
         intros [Hz_S3 _]. exact (Hz_nS2 (HS3_S2 _ Hz_S3)).
   Qed.
 
+  (** Single-branch case: free variables of the projections followed by the
+      branch body avoid the variables consumed by the scrutinee, except its
+      result [x1]. *)
+  Lemma anf_cvt_disjoint_occurs_free_ctx_case_proj S1 S2 S3 mch e vn C1 x1 vars tg C2 x2 e_k :
+    anf_cvt_rel' S1 mch vn S2 C1 x1 ->
+    FromList vars \subset S2 ->
+    anf_cvt_rel' (S2 \\ FromList vars) e (vars ++ vn) S3 C2 x2 ->
+    Disjoint _ (FromList vn) S1 ->
+    Disjoint _ (cmap_vars cmap) S1 ->
+    Disjoint _ (occurs_free e_k) ((S1 \\ S3) \\ [set x2]) ->
+    Disjoint _ (occurs_free (ctx_bind_proj tg x1 vars (Datatypes.length vars) |[ C2 |[ e_k ]| ]|))
+               ((S1 \\ S2) \\ [set x1]).
+  Proof.
+    intros Hcvt1 Hvars Hcvt2 Hdis_vn Hdis_cm Hdis_ek.
+    pose proof (anf_cvt_exp_subset _ _ _ _ _ _ _ _ _ _ Hcvt1) as HS2_S1.
+    pose proof (anf_cvt_exp_subset _ _ _ _ _ _ _ _ _ _ Hcvt2) as HS3_S2.
+    assert (Hdis_b : Disjoint _ (FromList (vars ++ vn)) (S2 \\ FromList vars)).
+    { rewrite FromList_app. eapply Union_Disjoint_l.
+      - eapply Disjoint_Setminus_r. eapply Included_refl.
+      - eapply Disjoint_Included_r; [| exact Hdis_vn].
+        eapply Included_trans; [eapply Setminus_Included | exact HS2_S1]. }
+    assert (Hdis_cm_b : Disjoint _ (cmap_vars cmap) (S2 \\ FromList vars)).
+    { eapply Disjoint_Included_r; [| exact Hdis_cm].
+      eapply Included_trans; [eapply Setminus_Included | exact HS2_S1]. }
+    pose proof (anf_cvt_occurs_free_ctx_exp _ _ _ _ _ _ Hcvt2 Hdis_b Hdis_cm_b) as Hctx.
+    pose proof (anf_cvt_result_in_consumed _ _ _ _ _ _ Hcvt2) as Hx2_consumed.
+    (* a variable of the target set is in none of the places a free variable can be *)
+    assert (Hnot : forall z, z \in (S1 \\ S2) ->
+                     z \in FromList (vars ++ vn) :|: (S2 \\ FromList vars) :|: cmap_vars cmap ->
+                     False).
+    { intros z [Hz_S1 Hz_nS2] Hz. inv Hz.
+      - match goal with H : Ensembles.In _ (_ :|: _) _ |- _ => inv H end.
+        + match goal with H : Ensembles.In _ (FromList _) _ |- _ =>
+            unfold FromList, Ensembles.In in H; apply in_app_or in H as [H | H] end.
+          * apply Hz_nS2. apply Hvars. assumption.
+          * eapply Hdis_vn. constructor; eassumption.
+        + match goal with H : Ensembles.In _ (Setminus _ _ _) _ |- _ =>
+            exact (Hz_nS2 (proj1 H)) end.
+      - eapply Hdis_cm. constructor; eassumption. }
+    constructor. intros z Hz.
+    inversion Hz as [? Hz_of Hz_sm]; subst; clear Hz.
+    destruct Hz_sm as [Hz_SS2 Hz_nx1].
+    apply occurs_free_ctx_app in Hz_of. inv Hz_of.
+    - (* the projections only read [x1] *)
+      match goal with H : Ensembles.In _ (occurs_free_ctx _) _ |- _ =>
+        apply ctx_bind_proj_occurs_free_ctx in H; exact (Hz_nx1 H) end.
+    - match goal with H : Ensembles.In _ (Setminus _ _ _) _ |- _ =>
+        destruct H as [Hz_of _] end.
+      apply occurs_free_ctx_app in Hz_of. inv Hz_of.
+      + match goal with H : Ensembles.In _ (occurs_free_ctx _) _ |- _ =>
+          apply Hctx in H end.
+        eapply Hnot; [exact Hz_SS2 |].
+        match goal with H : Ensembles.In _ (_ :|: _ :|: _) _ |- _ => inv H end.
+        * match goal with H : Ensembles.In _ (_ :|: _) _ |- _ => inv H end.
+          -- left. left. assumption.
+          -- left. right. match goal with H : Ensembles.In _ (Setminus _ _ _) _ |- _ =>
+               exact (proj1 H) end.
+        * right. assumption.
+      + match goal with H : Ensembles.In _ (Setminus _ _ _) _ |- _ =>
+          destruct H as [Hz_ek _] end.
+        destruct (Pos.eq_dec z x2) as [-> | Hneq].
+        * eapply Hnot; [exact Hz_SS2 |].
+          destruct Hx2_consumed as [H | [H | H]].
+          -- left. left. exact H.
+          -- left. right. exact H.
+          -- right. exact H.
+        * eapply Hdis_ek. constructor; [exact Hz_ek |].
+          destruct Hz_SS2 as [Hz_S1 Hz_nS2].
+          constructor.
+          -- constructor; [exact Hz_S1 |].
+             intros Hc. apply Hz_nS2. apply HS3_S2 in Hc. exact (proj1 Hc).
+          -- intros Hc. inv Hc. exact (Hneq eq_refl).
+  Qed.
+
   (** If the ANF conversion result is a cmap variable not in [FromList vn],
       the associated constant appears in [term_global_deps e]. *)
   Lemma anf_cvt_cmap_result_in_deps S e vn S' C x :
@@ -2425,13 +2648,32 @@ Section Correct.
         simpl. apply KernameSet.union_spec. right. exact Hdep.
     (* Case: r ∈ S → contradiction *)
     - intros S1 S2 S3 ind npars mch C1 x1 brs pats f y r vn0
-             _ Hf Hy Hcvt_mch IH_mch Hcvt_brs IH_brs Hr
+             _ _ Hf Hy Hcvt_mch IH_mch Hcvt_brs IH_brs Hr
              Hx_cmap Hdis Hdis_cm Hni.
       exfalso. eapply Hdis_cm. constructor.
       + exact Hx_cmap.
       + eapply Setminus_Included. eapply Setminus_Included.
         eapply (anf_cvt_exp_subset func_tag default_tag tgm cmap); [exact Hcvt_mch |].
         eapply (anf_cvt_branches_subset func_tag default_tag tgm cmap); [exact Hcvt_brs | exact Hr].
+    (* CaseProj: the result comes from the body *)
+    - intros S1 S2 S3 ind npars mch C1 x1 lnames e vars tg C2 r vn0
+             Htg Hcvt_mch IH_mch Hvars_sub Hvars_nd Hvars_len Hcvt_body IH_body
+             Hx_cmap Hdis Hdis_cm Hni.
+      assert (HS2 : S2 \subset S1)
+        by (eapply (anf_cvt_exp_subset func_tag default_tag tgm cmap); exact Hcvt_mch).
+      edestruct IH_body as [k [Hlk Hdep]].
+      + exact Hx_cmap.
+      + rewrite FromList_app. eapply Union_Disjoint_l.
+        * eapply Disjoint_Setminus_r. eapply Included_refl.
+        * eapply Disjoint_Included_r; [| exact Hdis].
+          eapply Included_trans; [eapply Setminus_Included | exact HS2].
+      + eapply Disjoint_Included_r; [| exact Hdis_cm].
+        eapply Included_trans; [eapply Setminus_Included | exact HS2].
+      + rewrite FromList_app. intros Hz. inv Hz.
+        * eapply Hdis_cm. constructor; [exact Hx_cmap | apply HS2, Hvars_sub; eassumption].
+        * eauto.
+      + exists k. split; [exact Hlk |].
+        exact (kn_deps_case_proj_body ind npars mch lnames e k Hdep).
     (* Fix: x ∈ FromList fnames ⊆ S → contradiction *)
     - intros S1 S2 mfix idx f fnames vn0 fdefs Hfnames Hndup Hlen Hcvt_mfix IH Hnth_f
              Hx_cmap Hdis Hdis_cm Hni.
@@ -2761,75 +3003,6 @@ Section Correct.
         with i0 in Hr by lia.
       rewrite Hr.
       rewrite length_rev, Hflen in Hnth. exact Hnth.
-  Qed.
-
-  (* env_consistent for concatenated lists:
-     NoDup on left half + env_consistent on right half
-     + disjointness + length match *)
-  Lemma env_consistent_app l1 l2 v1 v2 :
-    NoDup l1 ->
-    env_consistent l2 v2 ->
-    Disjoint _ (FromList l1) (FromList l2) ->
-    Datatypes.length l1 = Datatypes.length v1 ->
-    env_consistent (l1 ++ l2) (v1 ++ v2).
-  Proof.
-    intros Hnd Hcons Hdis Hlen i j y Hi Hj.
-    destruct (Nat.lt_ge_cases i (Datatypes.length l1)) as [Hli | Hli],
-             (Nat.lt_ge_cases j (Datatypes.length l1)) as [Hlj | Hlj].
-    - (* both in l1 *)
-      rewrite nth_error_app1 in Hi by lia.
-      rewrite nth_error_app1 in Hj by lia.
-      assert (i = j).
-      { apply (proj1 (NoDup_nth_error l1) Hnd i j Hli).
-        rewrite Hi, Hj. reflexivity. }
-      subst j. reflexivity.
-    - (* i in l1, j in l2 — contradiction *)
-      rewrite nth_error_app1 in Hi by lia.
-      rewrite nth_error_app2 in Hj by lia.
-      exfalso. destruct Hdis as [Hd]. apply (Hd y). constructor.
-      + eapply nth_error_In. exact Hi.
-      + eapply nth_error_In. exact Hj.
-    - (* i in l2, j in l1 — contradiction *)
-      rewrite nth_error_app2 in Hi by lia.
-      rewrite nth_error_app1 in Hj by lia.
-      exfalso. destruct Hdis as [Hd]. apply (Hd y). constructor.
-      + eapply nth_error_In. exact Hj.
-      + eapply nth_error_In. exact Hi.
-    - (* both in l2 *)
-      rewrite nth_error_app2 in Hi by lia.
-      rewrite nth_error_app2 in Hj by lia.
-      assert (Hli' : (Datatypes.length v1 <= i)%nat) by lia.
-      assert (Hlj' : (Datatypes.length v1 <= j)%nat) by lia.
-      rewrite nth_error_app2 by exact Hli'.
-      rewrite nth_error_app2 by exact Hlj'.
-      replace (i - Datatypes.length v1)%nat with (i - Datatypes.length l1)%nat by lia.
-      replace (j - Datatypes.length v1)%nat with (j - Datatypes.length l1)%nat by lia.
-      eapply Hcons; eassumption.
-  Qed.
-
-
-  (* cmap_consistent extends to l1 ++ l2 when l1 ∩ cmap_vars = ∅ *)
-  Lemma cmap_consistent_app l1 l2 v1 v2 :
-    cmap_consistent l2 v2 ->
-    Disjoint _ (cmap_vars cmap) (FromList l1) ->
-    Datatypes.length l1 = Datatypes.length v1 ->
-    cmap_consistent (l1 ++ l2) (v1 ++ v2).
-  Proof.
-    intros Hcm Hdis Hlen i x k decl body Hi Hlk Hdecl Hbody.
-    destruct (Nat.lt_ge_cases i (Datatypes.length l1)) as [Hli | Hli].
-    - (* i in l1: l1[i] = x is a cmap var, contradicts disjointness *)
-      rewrite nth_error_app1 in Hi by lia.
-      exfalso. destruct Hdis as [Hd]. apply (Hd x).
-      constructor.
-      + exists k. exact Hlk.
-      + eapply nth_error_In. exact Hi.
-    - (* i in l2 *)
-      rewrite nth_error_app2 in Hi by lia.
-      destruct (Hcm _ _ _ _ _ Hi Hlk Hdecl Hbody) as (v_i & f_i & t_i & Hnth_i & Heval_i).
-      exists v_i, f_i, t_i. split; [| exact Heval_i].
-      rewrite nth_error_app2 by lia.
-      replace (i - Datatypes.length v1)%nat with (i - Datatypes.length l1)%nat by lia.
-      exact Hnth_i.
   Qed.
 
   (* anf_env_rel' extends through def_funs / make_rec_env *)
@@ -3220,6 +3393,297 @@ Section Correct.
     induction 1; constructor.
     - apply (cenv_tgm_coh _ _ _ _ _ H6 H).
     - eapply IHanf_cvt_rel_branches; eauto.
+  Qed.
+
+  (** ** Correctness of the translation of a case with a single branch *)
+
+  (* Once the scrutinee has evaluated to a constructor, projecting its fields
+     yields an environment in which the branch body can be run: this gives
+     the hypotheses of the correctness statement for the body. *)
+  Lemma anf_cvt_case_proj_body_env ind npars mch lnames e rho0 vs0 f1 t1
+        rho vnames C1 x1 vars tg S S2 :
+    src_eval rho0 mch (fuel_sem.Val (Con_v (dcon_of_con ind 0) vs0)) f1 t1 ->
+    Datatypes.length lnames = Datatypes.length vs0 ->
+    well_formed_env Σ rho0 ->
+    wellformed Σ (Datatypes.length vnames) (EAst.tCase (ind, npars) mch [(lnames, e)]) = true ->
+    env_consistent vnames rho0 ->
+    cmap_consistent vnames rho0 ->
+    Disjoint _ (FromList vnames) S ->
+    Disjoint _ (cmap_vars cmap) S ->
+    anf_env_rel' vnames rho0 rho ->
+    global_env_rel' (kn_deps (EAst.tCase (ind, npars) mch [(lnames, e)])) rho ->
+    dcon_to_tag (dcon_of_con ind 0) tgm = Some tg ->
+    anf_cvt_rel' S mch vnames S2 C1 x1 ->
+    FromList vars \subset S2 ->
+    NoDup vars ->
+    Datatypes.length vars = Datatypes.length lnames ->
+    exists vs_anf rho_proj,
+      anf_val_rel' (Con_v (dcon_of_con ind 0) vs0) (Vconstr tg vs_anf) /\
+      set_lists (rev vars) vs_anf (M.set x1 (Vconstr tg vs_anf) rho) = Some rho_proj /\
+      well_formed_env Σ (rev vs0 ++ rho0) /\
+      wellformed Σ (Datatypes.length (vars ++ vnames)) e = true /\
+      env_consistent (vars ++ vnames) (rev vs0 ++ rho0) /\
+      cmap_consistent (vars ++ vnames) (rev vs0 ++ rho0) /\
+      Disjoint _ (FromList (vars ++ vnames)) (S2 \\ FromList vars) /\
+      Disjoint _ (cmap_vars cmap) (S2 \\ FromList vars) /\
+      anf_env_rel' (vars ++ vnames) (rev vs0 ++ rho0) rho_proj /\
+      global_env_rel' (kn_deps e) rho_proj.
+  Proof.
+    intros Heval_mch Hlen_vs Hwf Hwfe Hcons Hcmap Hdis Hdis_cmap
+           Henv Hglob Htg Hcvt_mch Hvars_sub Hvars_nd Hvars_len.
+    assert (HS2_S : S2 \subset S) by (eapply anf_cvt_exp_subset; exact Hcvt_mch).
+    assert (Hvars_S : FromList vars \subset S) by (eapply Included_trans; eassumption).
+    assert (Hwfe_mch : wellformed Σ (Datatypes.length vnames) mch = true).
+    { simpl in Hwfe.
+      apply Bool.andb_true_iff in Hwfe as [_ Hwfe_rest].
+      apply Bool.andb_true_iff in Hwfe_rest as [Hwfe_lhs _].
+      apply Bool.andb_true_iff in Hwfe_lhs as [_ Hwfe_m].
+      exact Hwfe_m. }
+    assert (Hwfe_body : wellformed Σ (Datatypes.length (vars ++ vnames)) e = true).
+    { rewrite length_app.
+      replace (Datatypes.length vars + Datatypes.length vnames)
+        with (Datatypes.length vnames + Datatypes.length vs0) by lia.
+      eapply find_branch_wellformed with (c := 0); [exact Hwfe |].
+      simpl. rewrite Hlen_vs, Nat.eqb_refl. reflexivity. }
+    assert (Hlen_env := anf_env_rel_length _ _ _ Henv).
+    assert (Hwf_con : well_formed_val Σ (Con_v (dcon_of_con ind 0) vs0)).
+    { eapply eval_preserves_wf; [exact Hglob_wf | exact Hwf | | exact Heval_mch].
+      rewrite Hlen_env. exact Hwfe_mch. }
+    (* The target value of the scrutinee *)
+    destruct (val_rel_exists _ Hwf_con) as [v_con Hcon_rel].
+    remember (Con_v (dcon_of_con ind 0) vs0) as cv eqn:Hcv.
+    destruct Hcon_rel as [vs0' vs_anf dc c_tag HF2_vs Hc_tag | | | ]; try discriminate.
+    injection Hcv as -> ->.
+    assert (c_tag = tg) as -> by congruence.
+    assert (Hcon_rel : anf_val_rel' (Con_v (dcon_of_con ind 0) vs0) (Vconstr tg vs_anf)).
+    { constructor; assumption. }
+    (* The environment after the projections *)
+    assert (Hset_proj : exists rho_proj,
+               set_lists (rev vars) vs_anf (M.set x1 (Vconstr tg vs_anf) rho) = Some rho_proj).
+    { apply set_lists_length3.
+      rewrite length_rev, Hvars_len, Hlen_vs.
+      exact (Forall2_length HF2_vs). }
+    destruct Hset_proj as [rho_proj Hset_proj].
+    exists vs_anf, rho_proj.
+    split; [exact Hcon_rel |].
+    split; [exact Hset_proj |].
+    split.
+    { unfold well_formed_env. apply Forall_forall.
+      intros v0 Hv0. apply in_app_or in Hv0.
+      destruct Hv0 as [Hv0 | Hv0].
+      + apply in_rev in Hv0. inv Hwf_con.
+        match goal with
+        | [HF : Forall _ vs0 |- _] =>
+          rewrite Forall_forall in HF; exact (HF _ Hv0)
+        end.
+      + unfold well_formed_env in Hwf.
+        rewrite Forall_forall in Hwf. exact (Hwf _ Hv0). }
+    split; [exact Hwfe_body |].
+    split.
+    { eapply env_consistent_app.
+      + exact Hvars_nd.
+      + exact Hcons.
+      + eapply Disjoint_Included_l; [exact Hvars_S | eapply Disjoint_sym; exact Hdis].
+      + rewrite length_rev. congruence. }
+    split.
+    { eapply cmap_consistent_app.
+      + exact Hcmap.
+      + eapply Disjoint_Included_r; [exact Hvars_S | exact Hdis_cmap].
+      + rewrite length_rev. congruence. }
+    split.
+    { rewrite FromList_app. eapply Union_Disjoint_l.
+      + eapply Disjoint_Setminus_r. eapply Included_refl.
+      + eapply Disjoint_Included_r; [| exact Hdis].
+        eapply Included_trans; [eapply Setminus_Included | exact HS2_S]. }
+    split.
+    { eapply Disjoint_Included_r; [| exact Hdis_cmap].
+      eapply Included_trans; [eapply Setminus_Included | exact HS2_S]. }
+    split.
+    { eapply anf_env_rel_extend_setlists_rev.
+      + eapply anf_env_rel_set; [exact Henv |].
+        intros k Hk.
+        exists (Con_v (dcon_of_con ind 0) vs0). split; [| exact Hcon_rel].
+        eapply anf_cvt_rel_var_lookup;
+          [exact Heval_mch | exact Hcvt_mch
+          | exact Hdis | exact Hdis_cmap | exact Hcons | exact Hcmap | exact Hk].
+      + exact Hset_proj.
+      + exact HF2_vs.
+      + eapply Disjoint_Included_l; [exact Hvars_S | eapply Disjoint_sym; exact Hdis].
+      + exact Hvars_nd. }
+    { eapply global_env_rel_weaken_setlists.
+      + eapply global_env_rel_set.
+        * eapply global_env_rel_mono; [exact Hglob |].
+          intros k0 Hk0. apply kn_deps_case_proj_body. exact Hk0.
+        * intros kn Hd Hl decl_k body_k Hdecl_k Hbody_k src_v f_s t_s Heval_src.
+          destruct (anf_cvt_cmap_eval _ _ _ _ _ Heval_mch
+                      _ _ _ _ _ kn decl_k body_k
+                      Hcvt_mch Hdis Hdis_cmap Hcons Hcmap Hl Hdecl_k Hbody_k)
+            as [f1' [t1' Heval_body_con]].
+          assert (src_v = Con_v (dcon_of_con ind 0) vs0)
+            by (eapply eval_val_det; eassumption).
+          subst src_v. exact Hcon_rel.
+      + exact Hset_proj.
+      + rewrite FromList_rev.
+        eapply Disjoint_Included_l; [exact Hvars_S | eapply Disjoint_sym; exact Hdis_cmap]. }
+  Qed.
+
+  (* The scrutinee is converted, the fields of the constructor it evaluates to
+     are projected, and the branch body is converted, as for a let-in. *)
+  Lemma anf_cvt_correct_case_proj ind npars mch lnames e rho0 vs0 f1 f2 t1 t2 v
+        rho vnames C1 x1 vars tg C2 x S S2 S' i e_k v' :
+    src_eval rho0 mch (fuel_sem.Val (Con_v (dcon_of_con ind 0) vs0)) f1 t1 ->
+    anf_cvt_correct_exp rho0 mch (fuel_sem.Val (Con_v (dcon_of_con ind 0) vs0)) f1 t1 ->
+    Datatypes.length lnames = Datatypes.length vs0 ->
+    anf_cvt_correct_exp (rev vs0 ++ rho0) e (fuel_sem.Val v) f2 t2 ->
+    well_formed_env Σ rho0 ->
+    wellformed Σ (Datatypes.length vnames) (EAst.tCase (ind, npars) mch [(lnames, e)]) = true ->
+    env_consistent vnames rho0 ->
+    cmap_consistent vnames rho0 ->
+    Disjoint _ (FromList vnames) S ->
+    Disjoint _ (cmap_vars cmap) S ->
+    anf_env_rel' vnames rho0 rho ->
+    global_env_rel' (kn_deps (EAst.tCase (ind, npars) mch [(lnames, e)])) rho ->
+    dcon_to_tag (dcon_of_con ind 0) tgm = Some tg ->
+    anf_cvt_rel' S mch vnames S2 C1 x1 ->
+    FromList vars \subset S2 ->
+    NoDup vars ->
+    Datatypes.length vars = Datatypes.length lnames ->
+    anf_cvt_rel' (S2 \\ FromList vars) e (vars ++ vnames) S' C2 x ->
+    Disjoint _ (occurs_free e_k) ((S \\ S') \\ [set x]) ->
+    anf_val_rel' v v' ->
+    preord_exp cenv (anf_bound (f1 + f2) (t1 + t2 + Datatypes.length vars)) eq_fuel i
+      (e_k, M.set x v' rho)
+      (comp_ctx_f C1 (comp_ctx_f (ctx_bind_proj tg x1 vars (Datatypes.length vars)) C2)
+         |[ e_k ]|, rho).
+  Proof.
+    intros Heval_mch IH_mch Hlen_vs IH_body Hwf Hwfe Hcons Hcmap Hdis Hdis_cmap
+           Henv Hglob Htg Hcvt_mch Hvars_sub Hvars_nd Hvars_len Hcvt_body Hdis_ek Hrel'.
+    rewrite <- !app_ctx_f_fuse.
+    assert (HS2_S : S2 \subset S) by (eapply anf_cvt_exp_subset; exact Hcvt_mch).
+    assert (HS'_S2 : S' \subset S2 \\ FromList vars)
+      by (eapply anf_cvt_exp_subset; exact Hcvt_body).
+    assert (Hvars_S : FromList vars \subset S) by (eapply Included_trans; eassumption).
+    assert (Hwfe_mch : wellformed Σ (Datatypes.length vnames) mch = true).
+    { simpl in Hwfe.
+      apply Bool.andb_true_iff in Hwfe as [_ Hwfe_rest].
+      apply Bool.andb_true_iff in Hwfe_rest as [Hwfe_lhs _].
+      apply Bool.andb_true_iff in Hwfe_lhs as [_ Hwfe_m].
+      exact Hwfe_m. }
+    destruct (anf_cvt_case_proj_body_env _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+                Heval_mch Hlen_vs Hwf Hwfe Hcons Hcmap Hdis Hdis_cmap Henv Hglob
+                Htg Hcvt_mch Hvars_sub Hvars_nd Hvars_len)
+      as (vs_anf & rho_proj & Hcon_rel & Hset_proj & Hwf_body & Hwfe_body & Hcons_body
+          & Hcmap_body & Hdis_body & Hdis_cmap_body & Henv_body & Hglob_body).
+    assert (Hx1_nS2 : ~ x1 \in S2)
+      by (eapply anf_cvt_result_not_in_output; eassumption).
+    assert (Hx1_nvars : ~ x1 \in FromList vars) by (intros Hc; apply Hx1_nS2, Hvars_sub, Hc).
+    (* The value of [x1] in [rho], if it is free in the continuation *)
+    assert (Hx1_val : forall w, M.get x1 rho = Some w -> ~ x1 \in S ->
+                        anf_val_rel' (Con_v (dcon_of_con ind 0) vs0) w).
+    { intros w Hget Hx1_nS.
+      destruct (In_dec Pos.eq_dec x1 vnames) as [Hin_vn | Hni_vn].
+      - eapply anf_cvt_result_in_vnames_eval;
+          [ exact Henv | exact Hcons | exact Hcmap | exact Hdis | exact Hdis_cmap
+          | exact Hcvt_mch | exact Hin_vn | exact Heval_mch | exact Hget ].
+      - destruct (anf_cvt_result_in_consumed _ _ _ _ _ _ Hcvt_mch)
+          as [Hin1 | [Hin1 | Hin1]].
+        + contradiction.
+        + contradiction.
+        + destruct (anf_cvt_cmap_result_in_deps _ _ _ _ _ _ Hcvt_mch Hin1
+                      Hdis Hdis_cmap Hni_vn)
+            as [k_c [Hlk_c Hdep_mch]].
+          destruct (Hglob k_c x1 (kn_deps_case_mch _ _ _ _ _ Hdep_mch) Hlk_c)
+            as (decl_g & body_g & anf_v & Hdecl_g & Hbody_g & Hget_g & Hrel_g).
+          assert (anf_v = w) by congruence. subst anf_v.
+          destruct (anf_cvt_cmap_eval _ _ _ _ _ Heval_mch _ _ _ _ _ k_c decl_g body_g
+                      Hcvt_mch Hdis Hdis_cmap Hcons Hcmap Hlk_c Hdecl_g Hbody_g)
+            as [f_c [t_c Hev_c]].
+          exact (Hrel_g _ _ _ Hev_c). }
+    eapply preord_exp_post_monotonic.
+    2:{ eapply preord_exp_trans; [tci | exact eq_fuel_idemp | | ].
+        2:{ (* the scrutinee *)
+            intros m.
+            eapply IH_mch.
+            - exact Hwf.
+            - exact Hwfe_mch.
+            - exact Hcons.
+            - exact Hcmap.
+            - exact Hdis.
+            - exact Hdis_cmap.
+            - exact Henv.
+            - eapply global_env_rel_mono; [exact Hglob |].
+              intros k0 Hk0. apply kn_deps_case_mch. exact Hk0.
+            - exact Hcvt_mch.
+            - eapply anf_cvt_disjoint_occurs_free_ctx_case_proj; eassumption.
+            - reflexivity.
+            - exact Hcon_rel. }
+        eapply preord_exp_trans; [tci | exact eq_fuel_idemp | | ].
+        2:{ (* the projections *)
+            intros m. eapply ctx_bind_proj_preord_exp with (vs := vs_anf) (vs' := []).
+            - reflexivity.
+            - exact Hx1_nvars.
+            - reflexivity.
+            - rewrite M.gss, app_nil_r. reflexivity.
+            - exact Hset_proj. }
+        eapply preord_exp_trans; [tci | exact eq_fuel_idemp | | ].
+        2:{ (* the branch body *)
+            intros m.
+            eapply IH_body;
+              [ exact Hwf_body | exact Hwfe_body | exact Hcons_body | exact Hcmap_body
+              | exact Hdis_body | exact Hdis_cmap_body | exact Henv_body | exact Hglob_body | ..].
+            - exact Hcvt_body.
+            - eapply Disjoint_Included_r; [| exact Hdis_ek].
+              intros z [[Hz1 Hz2] Hz3]. constructor; [| exact Hz3].
+              constructor; [| exact Hz2].
+              apply HS2_S. exact (proj1 Hz1).
+            - reflexivity.
+            - exact Hrel'. }
+        (* Environment bridge: only [x], [x1] and the fields differ *)
+        eapply preord_exp_refl. now eapply eq_fuel_compat.
+        intros z Hz.
+        destruct (Pos.eq_dec z x) as [-> | Hneq_zx].
+        { intros w Hget. rewrite M.gss in Hget. inv Hget.
+          eexists. split; [rewrite M.gss; reflexivity |].
+          eapply preord_val_refl. tci. }
+        intros w Hget. rewrite M.gso in Hget by exact Hneq_zx.
+        rewrite M.gso by exact Hneq_zx.
+        (* [z] is not consumed by the conversion *)
+        assert (Hz_nS : ~ z \in S \\ S').
+        { intros Hc. eapply Hdis_ek. constructor; [exact Hz |].
+          constructor; [exact Hc |]. intros Hc'. inv Hc'. exact (Hneq_zx eq_refl). }
+        assert (Hz_nvars : ~ List.In z (rev vars)).
+        { intros Hc. apply in_rev in Hc. apply Hz_nS. constructor.
+          - apply Hvars_S. exact Hc.
+          - intros Hc'. apply HS'_S2 in Hc'. exact (proj2 Hc' Hc). }
+        rewrite <- (set_lists_not_In _ _ _ _ _ Hset_proj Hz_nvars).
+        destruct (Pos.eq_dec z x1) as [-> | Hneq_zx1].
+        - rewrite M.gss. eexists. split; [reflexivity |].
+          assert (Hx1_nS : ~ x1 \in S).
+          { intros Hc. apply Hz_nS. constructor; [exact Hc |].
+            intros Hc'. apply Hx1_nS2. apply HS'_S2 in Hc'. exact (proj1 Hc'). }
+          eapply (@anf_cvt_val_alpha_equiv
+                    _ _ _ _ eq_fuel eq_fuel tgm cmap cenv
+                    eq_fuel_compat (fun _ _ H => H)
+                    nat LambdaBox_resource_fuel LambdaBox_resource_trace
+                    Σ Hglob_term func_tag default_tag);
+            [exact (Hx1_val w Hget Hx1_nS) | exact Hcon_rel].
+        - rewrite M.gso by exact Hneq_zx1.
+          eexists. split; [exact Hget |].
+          eapply preord_val_refl. tci. }
+    (* fuel and trace bounds *)
+    unfold inclusion, comp, eq_fuel, eq_fuel_n, anf_bound.
+    intros [[[? ?] ?] ?] [[[? ?] ?] ?] Hcomp.
+    repeat match goal with
+    | [ H : exists _, _ |- _ ] => destruct H
+    | [ H : _ /\ _ |- _ ] => destruct H
+    | [ p : _ * _ * _ * _ |- _ ] => destruct p
+    end.
+    repeat match goal with
+    | [ p : _ * _ |- _ ] => destruct p
+    end.
+    unfold_all. cbn in *.
+    change (@Datatypes.length positive vars) with (@Datatypes.length var vars) in *.
+    lia.
   Qed.
 
   (** ** Main correctness theorem *)
@@ -5286,16 +5750,27 @@ Section Correct.
       intros rho vnames C x S S' i Hwf Hwfe Hcons Hcmap Hdis Hdis_cmap
              Henv Hglob Hrel e_k Hdis_ek.
       inv Hrel.
+      2:{ (* a single branch: projections, then the branch body *)
+        intros v v' Heq Hrel'. subst r0.
+        apply find_branch_single in Hbranch as [-> [Hlen_vs ->]].
+        eapply preord_exp_post_monotonic;
+          [| eapply anf_cvt_correct_case_proj; eassumption].
+        unfold inclusion, anf_bound.
+        intros [[[? ?] ?] ?] [[[? ?] ?] ?] [Hlb Hub].
+        unfold_all. cbn in *. lia. }
       2:{ (* anf_Case_empty: the case has no branch *)
           match goal with H : empty_case _ _ = true |- _ => apply empty_case_nil in H; subst end.
           cbn in Hbranch. discriminate. }
       intros v v' Heq Hrel'. subst r0.
         (* Rename hypotheses from inv Hrel (anf_Case) *)
-        rename H4 into Hf0_in_S.
-        rename H6 into Hy_in_S.
-        rename H11 into Hcvt_mch.
-        rename H12 into Hcvt_brs.
-        rename H13 into Hx_in_S3.
+        match goal with
+        | Hf : ?f0 \in S, Hy : ?y \in (S \\ [set ?f0]),
+          Hm : anf_cvt_rel _ _ _ _ (S \\ [set ?f0] \\ [set ?y]) _ _ ?S2 _ _,
+          Hb : anf_cvt_rel_branches _ _ _ _ ?S2 _ _ _ _ _ ?S3 _,
+          Hx : x \in ?S3 |- _ =>
+            rename Hf into Hf0_in_S; rename Hy into Hy_in_S; rename Hm into Hcvt_mch;
+            rename Hb into Hcvt_brs; rename Hx into Hx_in_S3
+        end.
         (* Decompose wellformed: has_tCase && ((wf_brs && wf mch) && forallb brs) *)
         assert (Hwfe_mch : wellformed Σ (Datatypes.length vnames) mch = true).
         { simpl in Hwfe.

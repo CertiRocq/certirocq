@@ -2094,6 +2094,140 @@ Section Divergence.
     - intro x. apply Wf_nat.lt_wf.
   Qed.
 
+  (* A case with a single branch: the scrutinee is a value, the fields are
+     projected and the branch body runs out of fuel. *)
+  Lemma anf_cvt_oot_case_proj_body ind npars mch lnames e rho0 vs0 f1 f2 t1
+        rho vnames C1 x1 vars tg C2 x S S2 S' e_k :
+    src_eval rho0 mch (fuel_sem.Val (fuel_sem.Con_v (dcon_of_con ind 0) vs0)) f1 t1 ->
+    anf_cvt_correct_oot_lower_bound_goal (rev vs0 ++ rho0) e f2 ->
+    src_not_stuck (rev vs0 ++ rho0) e ->
+    Datatypes.length lnames = Datatypes.length vs0 ->
+    well_formed_env Σ rho0 ->
+    wellformed Σ (Datatypes.length vnames) (EAst.tCase (ind, npars) mch [(lnames, e)]) = true ->
+    env_consistent vnames rho0 ->
+    cmap_consistent' vnames rho0 ->
+    Disjoint _ (FromList vnames) S ->
+    Disjoint _ (cmap_vars cmap) S ->
+    anf_env_rel' vnames rho0 rho ->
+    global_env_rel' (kn_deps (EAst.tCase (ind, npars) mch [(lnames, e)])) rho ->
+    dcon_to_tag (dcon_of_con ind 0) tgm = Some tg ->
+    anf_cvt_rel' S mch vnames S2 C1 x1 ->
+    FromList vars \subset S2 ->
+    NoDup vars ->
+    Datatypes.length vars = Datatypes.length lnames ->
+    anf_cvt_rel' (S2 \\ FromList vars) e (vars ++ vnames) S' C2 x ->
+    Disjoint _ (occurs_free e_k) ((S \\ S') \\ [set x]) ->
+    exists c,
+      f1 + f2 <= c /\
+      bstep_fuel cenv rho
+        (comp_ctx_f C1 (comp_ctx_f (ctx_bind_proj tg x1 vars (Datatypes.length vars)) C2)
+           |[ e_k ]|) c eval.OOT tt.
+  Proof.
+    intros Heval_mch IHbody Hns_body Hlen_vs Hwf Hwfe Hcons Hcmap Hdis Hdis_cmap
+           Henv Hglob Htg Hcvt_mch Hvars_sub Hvars_nd Hvars_len Hcvt_body Hdis_ek.
+    rewrite <- !app_ctx_f_fuse.
+    assert (HS2_S : S2 \subset S) by (eapply anf_cvt_exp_subset; exact Hcvt_mch).
+    assert (Hwfe_mch : wellformed Σ (Datatypes.length vnames) mch = true).
+    { simpl in Hwfe.
+      apply Bool.andb_true_iff in Hwfe as [_ Hwfe_rest].
+      apply Bool.andb_true_iff in Hwfe_rest as [Hwfe_lhs _].
+      apply Bool.andb_true_iff in Hwfe_lhs as [_ Hwfe_m].
+      exact Hwfe_m. }
+    destruct (@anf_correct.anf_cvt_case_proj_body_env
+                func_tag default_tag tgm cmap Σ efl HNLF
+                Hcmap_eval_coherent Hglob_wf val_rel_exists
+                _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+                Heval_mch Hlen_vs Hwf Hwfe Hcons Hcmap Hdis Hdis_cmap Henv Hglob
+                Htg Hcvt_mch Hvars_sub Hvars_nd Hvars_len)
+      as (vs_anf & rho_proj & Hcon_rel & Hset_proj & Hwf_body & Hwfe_body & Hcons_body
+          & Hcmap_body & Hdis_body & Hdis_cmap_body & Henv_body & Hglob_body).
+    assert (Hdis_ek_body :
+              Disjoint _ (occurs_free e_k) (((S2 \\ FromList vars) \\ S') \\ [set x])).
+    { eapply Disjoint_Included_r; [| exact Hdis_ek].
+      intros z [[Hz1 Hz2] Hz3]. constructor; [| exact Hz3].
+      constructor; [| exact Hz2].
+      apply HS2_S. exact (proj1 Hz1). }
+    (* The branch body runs out of fuel *)
+    unfold anf_cvt_correct_oot_lower_bound_goal in IHbody.
+    destruct (IHbody rho_proj (vars ++ vnames) C2 x (S2 \\ FromList vars) S'
+                     Hwf_body Hwfe_body Hcons_body Hcmap_body Hdis_body Hdis_cmap_body
+                     Henv_body Hglob_body Hcvt_body e_k Hdis_ek_body Hns_body)
+      as [c2 [Hlb2 Hoot2]].
+    (* so do the projections before it *)
+    assert (Hx1_nS2 : ~ x1 \in S2)
+      by (eapply anf_cvt_result_not_in_output; eassumption).
+    assert (Hx1_nvars : ~ x1 \in FromList vars) by (intros Hc; apply Hx1_nS2, Hvars_sub, Hc).
+    assert (Hpre_ctx : preord_exp cenv
+               (eq_fuel_n (Datatypes.length vars)) eq_fuel c2
+               (C2 |[ e_k ]|, rho_proj)
+               (ctx_bind_proj tg x1 vars (Datatypes.length vars) |[ C2 |[ e_k ]| ]|,
+                M.set x1 (Vconstr tg vs_anf) rho)).
+    { eapply (@anf_correct.ctx_bind_proj_preord_exp
+                func_tag default_tag tgm cmap cenv Σ
+                vars (ctx_bind_proj tg x1 vars (Datatypes.length vars))
+                c2 x1 (Datatypes.length vars)
+                (C2 |[ e_k ]|) (M.set x1 (Vconstr tg vs_anf) rho) rho_proj vs_anf [] tg).
+      - reflexivity.
+      - exact Hx1_nvars.
+      - reflexivity.
+      - rewrite M.gss, app_nil_r. reflexivity.
+      - exact Hset_proj. }
+    destruct (Hpre_ctx eval.OOT c2 tt (le_n _) Hoot2)
+      as [r_ctx [c_ctx [cout_ctx [Hbstep_ctx [Hpost_ctx Hres_ctx]]]]].
+    destruct r_ctx as [| v_ctx]; [| simpl in Hres_ctx; contradiction].
+    destruct cout_ctx.
+    (* and the scrutinee evaluates to a value before them *)
+    assert (Hglob_mch : global_env_rel' (kn_deps mch) rho).
+    { eapply global_env_rel_mono; [exact Hglob |].
+      intros k0 Hk0. apply kn_deps_case_mch. exact Hk0. }
+    assert (Hdis_ctx := @anf_correct.anf_cvt_disjoint_occurs_free_ctx_case_proj
+                          func_tag default_tag tgm cmap Σ
+                          _ _ _ _ _ _ _ _ vars tg _ _ e_k
+                          Hcvt_mch Hvars_sub Hcvt_body Hdis Hdis_cmap Hdis_ek).
+    destruct (anf_cvt_correct_val_cont_oot
+                rho0 mch (fuel_sem.Con_v (dcon_of_con ind 0) vs0) f1 t1
+                rho vnames C1 x1 S S2 c_ctx
+                (ctx_bind_proj tg x1 vars (Datatypes.length vars) |[ C2 |[ e_k ]| ]|)
+                (Vconstr tg vs_anf) c_ctx (le_n _)
+                Hwf Hwfe_mch Hcons Hcmap Hdis Hdis_cmap Henv Hglob_mch Hcvt_mch
+                Hdis_ctx Heval_mch Hcon_rel Hbstep_ctx)
+      as [c [Hlb Hoot]].
+    exists c. split; [| exact Hoot].
+    unfold eq_fuel_n in Hpost_ctx. simpl in Hpost_ctx, Hlb, Hlb2 |- *. lia.
+  Qed.
+
+  (* A case with a single branch whose scrutinee runs out of fuel. *)
+  Lemma anf_cvt_oot_case_proj_mch mch e rho0 f1
+        rho vnames C1 x1 vars tg C2 x S S2 S' e_k :
+    anf_cvt_correct_oot_lower_bound_goal rho0 mch f1 ->
+    src_not_stuck rho0 mch ->
+    well_formed_env Σ rho0 ->
+    wellformed Σ (Datatypes.length vnames) mch = true ->
+    env_consistent vnames rho0 ->
+    cmap_consistent' vnames rho0 ->
+    Disjoint _ (FromList vnames) S ->
+    Disjoint _ (cmap_vars cmap) S ->
+    anf_env_rel' vnames rho0 rho ->
+    global_env_rel' (kn_deps mch) rho ->
+    anf_cvt_rel' S mch vnames S2 C1 x1 ->
+    FromList vars \subset S2 ->
+    anf_cvt_rel' (S2 \\ FromList vars) e (vars ++ vnames) S' C2 x ->
+    Disjoint _ (occurs_free e_k) ((S \\ S') \\ [set x]) ->
+    exists c,
+      f1 <= c /\
+      bstep_fuel cenv rho
+        (comp_ctx_f C1 (comp_ctx_f (ctx_bind_proj tg x1 vars (Datatypes.length vars)) C2)
+           |[ e_k ]|) c eval.OOT tt.
+  Proof.
+    intros IHmch Hns_mch Hwf Hwfe_mch Hcons Hcmap Hdis Hdis_cmap Henv Hglob_mch
+           Hcvt_mch Hvars_sub Hcvt_body Hdis_ek.
+    rewrite <- !app_ctx_f_fuse.
+    unfold anf_cvt_correct_oot_lower_bound_goal in IHmch.
+    eapply IHmch; try eassumption.
+    eapply (@anf_correct.anf_cvt_disjoint_occurs_free_ctx_case_proj
+              func_tag default_tag tgm cmap Σ); eassumption.
+  Qed.
+
   Lemma anf_cvt_correct_oot_lower_bound
         vs e f t :
     src_eval vs e fuel_sem.OOT f t ->
@@ -4307,6 +4441,37 @@ Section Divergence.
           rewrite <- Heqe_cur in Hrel, Hwfe, Hglob, Hdiv, H3 |- *.
           subst r.
           inv Hrel.
+          2:{ (* a single branch, its fields are projected directly *)
+              assert (Hlt_body : div_lt (f2, body) (f0, e0)).
+              { unfold div_lt, div_measure.
+                destruct (Nat.eq_dec f0 f2) as [Heq_f | Hneq_f].
+                - rewrite Heq_f. cbn in Heqe_cur. subst e0.
+                  apply Relation_Operators.right_lex.
+                  exact (find_branch_size _ _ _ _ _ npars mch H1).
+                - apply Relation_Operators.left_lex.
+                  assert (Hlt_f : f2 < f0).
+                  { cbv [one_i fuel_resource_LambdaBox fuel_exp] in H3.
+                    simpl in H3. lia. }
+                  exact Hlt_f. }
+              assert (Hns_body : src_not_stuck (rev vs0 ++ rho0) body).
+              { eapply src_not_stuck_case_body
+                  with (rho := rho0) (ind := ind) (npars := npars) (mch := mch)
+                       (dc := dcon_of_con ind c) (vs := vs0) (body := body) (c := c)
+                       (f1 := f1) (t1 := t1).
+                - exact H.
+                - reflexivity.
+                - exact H1.
+                - right. exact Hdiv. }
+              apply anf_correct.find_branch_single in H1 as [-> [Hlen_vs ->]].
+              pose proof (IH (f2, _) Hlt_body (rev vs0 ++ rho0) t2 H2) as IHbody.
+              edestruct anf_cvt_oot_case_proj_body as [c_res [Hlb_res Hoot_res]];
+                [ exact H | exact IHbody | exact Hns_body | exact Hlen_vs
+                | exact Hwf | exact Hwfe | exact Hcons | exact Hcmap
+                | exact Hdis | exact Hdis_cmap | exact Henv | exact Hglob
+                | eassumption .. | idtac ].
+              exists c_res. split; [| exact Hoot_res].
+              cbv [one_i fuel_resource_LambdaBox fuel_exp] in H3 |- *.
+              simpl in H3, Hlb_res |- *. lia. }
           2:{ (* anf_Case_empty: the case has no branch *)
               match goal with H : empty_case _ _ = true |- _ => apply empty_case_nil in H; subst end.
               match goal with H : find_branch _ _ _ [] = Some _ |- _ => cbn in H; discriminate H end. }
@@ -4730,8 +4895,45 @@ Section Divergence.
         + (* eval_Case_step_OOT *)
           rewrite <- Heqe_cur in Hrel, Hwfe, Hglob, Hdiv, H3 |- *.
           inv Hrel.
+          2:{ (* a single branch: the scrutinee runs out of fuel *)
+              assert (Hwfe_mch : wellformed Σ (Datatypes.length vnames) mch = true).
+              { simpl in Hwfe.
+                apply Bool.andb_true_iff in Hwfe as [_ Hwfe_rest].
+                apply Bool.andb_true_iff in Hwfe_rest as [Hwfe_lhs _].
+                apply Bool.andb_true_iff in Hwfe_lhs as [_ Hwfe_m].
+                exact Hwfe_m. }
+              assert (Hglob_mch : global_env_rel' (kn_deps mch) rho).
+              { eapply global_env_rel_mono; [exact Hglob |].
+                intros k0 Hk0. apply kn_deps_case_mch. exact Hk0. }
+              assert (Hns_mch : src_not_stuck rho0 mch).
+              { eapply src_not_stuck_case_mch
+                  with (rho := rho0) (ind := ind) (npars := npars) (mch := mch).
+                right. exact Hdiv. }
+              assert (Hlt_mch : div_lt (f1, mch) (f0, e0)).
+              { unfold div_lt, div_measure.
+                replace f0 with f1.
+                - cbn in Heqe_cur. rewrite <- Heqe_cur.
+                  apply Relation_Operators.right_lex. simpl. lia.
+                - cbv [one_i fuel_resource_LambdaBox fuel_exp] in H3.
+                  simpl in H3. lia. }
+              pose proof (IH (f1, mch) Hlt_mch rho0 t1 H) as IHmch.
+              edestruct anf_cvt_oot_case_proj_mch as [c_res [Hlb_res Hoot_res]];
+                [ exact IHmch | exact Hns_mch | exact Hwf | exact Hwfe_mch
+                | exact Hcons | exact Hcmap | exact Hdis | exact Hdis_cmap
+                | exact Henv | exact Hglob_mch | eassumption .. | idtac ].
+              exists c_res. split; [| exact Hoot_res].
+              cbv [one_i fuel_resource_LambdaBox fuel_exp] in H3 |- *.
+              simpl in H3, Hlb_res |- *. lia. }
           2:{ (* anf_Case_empty: its scrutinee does not run out of fuel *)
               exfalso. eapply src_eval_empty_case_scrut_no_oot; eassumption. }
+          match goal with
+          | [ Hf : Ensembles.In _ S ?fcase,
+              Hm : anf_cvt_rel _ _ _ _ (S \\ [set ?fcase] \\ [set ?ycase]) mch vnames ?S2 ?C1 ?x1,
+              Hb : anf_cvt_rel_branches _ _ _ _ ?S2 ind brs 0 vnames ?ycase ?S3 ?pats |- _ ] =>
+              rename Hf into Hfcase_in_S;
+              rename Hm into Hcvt_mch;
+              rename Hb into Hcvt_brs
+          end.
           rewrite Efun1_c_comp_simpl. simpl (Eletapp_c _ _ _ _ _ |[ _ ]|).
           assert (Hwfe_mch : wellformed Σ (Datatypes.length vnames) mch = true).
           { simpl in Hwfe.
@@ -4764,13 +4966,13 @@ Section Divergence.
               constructor.
               + constructor; [exact Hz_S |].
                 intros [Hc _]. apply Hz_nS2.
-                eapply anf_cvt_branches_subset; [exact H14 | exact Hc].
+                eapply anf_cvt_branches_subset; [exact Hcvt_brs | exact Hc].
               + exact Hz_neq_x. }
           assert (Henv_efun : anf_env_rel' vnames rho0 rho_efun).
           { unfold rho_efun, defs. simpl.
             apply anf_env_rel_weaken; [exact Henv |].
             intros Hc. inv Hdis. eapply H0.
-            constructor; [exact Hc | exact H6]. }
+            constructor; [exact Hc | exact Hfcase_in_S]. }
           assert (Hglob_mch : global_env_rel' (kn_deps mch) rho_efun).
           { unfold rho_efun, defs. simpl.
             eapply global_env_rel_set_fresh.
@@ -4786,7 +4988,7 @@ Section Divergence.
                 apply IH'. apply KernameSet.union_spec. right. exact Hin. }
               exact (Hfold _ _ Hk0).
             - intros Hc. inv Hdis_cmap. eapply H0.
-              constructor; [exact Hc | exact H6]. }
+              constructor; [exact Hc | exact Hfcase_in_S]. }
           assert (Hns_mch : src_not_stuck rho0 mch).
           { eapply src_not_stuck_case_mch
                       with (rho := rho0) (ind := ind) (npars := npars)
@@ -4813,7 +5015,7 @@ Section Divergence.
                     Hdis_cmap_prefix
                     Henv_efun
                     Hglob_mch
-                    H13
+                    Hcvt_mch
                     (Eletapp x f2 func_tag [x1] e_k)
                     Hdis_eletapp
                     Hns_mch)

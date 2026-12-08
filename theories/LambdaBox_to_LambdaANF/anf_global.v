@@ -163,7 +163,7 @@ Section ValRelWeaken.
       apply (wellformed_tLetIn Σ_tail) in Hwf as [Hwfb Hwft].
       eapply (@anf_LetIn func_tag default_tag tgm cm); eauto.
     - (* anf_Case *) intros S1 S2 S3 ind npars mch C1 x1 brs pats f y r vn0
-                            Hempty Hf Hy Hcvt_mch IH_mch Hcvt_brs IH_brs Hr Hwf.
+                            Hempty Hlen1 Hf Hy Hcvt_mch IH_mch Hcvt_brs IH_brs Hr Hwf.
       pose proof (wellformed_tCase_mch Σ_tail _ _ _ _ _ Hwf) as Hwf_mch.
       eapply (@anf_Case func_tag default_tag tgm cm); eauto.
       apply IH_brs.
@@ -174,6 +174,15 @@ Section ValRelWeaken.
       rewrite forallb_forall in Hwf_brs'.
       pose proof (Hwf_brs' _ Hb_in) as Hwf_b. simpl in Hwf_b.
       simpl. rewrite Nat.add_comm. exact Hwf_b.
+    - (* anf_CaseProj *) intros S1 S2 S3 ind npars mch C1 x1 lnames e_br vars tg C2 r vn0
+                             Htg Hcvt_mch IH_mch Hsub Hnd Hlen Hcvt_body IH_body Hwf.
+      pose proof (wellformed_tCase_mch Σ_tail _ _ _ _ _ Hwf) as Hwf_mch.
+      eapply (@anf_CaseProj func_tag default_tag tgm cm); eauto.
+      apply IH_body.
+      simpl in Hwf. apply andb_true_iff in Hwf as [_ Hwf'].
+      apply andb_true_iff in Hwf' as [_ Hwf_brs'].
+      simpl in Hwf_brs'. rewrite andb_true_r in Hwf_brs'.
+      rewrite length_app, Hlen. exact Hwf_brs'.
     - (* anf_Fix *) intros S1 S2 mfix idx f fnames vn0 fdefs Hsub Hnd Hlen Hcvt_mfix IH_mfix Hnth Hwf.
       apply (wellformed_tFix Σ_tail) in Hwf as [Hidx Hwf_mfix].
       eapply (@anf_Fix func_tag default_tag tgm cm); eauto.
@@ -695,6 +704,7 @@ Section GlobalBindingsCorrect.
         anf_cvt_rel_mfix func_tag default_tag tgm cmap Sset mfix vn fnames S' fdefs)
       (fun S ind brs n vn r S' pats =>
         anf_cvt_rel_branches func_tag default_tag tgm cmap S ind brs n vn r S' pats)).
+    - intros. econstructor; eauto.
     - intros. econstructor; eauto.
     - intros. econstructor; eauto.
     - intros. econstructor; eauto.

@@ -122,6 +122,26 @@ Qed.
 Definition kn_deps (e : EAst.term) : kername -> Prop :=
   fun k => KernameSet.In k (term_global_deps e).
 
+(** The dependencies of the scrutinee and of the branch bodies of a case are
+    dependencies of the case. *)
+Lemma kn_deps_case_mch ind npars mch brs k :
+  kn_deps mch k -> kn_deps (EAst.tCase (ind, npars) mch brs) k.
+Proof.
+  intros Hk. unfold kn_deps. simpl. apply KernameSet.union_spec. right.
+  apply fold_left_union_In. exact Hk.
+Qed.
+
+Lemma kn_deps_case_br ind npars mch brs br k :
+  List.In br brs -> kn_deps (snd br) k -> kn_deps (EAst.tCase (ind, npars) mch brs) k.
+Proof.
+  intros Hin Hk. unfold kn_deps. simpl. apply KernameSet.union_spec. right.
+  apply Exists_fold_left_union. apply Exists_exists. now exists br.
+Qed.
+
+Lemma kn_deps_case_proj_body ind npars mch lnames e k :
+  kn_deps e k -> kn_deps (EAst.tCase (ind, npars) mch [(lnames, e)]) k.
+Proof. intros Hk. eapply (kn_deps_case_br _ _ _ _ (lnames, e)); [now left | exact Hk]. Qed.
+
 (** Kernames referenced by any term in a list. *)
 Definition kn_deps_list (es : list EAst.term) : kername -> Prop :=
   fun k => Exists (fun e => KernameSet.In k (term_global_deps e)) es.
