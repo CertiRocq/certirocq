@@ -245,6 +245,22 @@ Section ANF.
         | None => failwith ("Internal error: unregistered constructor tag")
         end
 
+      | EAst.tCase (ind, npars) mch [(lnames, e)] =>
+        (* A single branch: the scrutinee can only evaluate to constructor 0,
+           so its fields are projected directly, without a case analysis
+           (which in ANF would have to be in a function, as it is not in tail
+           position). The result is the one of the branch body, as for a
+           let-in. *)
+        match dcon_to_tag (dcon_of_con ind 0) tgm with
+        | None => failwith "Unregistered constructor"
+        | Some ctag =>
+          '(x1, C1) <- convert_anf mch vm None ;;
+          cm <- proj_ctx (List.rev lnames) (List.length lnames) x1 vm ctag ;;
+          let (Cproj, vm') := cm in
+          '(r, C2) <- convert_anf e vm' rname ;;
+          ret (r, comp_ctx_f C1 (comp_ctx_f Cproj C2))
+        end
+
       | EAst.tCase (ind, npars) mch brs =>
         if empty_case mch brs then
           x <- get_named_or_reserve rname (nNamed "y"%bs) ;;
@@ -436,6 +452,7 @@ Section ANF.
     | anf_Case :
         forall S1 S2 S3 ind npars mch C1 x1 brs pats f y r vn,
           empty_case mch brs = false ->
+          List.length brs <> 1 ->
           f \in S1 ->
           y \in (S1 \\ [set f]) ->
           anf_cvt_rel (S1 \\ [set f] \\ [set y]) mch vn S2 C1 x1 ->
@@ -447,6 +464,20 @@ Section ANF.
                       (S3 \\ [set r])
                       (Efun1_c (Fcons f func_tag [y] (Ecase y pats) Fnil)
                                (comp_ctx_f C1 (Eletapp_c r f func_tag [x1] Hole_c)))
+                      r
+    | anf_CaseProj :
+        forall S1 S2 S3 ind npars mch C1 x1 lnames e vars tg C2 r vn,
+          dcon_to_tag (dcon_of_con ind 0) tgm = Some tg ->
+          anf_cvt_rel S1 mch vn S2 C1 x1 ->
+          FromList vars \subset S2 ->
+          NoDup vars ->
+          Datatypes.length vars = List.length lnames ->
+          anf_cvt_rel (S2 \\ (FromList vars)) e (vars ++ vn) S3 C2 r ->
+          anf_cvt_rel S1
+                      (EAst.tCase (ind, npars) mch [(lnames, e)])
+                      vn S3
+                      (comp_ctx_f C1
+                         (comp_ctx_f (ctx_bind_proj tg x1 vars (Datatypes.length vars)) C2))
                       r
     | anf_Fix :
         forall S1 S2 mfix idx f fnames vn fdefs,

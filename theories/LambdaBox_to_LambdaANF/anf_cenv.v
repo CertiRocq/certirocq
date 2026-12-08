@@ -225,8 +225,14 @@ Section ANF.
     induction t using term_ind_fix_body in vm, rname |- *; cbn [convert_anf];
       repeat (pres_step || apply pres_get_named_or_reserve || apply pres_convert_prim_anf
         || apply pres_proj_ctx || apply pres_add_fix_names || auto).
+    (* the body of a single-branch case *)
+    all: try lazymatch goal with
+      | X : All _ [(_, ?b)] |- pres _ (convert_anf _ _ _ _ _ _ ?b _ _) =>
+          inversion X as [|? ? hb]; subst; apply hb
+      end.
+    (* the cases with zero or several branches *)
+    2-3: apply pres_convert_anf_branches; eapply All_impl; [exact X|]; cbn; auto.
     - apply pres_convert_anf_args. eapply All_impl; [exact X|]. cbn. auto.
-    - apply pres_convert_anf_branches. eapply All_impl; [exact X|]. cbn. auto.
     - apply pres_convert_anf_mfix. eapply All_impl; [exact X|]. cbn. intros d.
       destruct EAst.dbody => //.
     - (* an array literal: its default value... *)
