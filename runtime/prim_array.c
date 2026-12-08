@@ -103,14 +103,6 @@ void prim_array_reroot(struct thread_info *tinfo, value *roots, uintnat nroots)
   for (i = 0; i < nroots; i++) roots[i] = buf[i];
 }
 
-/* Stores of at least this many words are allocated directly in an older
-   generation (pretenured), as large arrays are likely to live long: it saves
-   copying them out of the nursery, and arrays larger than the nursery can
-   only be allocated so. A guess, not measured. */
-#ifndef PARRAY_PRETENURE_WORDS
-#define PARRAY_PRETENURE_WORDS (NURSERY_SIZE / 16)
-#endif
-
 /* A new reference to a new store of length [n]: a copy of the words of
    roots[0] (a store or a literal of length [n]) if [copy], else [n + 1] times
    roots[0] (the default value, then the values). If that collects,
@@ -118,40 +110,24 @@ void prim_array_reroot(struct thread_info *tinfo, value *roots, uintnat nroots)
 static primarray new_array(struct thread_info *tinfo, uintnat n, int copy,
                            value *roots, uintnat nroots)
 {
-  value buf[3];
-  uintnat i, st = nroots, nb = nroots + 1;
   value store, ref, *p;
+  uintnat i;
   int k;
-  for (i = 0; i < nroots; i++) buf[i] = roots[i];
-
-  if (STORE_WORDS(n) >= PARRAY_PRETENURE_WORDS
-      && (p = certirocq_alloc_old(tinfo, STORE_WORDS(n), &k, buf, nroots)) != NULL) {
-    /* Pretenured in generation k, after the collection of the younger
-       generations (which may have moved buf[0]): the default value, or the
-       words of the store or literal copied, are in generation k or an older
-       one, so the store points to no younger generation and its words are
-       written directly. The reference is allocated in the nursery, which
-       that collection emptied. */
-    *p = (value) (((n + 1) << 10) | PARRAY_STORE_TAG);
-    store = (value) (p + 1);
-    if (copy)
-      memcpy(&Field(store, 0), &Field(buf[0], 0), (n + 1) * sizeof(value));
-    else
-      for (i = 0; i <= n; i++) Field(store, i) = buf[0];
-    buf[st] = store;
-    prim_reserve(tinfo, REF_WORDS, buf, nb);
-  } else {
-    prim_reserve(tinfo, STORE_WORDS(n) + REF_WORDS, buf, nroots);
-    store = alloc_block(tinfo, n + 1, PARRAY_STORE_TAG);
-    if (copy)
-      memcpy(&Field(store, 0), &Field(buf[0], 0), (n + 1) * sizeof(value));
-    else
-      for (i = 0; i <= n; i++) Field(store, i) = buf[0];
-    buf[st] = store;
-  }
+  /* The store goes into the nursery if it fits there, else into an older
+     generation k, after the collection of the younger ones (which may have
+     moved roots[0]): the default value, or the words of the store or literal
+     copied, are then in generation k or an older one, so the store points to
+     no younger generation and its words are written directly. Either way,
+     the reference then has room in the nursery. */
+  p = certirocq_alloc(tinfo, STORE_WORDS(n), REF_WORDS, &k, roots, nroots);
+  *p = (value) (((n + 1) << 10) | PARRAY_STORE_TAG);
+  store = (value) (p + 1);
+  if (copy)
+    memcpy(&Field(store, 0), &Field(roots[0], 0), (n + 1) * sizeof(value));
+  else
+    for (i = 0; i <= n; i++) Field(store, i) = roots[0];
   ref = alloc_block(tinfo, 1, PARRAY_REF_TAG);
-  Field(ref, 0) = buf[st];
-  for (i = 0; i < nroots; i++) roots[i] = buf[i];
+  Field(ref, 0) = store;
   return ref;
 }
 
@@ -178,7 +154,7 @@ primarray prim_array_set(struct thread_info *tinfo, value ty, primarray a,
     n = Wosize_val(a) - 1;
     if (j >= n) return a;
     t = new_array(tinfo, n, 1, roots, 2);
-    /* The store may be pretenured */
+    /* The store may be in an older generation (certirocq_alloc) */
     roots[0] = t;
     prim_reserve(tinfo, 1, roots, 2);
     WRITE(Field(Field(roots[0], 0), j + 1), roots[1]);

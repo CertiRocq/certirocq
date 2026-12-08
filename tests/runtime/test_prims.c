@@ -690,8 +690,8 @@ static void test_gc(struct thread_info *ti)
 
 /* ------------------------------------------------------------------ */
 
-/* Primitive arrays whose store is allocated directly in an older generation
-   (pretenured, certirocq_alloc_old): issue #234. */
+/* Primitive arrays whose store is allocated in the nursery if it fits there,
+   else in an older generation (certirocq_alloc): issue #234. */
 
 static int cmp_cells(const void *a, const void *b)
 {
@@ -814,9 +814,10 @@ static void collect_times(struct thread_info *ti, int n)
 
 static void test_parray_pretenure(struct thread_info *ti)
 {
-  /* prim_array.c pretenures the stores of at least NURSERY_SIZE / 16 words
-     (the default value, then the elements). A store of [big] words has no
-     room in generation 1, which keeps room for all of the nursery. */
+  /* A store (the default value, then the elements) goes into the nursery if
+     it fits there, after a collection of it if needed, else into an older
+     generation. A store of [big] words fits neither in the nursery nor in
+     generation 1, which keeps room for all of the nursery. */
   uintnat n = NURSERY_SIZE / 16, big = NURSERY_SIZE + 4096;
   value roots[3];
   struct stack_frame frame = { roots + 3, roots, ti->fp };
@@ -849,14 +850,23 @@ static void test_parray_pretenure(struct thread_info *ti)
   ti->fp = &frame;
   INVARIANTS(ti);
 
-  /* A default value in the nursery */
+  /* A default value in the nursery, in arrays that fit there: when the
+     nursery has room, then when it is full, after a collection of it, which
+     moves the default value to generation 1 */
   {
     uintnat is[] = { 0, 1, n / 2, n - 1 };
     roots[0] = Str(ti, "young");
     roots[1] = prim_array_make(ti, 0, I(n), roots[0]);
     s = prim_array_contents(ti, roots[1]);
-    CHECK(certirocq_generation(ti, s) >= 1);
-    CHECK(no_younger_field(ti, s));
+    CHECK(certirocq_generation(ti, s) == 0);
+    INVARIANTS(ti);
+    CHECK(elements_are(ti, roots[1], "young", is, 4));
+    roots[1] = I(0);
+    force_gc(ti);
+    roots[1] = prim_array_make(ti, 0, I(NURSERY_SIZE - 64), roots[0]);
+    s = prim_array_contents(ti, roots[1]);
+    CHECK(certirocq_generation(ti, s) == 0);
+    CHECK(certirocq_generation(ti, roots[0]) == 1);
     INVARIANTS(ti);
     collect_times(ti, 3);
     CHECK(elements_are(ti, roots[1], "young", is, 4));

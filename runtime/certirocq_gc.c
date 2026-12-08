@@ -40,17 +40,19 @@ int certirocq_generation(struct thread_info *ti, value v)
   return -1;
 }
 
-/* The size of generation i: of the generation if it exists, else the one
-   the collector would give it */
+/* The size of generation i, which exists */
 static uintnat space_size(struct heap *h, int i)
 {
   struct space *s = h->spaces + i;
-  if (s->start != NULL) return (uintnat) (s->rem_limit - s->start);
-  return RATIO * space_size(h, i - 1);
+  return (uintnat) (s->rem_limit - s->start);
 }
 
-void certirocq_collect_younger(struct thread_info *ti, int k, uintnat n,
-                              value *roots, uintnat nroots)
+/* Collects generation k into generation k + 1, then, as the collector does,
+   each generation into the next, until one has room for all of the one below
+   it, with roots[0..nroots) as additional roots. Generations 0 to k - 1 are
+   empty. */
+static void collect_from(struct thread_info *ti, int k,
+                         value *roots, uintnat nroots)
 {
   struct heap *h = ti->heap;
   struct stack_frame frame;
@@ -61,40 +63,53 @@ void certirocq_collect_younger(struct thread_info *ti, int k, uintnat n,
   ti->fp = &frame;
   h->spaces[0].limit = ti->limit;
   h->spaces[0].next = ti->alloc;
-  for (i = 0; ; i++) {
+  for (i = k; ; i++) {
     struct space *to = h->spaces + i + 1;
     if (i + 1 == MAX_SPACES) certirocq_out_of_memory();
     if (to->start == NULL) create_space(to, RATIO * space_size(h, i));
     do_generation(h->spaces + i, to, ti->fp);
-    if (i + 1 >= k) {
-      uintnat room = (uintnat) (to->limit - to->next), below = space_size(h, i);
-      if (room >= below && room - below >= (i + 1 == k ? n : 0)) break;
-    }
+    if (space_size(h, i) <= (uintnat) (to->limit - to->next)) break;
   }
   ti->fp = frame.prev;
   ti->nalloc = 0;
   resume(ti);
 }
 
-value *certirocq_alloc_old(struct thread_info *ti, uintnat n, int *gen,
-                          value *roots, uintnat nroots)
+/* Whether generation k (which exists) has room for n words, and then still
+   for m words in the nursery if k = 0, or for all of generation k - 1 if
+   k >= 1 */
+static int has_room(struct thread_info *ti, int k, uintnat n, uintnat m)
+{
+  struct heap *h = ti->heap;
+  uintnat room, below;
+  if (k == 0) {
+    room = (uintnat) (ti->limit - ti->alloc);
+    return room >= n && room - n >= m;
+  }
+  room = (uintnat) (h->spaces[k].limit - h->spaces[k].next);
+  below = space_size(h, k - 1);
+  return room >= below && room - below >= n;
+}
+
+value *certirocq_alloc(struct thread_info *ti, uintnat n, uintnat m, int *gen,
+                       value *roots, uintnat nroots)
 {
   struct heap *h = ti->heap;
   value *p;
   int k;
-  /* k: the first generation >= 1 that, empty, has room for the n words and
-     for all of generation k - 1 */
-  for (k = 1; k < MAX_SPACES; k++) {
-    uintnat size = space_size(h, k), below = space_size(h, k - 1);
-    if (size >= below && size - below >= n) break;
+  for (k = 0; ; k++) {
+    /* Generations 0 to k - 1 are empty */
+    if (has_room(ti, k, n, m)) break;
+    collect_from(ti, k, roots, nroots);
+    if (has_room(ti, k, n, m)) break;
   }
-  if (k == MAX_SPACES) return NULL;
-  certirocq_collect_younger(ti, k, n, roots, nroots);
-  /* Generation k was emptied, and has room for the n words and for all of
-     generation k - 1 by the choice of k, or the collection stopped at k,
-     with that room */
-  p = h->spaces[k].next;
-  h->spaces[k].next += n;
+  if (k == 0) {
+    p = ti->alloc;
+    ti->alloc += n;
+  } else {
+    p = h->spaces[k].next;
+    h->spaces[k].next += n;
+  }
   *gen = k;
   return p;
 }
