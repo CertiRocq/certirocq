@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <string.h>
 #include "gc_stack.h"
 /* OCaml 5.2 defines Hd_val as a function, not a macro. */
 #undef Hd_val
@@ -94,10 +95,16 @@ value copy_value(value v) {
     // printf ("Copying object of tag %i and size %i \n", tag, size);
     
     result = caml_alloc(size, tag);
-    int i;
-    for (i = 0; i < size; i++) {
-      // printf ("Copying field %i of block of tag %i\n", i, tag);
-      Store_field(result, i, copy_value (Field(v, i)));
+    if (tag >= No_scan_tag)
+      /* Its words are not values: the big numbers of the unverified-remap variant
+         (runtime/remap_big.h), strings */
+      memcpy((value *) result, (value *) v, size * sizeof(value));
+    else {
+      int i;
+      for (i = 0; i < size; i++) {
+        // printf ("Copying field %i of block of tag %i\n", i, tag);
+        Store_field(result, i, copy_value (Field(v, i)));
+      }
     }
   }
   

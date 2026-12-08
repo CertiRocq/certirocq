@@ -5,6 +5,7 @@ Require Import MetaRocq.Utils.bytestring.
 Require Import Common.AstCommon Common.compM.
 From MetaRocq.ErasurePlugin Require Import Erasure.
 From MetaRocq.ErasurePlugin.transforms Require Optimizations.
+From CertiRocq.Compiler Require Export recursor_inlining.
 From MetaRocq.Utils Require ReflectEq.
 From MetaRocq.Template Require Ast.
 #[global] Hint Resolve Bool.absurd_eq_true Bool.trans_eq_bool f_equal2_nat f_equal_nat : core.
@@ -53,11 +54,11 @@ Definition strip_prim_bodies (prs : primitives) (p : Ast.Env.program) : Ast.Env.
 (* Compiler options *)
 Record Options :=
   { erasure_config : erasure_configuration;
-    (* MetaRocq's optional λ□ optimisations, run after erasure (see
-       [certirocq_post_metarocq_pipeline]); their [implement_boxes] and
-       [implement_lazy_force] fields are ignored: CertiRocq always implements boxes and
-       lazy/force itself *)
-    lbox_optimizations : Optimizations.optimizations;
+    (* The optional λ□ optimisations, run after erasure (see
+       [certirocq_post_metarocq_pipeline]): MetaRocq's, whose [implement_boxes] and
+       [implement_lazy_force] fields are ignored (CertiRocq always implements boxes and
+       lazy/force itself), and the inlining of the recursors ([recursor_inlining.v]) *)
+    lbox_optimizations : LboxOptimizations;
     inductives_mapping : EProgram.inductives_mapping; (* Mapping for inductives, set by global declarations in the plugin *)
     direct   : bool;  (* direct or CPS code *)
     c_args   : nat;   (* numbers of C arguments *)

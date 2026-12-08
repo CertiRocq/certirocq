@@ -103,7 +103,7 @@ let constructor_names_of_qualid ~loc (gr : Libnames.qualid) : string * string =
 
 ARGUMENT EXTEND cargs
 | [ "--typed-erasure" ] -> { TYPED_ERASURE }
-| [ "--allow-unsafe-erasure" ] -> { UNSAFE_ERASURE }
+| [ "--allow-unverified-remappings" ] -> { UNVERIFIED_REMAPPINGS }
 | [ "--bypass-qed" ] -> { BYPASS_QED }
 | [ "--cps" ] -> { CPS }
 | [ "--time" ] -> { TIME }

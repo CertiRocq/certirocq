@@ -381,12 +381,6 @@ Qed.
 
 (** ** The end-to-end theorem *)
 
-(** The erased program computed by the pipeline *)
-Definition erased_program (o : Options) (p : Ast.Env.program)
-  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
-  (hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o)) : eprogram :=
-  erase_program [] (erasure_config o) (lbox_optimizations o) (Pipeline_utils.inductives_mapping o) p hwt hmap.
-
 (** [erased_program] without inductives mapping, for any guard ([erase_program_wt],
     [erased_wt]: see [pipeline_defs.v]) *)
 Section ErasedWt.
@@ -394,9 +388,9 @@ Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
 
 Lemma erased_wt_run o p hwt
   (pr : Transform.pre (@certirocq_untyped_pipeline guard (erasure_config o)
-    Optimizations.no_optimizations) ([], p)) :
+    no_lbox_optimizations) ([], p)) :
   erased_wt o p hwt = Transform.transform (@certirocq_untyped_pipeline guard (erasure_config o)
-    Optimizations.no_optimizations) ([], p) pr.
+    no_lbox_optimizations) ([], p) pr.
 Proof.
   unfold erased_wt, erase_program_wt, Transform.run, Transform.time.
   f_equal. apply proof_irrelevance.
@@ -404,17 +398,13 @@ Qed.
 
 Lemma erased_wt_post o p hwt :
   Transform.post (certirocq_post_metarocq_pipeline (erasure_config o)
-    Optimizations.no_optimizations) (erased_wt o p hwt).
+    no_lbox_optimizations) (erased_wt o p hwt).
 Proof.
   unfold erased_wt, erase_program_wt, Transform.run, Transform.time.
   exact (Transform.correctness (@certirocq_untyped_pipeline guard (erasure_config o)
-    Optimizations.no_optimizations) _ _).
+    no_lbox_optimizations) _ _).
 Qed.
 End ErasedWt.
-
-(** The map from (erased) constructors to LambdaANF constructor tags *)
-Definition erased_tag_map (o : Options) (p : Ast.Env.program) hwt hmap : conId_map :=
-  top_tgm default_ctor_tag default_ind_tag (inductive_env_east (erased_program o p hwt hmap).1).
 
 (** The observational relation of the erasure pipeline, relating the values of the source
     and erased programs *)
@@ -783,7 +773,7 @@ Qed.
     the representation of inductive values. *)
 Lemma erasure_obseq_firstorder (o : Options) (p : Ast.Env.program) hwt hmap i u args v v_er :
   enable_typed_erasure (erasure_config o) = false ->
-  enable_unsafe (erasure_config o) = no_unsafe_passes ->
+  inductives_extraction (enable_unsafe (erasure_config o)) = false ->
   Pipeline_utils.inductives_mapping o = [] ->
   ErasureFirstorder.axiom_free p.1 ->
   ∥ @Template.Typing.typing config.extraction_checker_flags (Ast.Env.empty_ext p.1) [] p.2
@@ -827,7 +817,7 @@ Theorem CertiRocq_pipeline_firstorder (next_id : positive) (dbg : bool) (o : Opt
   wf_eprogram (certirocq_flags env_flags) (erased_program o p hwt hmap) ->
   (* Only the verified erasure passes are used, without inductive mappings *)
   enable_typed_erasure (erasure_config o) = false ->
-  enable_unsafe (erasure_config o) = no_unsafe_passes ->
+  inductives_extraction (enable_unsafe (erasure_config o)) = false ->
   Pipeline_utils.inductives_mapping o = [] ->
   (* The source program computes a value of a first-order inductive type *)
   ErasureFirstorder.axiom_free p.1 ->

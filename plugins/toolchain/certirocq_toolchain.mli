@@ -59,7 +59,8 @@ val runtime_file : string -> string -> string
 val c_flags : compiler_kind -> string
 (** The flags of the C compiler for the generated code: position-independent and
     optimized code, without warnings (the generated code stores function pointers in
-    values without casts). CompCert has its own. *)
+    values without casts). Position-independent code can be linked into the shared
+    libraries that [CertiRocq Eval] loads, with any of the compilers. *)
 
 val compile_c :
   ?log:log -> compiler:compiler -> ?flags:string -> include_dirs:string list ->
@@ -71,6 +72,13 @@ val link_executable :
   ?log:log -> compiler:compiler -> lib_dirs:string list -> string list -> string -> unit
 (** [link_executable ~compiler ~lib_dirs args exe] links the object files and linker
     arguments [args] into the executable [exe]. *)
+
+val gc_runtime :
+  ?log:log -> compiler:compiler -> runtime_dir:string -> build_dir:string ->
+  ?compile_runtime:bool -> unit -> string list
+(** The object files of the garbage collector of the runtime: the installed ones, or,
+    with [compile_runtime], the ones that [compiler] compiles from their sources, into
+    [build_dir]. *)
 
 val build_executable :
   ?log:log -> compiler:compiler -> runtime_dir:string -> build_dir:string ->

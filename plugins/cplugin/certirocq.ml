@@ -293,14 +293,16 @@ let make_options (l : command_args list) (pr : prim list) (fname : string) : opt
     ~extracted_inductives:(get_global_inductives_constant_mapping ())
     l pr fname
 
-let make_unsafe_passes b =
+(* The only unsafe pass of CertiRocq's erasure is the extraction of inductive types to
+   constants (--allow-unverified-remappings): it is not verified that the constants behave
+   as the constructors and eliminators of the inductive type. The post-pipeline
+   ([certirocq_post_metarocq_pipeline]) always runs the unboxing and the beta-reductions,
+   which are verified, and ignores these two flags. *)
+let unsafe_passes inductives_extraction =
   let open Erasure0 in
-  { unboxing = b;
-    betared = b;
-    inductives_extraction = b }
-
-let all_unsafe_passes = make_unsafe_passes true
-let no_unsafe_passes = make_unsafe_passes false
+  { unboxing = false;
+    betared = false;
+    inductives_extraction }
 
 let quote_inductives_mapping l =
   List.map (fun (hd, (na, cstrs)) -> (hd, (bytestring_of_string na, List.map (fun i -> coq_nat_of_int i) cstrs))) l
@@ -311,25 +313,29 @@ let quote_prims l =
                                      prim_arity = nat_of_caml_int ar;
                                      prim_alloc = b}) l
 
-(* The λ□ optimisations of MetaRocq; CertiRocq always implements boxes and lazy/force itself *)
-let quote_lbox_optimizations (o : Certirocq_options.lbox_optimizations) : Optimizations.optimizations =
-  { Optimizations.specialize_instances = o.Certirocq_options.specialize_instances;
-    Optimizations.common_subexpressions = o.Certirocq_options.common_subexpressions;
-    Optimizations.lambdabox_simplifications =
-      { ELboxOpts.lbox_fix_eta = o.Certirocq_options.lbox_fix_eta;
-        ELboxOpts.lbox_case_fun = o.Certirocq_options.lbox_case_fun;
-        ELboxOpts.lbox_case_id = o.Certirocq_options.lbox_case_id;
-        ELboxOpts.lbox_let_fun = o.Certirocq_options.lbox_let_fun;
-        ELboxOpts.lbox_iota = o.Certirocq_options.lbox_iota };
-    Optimizations.lift_constants = o.Certirocq_options.lift_constants;
-    Optimizations.implement_boxes = false;
-    Optimizations.implement_lazy_force = false }
+(* The λ□ optimisations: the inlining of the recursors and MetaRocq's; CertiRocq always
+   implements boxes and lazy/force itself *)
+let quote_lbox_optimizations (o : Certirocq_options.lbox_optimizations)
+  : Recursor_inlining.coq_LboxOptimizations =
+  { Recursor_inlining.inline_recursors = o.Certirocq_options.inline_recursors;
+    Recursor_inlining.metarocq_optimizations =
+      { Optimizations.specialize_instances = o.Certirocq_options.specialize_instances;
+        Optimizations.common_subexpressions = o.Certirocq_options.common_subexpressions;
+        Optimizations.lambdabox_simplifications =
+          { ELboxOpts.lbox_fix_eta = o.Certirocq_options.lbox_fix_eta;
+            ELboxOpts.lbox_case_fun = o.Certirocq_options.lbox_case_fun;
+            ELboxOpts.lbox_case_id = o.Certirocq_options.lbox_case_id;
+            ELboxOpts.lbox_let_fun = o.Certirocq_options.lbox_let_fun;
+            ELboxOpts.lbox_iota = o.Certirocq_options.lbox_iota };
+        Optimizations.lift_constants = o.Certirocq_options.lift_constants;
+        Optimizations.implement_boxes = false;
+        Optimizations.implement_lazy_force = false } }
 
 let make_pipeline_options (opts : options) =
   let erasure_config =
       Erasure0.({
         enable_typed_erasure = opts.typed_erasure;
-        enable_unsafe = if opts.unsafe_erasure then all_unsafe_passes else no_unsafe_passes;
+        enable_unsafe = unsafe_passes opts.unverified_remappings;
         dearging_config = default_dearging_config;
         inlining = not (opts.no_inlining);
         inlined_constants = Obj.magic (get_global_inlinings_mapping ());
@@ -370,7 +376,7 @@ let quote_term ~opaque_access opts env sigma c =
   (* With the remapping of inductives, the constants that it introduces come first (see
      [Plugin_utils.bind_remapping_constants]) *)
   let sigma, c =
-    if opts.unsafe_erasure then
+    if opts.unverified_remappings then
       let exclude = List.map (fun ((kn, _), _, _) -> kn) (get_global_prims () @ opts.prims) in
       bind_remapping_constants env sigma ~exclude opts.extracted_inductives c
     else sigma, c
@@ -453,10 +459,17 @@ let fix_constraint (c : Obj.t) : Obj.t =
 let fix_constraint_set cstrs =
   S.map_set (fix_tree fix_constraint) (Obj.repr cstrs)
 
-let fix_term (p : Ast0.term) : Ast0.term =
+(* The universes of a term, transformed by [f] *)
+let map_term_univlvls (f : Obj.t -> Obj.t) (p : Ast0.term) : Ast0.term =
   let open Ast0 in
   let open BasicAst in
   let open List in
+  let fix_univlvl = f in
+  let fix_instance u = Obj.magic (List.map f (Obj.magic u)) in
+  let fix_univ u =
+    let open Universes0.Universe in
+    { u with l = Obj.magic (f (Obj.repr u.l)) }
+  in
   let rec aux p =
   match p with
   | Coq_tRel _ | Coq_tVar _ -> p
@@ -486,6 +499,13 @@ let fix_term (p : Ast0.term) : Ast0.term =
   and aux_def { dname = dname; dtype = dtype; dbody = dbody; rarg = rarg } =
     { dname; dtype = aux dtype; dbody = aux dbody; rarg }
   in aux p
+
+let fix_term = map_term_univlvls fix_univlvl
+
+(* The inverse of [fix_term], for the terms that the extracted code computes *)
+let unfix_univlvl (u : Obj.t) : Obj.t = Obj.field (Obj.field u 0) 0
+
+let unfix_term = map_term_univlvls unfix_univlvl
 
 let option_map f (x : 'a option) =
   match x with
@@ -735,6 +755,13 @@ module CompileFunctor (CI : CompilerInterface) = struct
       | Link s -> ["-l" ^ s]
       | FromLibrary (s, _) -> [make_rt_file (oname s)]) imports)
 
+  (* The verified pipeline is composed with CompCert, which also compiles the
+     runtime *)
+  let check_verified_compiler opts compiler =
+    if opts.verified && compiler.Certirocq_toolchain.kind <> Certirocq_toolchain.CompCert then
+      CErrors.user_err Pp.(str "Option --verified: the C compiler must be CompCert \
+        (Set CertiRocq CC \"ccomp\"), not " ++ str compiler.Certirocq_toolchain.path ++ str ".")
+
   (* Compiles [gr] to C, and the C code to an executable linked with the runtime,
      whose path it returns *)
   let build_C ~opaque_access opts gr imports =
@@ -743,11 +770,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let debug = opts.debug in
     let name = make_fname opts (opts.filename ^ opts.ext) in
     let compiler = compiler_executable debug in
-    (* The verified pipeline is composed with CompCert, which also compiles the
-       runtime *)
-    if opts.verified && compiler.Certirocq_toolchain.kind <> Certirocq_toolchain.CompCert then
-      CErrors.user_err Pp.(str "Option --verified: the C compiler must be CompCert \
-        (Set CertiRocq CC \"ccomp\"), not " ++ str compiler.Certirocq_toolchain.path ++ str ".");
+    check_verified_compiler opts compiler;
     let runtime_dir = runtime_dir () in
     toolchain (fun () ->
       Certirocq_toolchain.build_executable ~log:(toolchain_log debug) ~compiler
@@ -911,6 +934,47 @@ module CompileFunctor (CI : CompilerInterface) = struct
     if opts.time then time ~msg:(Pp.str "Reification") (fun () -> reify opts.inductives_mapping env sigma tyinfo result)
     else reify opts.inductives_mapping env sigma tyinfo result
 
+  (* The verified readback of --verified: the value [v] that the program computes, read
+     back in memory at its type [ty] by [certirocq_readback_template], which gives the
+     value of the program [prog] (see CertiRocq_pipeline_readback_raw). Their types are
+     first-order inductive types, whose values are trees of constructors: the constructors
+     without arguments are unboxed integers, their ordinals, and the others are blocks,
+     whose headers give their ordinals and their numbers of arguments. *)
+  let rec raw_of_value (v : Obj.t) : Readback_defs.raw =
+    if Obj.is_block v then
+      Readback_defs.RBlock (coq_nat_of_int (get_boxed_ordinal v),
+        List.init (Obj.size v) (fun i -> raw_of_value (Obj.field v i)))
+    else Readback_defs.RConst (coq_nat_of_int (Obj.magic v : int))
+
+  let verified_readback opts env sigma prog ty tyinfo v : Constr.t =
+    (* The extracted code, as [compile], needs the representation of the vanilla
+       pipeline *)
+    let options = fix_opts (make_pipeline_options opts) in
+    let p = FixRepr.fix_quoted_program (Obj.magic prog) in
+    let qty = Metarocq_template_plugin.Ast_quoter.quote_term env sigma (EConstr.to_constr sigma ty) in
+    let t = FixRepr.fix_term (Obj.magic qty) in
+    if not (Readback_defs.firstorder_value_type p t) then begin
+      (* MetaRocq's first-order inductive types have no parameters of type [Type] *)
+      Feedback.msg_warning Pp.(str "The verified readback only reads values of first-order \
+        inductive types, not of type " ++ Printer.pr_econstr_env env sigma ty ++
+        str ": the value is read back without proof.");
+      reify opts env sigma tyinfo v
+    end else
+    let read () = Readback_defs.certirocq_readback_template options p t (raw_of_value v) in
+    let res = if opts.time then time ~msg:(Pp.str "Verified readback") read else read () in
+    match res with
+    | Datatypes.Some r ->
+      let r = Obj.magic (FixRepr.unfix_term r) in
+      snd (Metarocq_template_plugin.Ast_denoter.ExtractionDenoter.denote_term env sigma r)
+    | Datatypes.None ->
+      CErrors.anomaly ~label:"certirocq-readback"
+        Pp.(str "The verified readback of a value of type " ++ Printer.pr_econstr_env env sigma ty ++
+          str " failed.")
+
+  let readback opts env sigma prog ty tyinfo v =
+    if opts.verified then verified_readback opts env sigma prog ty tyinfo v
+    else reify opts env sigma tyinfo v
+
   let template name =
     Printf.sprintf "\nvalue %s ()\n { struct thread_info* tinfo = make_tinfo(); return %s_body(tinfo); }\n" name name
   let template_header name =
@@ -940,11 +1004,9 @@ module CompileFunctor (CI : CompilerInterface) = struct
 
   let certirocq_eval_named ~opaque_access opts env sigma c global_id imports =
     let prog = quote_term ~opaque_access opts env sigma c in
-    let tyinfo =
-      let ty = Retyping.get_type_of env sigma c in
-      (* assert (Evd.is_empty sigma); *)
-      check_reifyable env sigma ty
-    in
+    let ty = Retyping.get_type_of env sigma c in
+    (* assert (Evd.is_empty sigma); *)
+    let tyinfo = check_reifyable env sigma ty in
     let id = opts.toplevel_name in
     let () = compile { opts with toplevel_name = id ^ "_body" } (Obj.magic prog) imports in
     (* Write wrapping code *)
@@ -954,11 +1016,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let debug = opts.debug in
     let suff = opts.ext in
     let compiler = compiler_executable debug in
-    let () =
-      if compiler.Certirocq_toolchain.kind = Certirocq_toolchain.CompCert then
-        CErrors.user_err Pp.(str "CertiRocq Eval needs a C compiler that produces \
-          position-independent code (clang or gcc), not CompCert.")
-    in
+    check_verified_compiler opts compiler;
     let ocamlfind = ocamlfind_executable debug in
     let rt_dir = runtime_dir () in
     let importso =
@@ -977,7 +1035,11 @@ module CompileFunctor (CI : CompilerInterface) = struct
       let l = imports' in
       String.concat " " l
     in
-    let gc_stack_o = make_rt_file "gc_stack.o" ^ " " ^ make_rt_file "certirocq_gc.o" in
+    (* The C code is compiled to position-independent code, linked into a shared library *)
+    let gc_stack_o = toolchain (fun () ->
+      Certirocq_toolchain.gc_runtime ~log:(toolchain_log debug) ~compiler ~runtime_dir:rt_dir
+        ~build_dir:opts.build_dir ~compile_runtime:opts.verified ()) in
+    let gc_stack_o = String.concat " " (List.map Filename.quote gc_stack_o) in
     let packages = ["rocq-runtime"; "rocq-runtime.plugins.ltac"; "rocq-metarocq-template.extractable";
       "rocq-runtime.interp"; "rocq-runtime.kernel"; "rocq-runtime.library"; "rocq-certirocq-vanilla.plugin"] in
     let pkgs = String.concat "," packages in
@@ -1002,7 +1064,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
       else run_certirocq_run global_id ()
     in
     debug_msg debug (Printf.sprintf "Running the dynamic linked program succeeded, reifying result");
-    reify opts env sigma tyinfo result
+    readback opts env sigma prog ty tyinfo result
 
   let next_string_away_from s bad =
     let rec name_rec s = if bad s then name_rec (increment_subscript s) else s in
@@ -1024,24 +1086,23 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let opts = { opts with toplevel_name = toplevel_name_of_filename fresh_name; filename = fresh_name } in
     certirocq_eval_named ~opaque_access opts env sigma c global_id imports
 
-  let run_existing opts env sigma c id run =
-    let tyinfo =
-      let ty = Retyping.get_type_of env sigma c in
-      check_reifyable env sigma ty
-    in
+  let run_existing ~opaque_access opts env sigma c id run =
+    let ty = Retyping.get_type_of env sigma c in
+    let tyinfo = check_reifyable env sigma ty in
     let result =
       if opts.time then time ~msg:Pp.(str"Running " ++ id) run
       else run ()
     in
     debug_msg opts.debug (Printf.sprintf "Running the dynamic linked program succeeded, reifying result");
-    reify opts env sigma tyinfo result
+    let prog = if opts.verified then quote_term ~opaque_access opts env sigma c else Obj.magic () in
+    readback opts env sigma prog ty tyinfo result
 
   let eval ~opaque_access opts env sigma c imports =
     match exists_certirocq_run opts.filename with
     | None -> certirocq_eval ~opaque_access opts env sigma c imports
     | Some run ->
       debug_msg opts.debug (Printf.sprintf "Retrieved earlier compiled code for %s" opts.filename);
-      run_existing opts env sigma c (Pp.str opts.filename) run
+      run_existing ~opaque_access opts env sigma c (Pp.str opts.filename) run
 
   let eval_gr ~opaque_access opts gr imports =
     let env = Global.env () in

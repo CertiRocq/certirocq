@@ -1,17 +1,37 @@
-(* Data built inside a function from constructors only, with no variable of the
-   function, is built once at the start of the program instead. *)
+(* Data built inside a function from constructors and primitive values only, with no
+   variable of the function, is built once at the start of the program instead.  The
+   primitive values that are allocated (strings and floats) are lifted too; primitive
+   integers, which are immediate, stay where they are but can be arguments of lifted
+   data, like constant constructors. *)
 
 From Stdlib Require Import Lists.List PArith.BinPos Bool.Bool.
+From CertiRocq.Common Require Import AstCommon.
 Require Import LambdaANF.term LambdaANF.state.
 
 Import ListNotations.
 
+(* The head of lifted data: a constructor, or a primitive value (with no arguments) *)
+Definition lit_head : Type := (ctor_tag + primitive_value)%type.
+
+(* Primitive values that are allocated, and are worth lifting *)
+Definition allocated_prim (p : primitive_value) : bool :=
+  match projT1 p with
+  | primInt => false
+  | _ => true
+  end.
+
+Definition build_lit (x : var) (h : lit_head) (ys : list var) (e : exp) : exp :=
+  match h with
+  | inl c => Econstr x c ys e
+  | inr p => Eprim_val x p e
+  end.
+
 Section LiftLiterals.
 
   Record lifted : Type :=
-    { bindings : list (var * ctor_tag * list var);  (* the lifted data, last one first *)
+    { bindings : list (var * lit_head * list var);  (* the lifted data, last one first *)
       lits : M.t unit;                              (* the variables bound to lifted data *)
-      consts : M.t ctor_tag;                        (* the variables bound to a constant *)
+      consts : M.t lit_head;                        (* the variables bound to a constant *)
       next : var }.                                 (* the next unused variable *)
 
   Definition L (A : Type) : Type := lifted -> A * lifted.
@@ -54,13 +74,13 @@ Section LiftLiterals.
         match ys with
         | [] =>
           let s' := {| bindings := bindings s; lits := lits s;
-                       consts := M.set x c (consts s); next := next s |} in
+                       consts := M.set x (inl c) (consts s); next := next s |} in
           let (k', s'') := lift inside k s' in
           (Econstr x c ys k', s'')
         | _ =>
           if inside && forallb (closed s) ys then
             let (ys', s') := lift_args ys s in
-            lift inside k {| bindings := (x, c, ys') :: bindings s'; lits := M.set x tt (lits s');
+            lift inside k {| bindings := (x, inl c, ys') :: bindings s'; lits := M.set x tt (lits s');
                              consts := consts s'; next := next s' |}
           else let (k', s') := lift inside k s in (Econstr x c ys k', s')
         end
@@ -81,7 +101,16 @@ Section LiftLiterals.
       k' <- lift inside k ;;
       ret (Efun fds' k')
     | Eapp f t ys => ret e
-    | Eprim_val x p k => k' <- lift inside k ;; ret (Eprim_val x p k')
+    | Eprim_val x p k =>
+      fun s =>
+        if inside && allocated_prim p then
+          lift inside k {| bindings := (x, inr p, []) :: bindings s; lits := M.set x tt (lits s);
+                           consts := consts s; next := next s |}
+        else
+          let s' := {| bindings := bindings s; lits := lits s;
+                       consts := M.set x (inr p) (consts s); next := next s |} in
+          let (k', s'') := lift inside k s' in
+          (Eprim_val x p k', s'')
     | Eprim x p ys k => k' <- lift inside k ;; ret (Eprim x p ys k')
     | Ehalt x => ret e
     end
@@ -98,8 +127,8 @@ Section LiftLiterals.
     match c with
     | mkCompData n ct it ft cenv fenv names imap log =>
       let (e', s) := lift false e {| bindings := []; lits := M.empty unit;
-                                     consts := M.empty ctor_tag; next := n |} in
-      (fold_left (fun k b => let '(x, c, ys) := b in Econstr x c ys k) (bindings s) e',
+                                     consts := M.empty lit_head; next := n |} in
+      (fold_left (fun k b => let '(x, h, ys) := b in build_lit x h ys k) (bindings s) e',
        mkCompData (next s) ct it ft cenv fenv names imap log)
     end.
 

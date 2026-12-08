@@ -12,7 +12,8 @@ Require compcert.common.AST
     (*    Int31*).
 
 From CertiRocq Require Glue.glue
-        Compiler.pipeline.
+        Compiler.pipeline
+        Compiler.readback_defs.
 
 From Stdlib Require Import extraction.Extraction.
 From CertiRocq.ExtractionVanilla Require Import VanillaExtrOCamlInt63 VanillaExtrOCamlFloats.
@@ -113,7 +114,9 @@ Separate Extraction
          Erasure.default_dearging_config
          Glue.glue.generate_glue
          term.M.elements
-         Compiler.pipeline.show_IR.
+         Compiler.pipeline.show_IR
+         Compiler.readback_defs.firstorder_value_type
+         Compiler.readback_defs.certirocq_readback_template.
 
 Recursive Extraction Library Ascii.
 Recursive Extraction Library BinPos.

@@ -40,8 +40,8 @@ mode() {
   done
 }
 mode vochk
-# --allow-unsafe-erasure enables the remapping of the inductive types to constants
-mode vochk_fast --allow-unsafe-erasure -ri vochk_fast
+# --allow-unverified-remappings enables the remapping of the inductive types to constants
+mode vochk_fast --allow-unverified-remappings -ri vochk_fast
 
 # The generated glue stores function pointers in values, without casts
 $CC $CFLAGS -w -Wno-int-conversion -Wno-incompatible-pointer-types -c build/vochk_glue.c -o build/vochk_glue.o

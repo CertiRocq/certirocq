@@ -234,11 +234,11 @@ Definition verified_options (o : Options) : Prop :=
   Pipeline_utils.inductives_mapping o = [] /\
   (* The untyped erasure, without the unsafe passes *)
   enable_typed_erasure (erasure_config o) = false /\
-  enable_unsafe (erasure_config o) = no_unsafe_passes /\
+  inductives_extraction (enable_unsafe (erasure_config o)) = false /\
   (* No [Unbox Constructors]: their layout is not that of OCaml *)
   unboxed_ctors o = [] /\
-  (* Of the λ□ optimisations, at most the common subexpression elimination, which keeps the
-     values (see [erasure_values.cse_only]) *)
+  (* Of the λ□ optimisations, at most the inlining of the recursors and the common
+     subexpression elimination, which keep the values (see [erasure_values.cse_only]) *)
   cse_only (lbox_optimizations o).
 
 (* The C program that CertiRocq produces for [p], with the structs of [gc_stack.h], which the

@@ -1,7 +1,7 @@
 type command_args =
  | TYPED_ERASURE
  | NO_INLINING
- | UNSAFE_ERASURE
+ | UNVERIFIED_REMAPPINGS
  | BYPASS_QED
  | CPS
  | TIME
@@ -27,9 +27,11 @@ type inductives_mapping = inductive_mapping list
 type extract_inductive = { cstrs : Kernames.kername list; elim : Kernames.kername }
 type extract_inductives = (Kernames.kername * extract_inductive list) list
 
-(** MetaRocq's optional λ□ optimisations ([Optimizations.optimizations]), all off by default *)
+(** The optional λ□ optimisations ([recursor_inlining.LboxOptimizations]), all off by default:
+    MetaRocq's ([Optimizations.optimizations]) and the inlining of the recursors *)
 type lbox_optimizations =
-  { specialize_instances : bool;
+  { inline_recursors : bool;
+    specialize_instances : bool;
     common_subexpressions : bool;
     lbox_iota : bool;
     lbox_case_id : bool;
@@ -42,7 +44,7 @@ type lbox_optimizations =
 type options =
   { typed_erasure : bool;
     no_inlining : bool;
-    unsafe_erasure : bool;
+    unverified_remappings : bool;
     bypass_qed : bool;
     cps : bool;
     time : bool;

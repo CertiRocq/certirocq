@@ -3,7 +3,9 @@
 # (Programs.v) and on benchmarks of tests/lib (Benchmarks.v), loaded compiled (a .vo,
 # or a module of the load path) or interpreted (source/Programs.v, without a .vo):
 #
-# - the values that `certirocq eval` prints, against expected/eval_NAME.txt;
+# - the values that `certirocq eval` prints, against expected/eval_NAME.txt, and
+#   those that `certirocq eval --verified` reads back with the verified readback
+#   (Verified.v);
 # - the output of `certirocq check`, against expected/check_NAME.txt;
 # - the executables that `certirocq compile` builds, in several variants
 #   (optimization levels, CPS, CompCert, --verified), which must run;
@@ -12,7 +14,7 @@
 # The dune rule sets CERTIROCQ, the command, and FLAGS, the -Q options mapping the
 # theories of the plugins, which the command passes to Rocq. With UPDATE=1, the
 # script writes the expected outputs instead of comparing with them. The tests of
-# CompCert are skipped when ccomp is not in the PATH.
+# CompCert, and of eval --verified, are skipped when ccomp is not in the PATH.
 
 set -eu
 
@@ -76,6 +78,22 @@ expect_output() {
     fi
 }
 
+# expect_message NAME MESSAGE ARGS...: certirocq ARGS... succeeds, and its output or
+# its errors contain MESSAGE
+expect_message() {
+    name=$1
+    message=$2
+    shift 2
+    TOTAL=$((TOTAL + 1))
+    if ! certirocq "$@"; then
+        fail "$name: certirocq $1 failed" "$TMP/$name.out" "$TMP/$name.err"
+    elif ! grep -q -F -e "$message" "$TMP/$name.out" "$TMP/$name.err"; then
+        fail "$name: the output does not say \"$message\"" "$TMP/$name.out" "$TMP/$name.err"
+    else
+        pass "$name"
+    fi
+}
+
 # expect_program NAME LIB DEF ARGS...: certirocq compile ARGS... LIB DEF (LIB alone
 # when DEF is empty) builds an executable, which runs and exits with code 0
 expect_program() {
@@ -118,10 +136,34 @@ done
 for d in vs_easy binom color; do
     expect_output "eval_$d" "eval_$d" eval CertiRocq.Tests.cli.Benchmarks "$d"
 done
-# The verified pipeline, with its own representation of booleans, gives the same value
-expect_output eval_verified_demo2 eval_demo2 eval --verified Programs.vo demo2
 # Interpreted, the value is printed with the notations of the file
 expect_output eval_source_demo1 eval_source_demo1 eval source/Programs.v demo1
+
+# The values of first-order inductive types (Verified.v), which the verified readback of
+# eval --verified reads back too (below), except for the unboxed constructors of v_wrap
+# and v_boxed, which the unverified readback reads as blocks
+for d in v_color v_z v_tree v_shape; do
+    expect_output "eval_$d" "eval_verified_$d" eval Verified.vo "$d"
+done
+
+# eval --verified: the verified pipeline, with CompCert, which compiles the runtime too
+if command -v ccomp >/dev/null 2>&1; then
+    expect_output eval_compcert eval_list_sum eval --cc compcert Programs.vo list_sum
+    # The verified pipeline, with its own representation of booleans, gives the same
+    # value, which the verified readback does not read: lists have a parameter of type
+    # Type
+    expect_output eval_verified_demo2 eval_demo2 eval --verified Programs.vo demo2
+    expect_message eval_verified_fallback "read back without proof" \
+        eval --verified Programs.vo demo2
+    # The verified readback reads back the values of first-order inductive types
+    for d in v_color v_z v_wrap v_tree v_shape v_boxed; do
+        expect_output "eval_verified_$d" "eval_verified_$d" eval --verified Verified.vo "$d"
+    done
+    expect_message eval_verified_readback "Verified readback executed" \
+        eval -v --verified --time Verified.vo v_shape
+else
+    echo "SKIP the tests of eval --verified: ccomp is not in the PATH"
+fi
 
 # Checking
 
@@ -156,10 +198,42 @@ expect_program compile_source source/Programs.v list_sum
 if command -v ccomp >/dev/null 2>&1; then
     expect_program compile_compcert Programs.vo list_sum --cc compcert
     expect_program compile_verified Programs.vo demo1 --verified
-    expect_error eval_compcert "position-independent" eval --cc compcert Programs.vo demo1
 else
     echo "SKIP the tests of CompCert: ccomp is not in the PATH"
 fi
+
+# The unverified-remap variant of the compiler and of the checker, whose numbers are
+# integers of arbitrary size, gives the same results, and the same C code
+
+# expect_same_emit NAME LIB DEF: certirocq emit writes the same C code for DEF with
+# both variants
+expect_same_emit() {
+    name=$1
+    TOTAL=$((TOTAL + 1))
+    mkdir -p "$TMP/$name.verified" "$TMP/$name.remap"
+    if ! certirocq emit -d "$TMP/$name.verified" "$2" "$3"; then
+        fail "$name: certirocq emit failed" "$TMP/$name.out" "$TMP/$name.err"
+    elif ! certirocq emit --bootstrap unverified-remap -d "$TMP/$name.remap" "$2" "$3"; then
+        fail "$name: certirocq emit --bootstrap unverified-remap failed" "$TMP/$name.out" "$TMP/$name.err"
+    elif ! diff -r "$TMP/$name.verified" "$TMP/$name.remap" >"$TMP/$name.diff" 2>&1; then
+        fail "$name: the C code differs" "$TMP/$name.diff" /dev/null
+    else
+        pass "$name"
+    fi
+}
+
+expect_output eval_remap_demo1 eval_demo1 eval --bootstrap unverified-remap Programs.vo demo1
+for d in binom color; do
+    expect_output "eval_remap_$d" "eval_$d" eval --bootstrap unverified-remap CertiRocq.Tests.cli.Benchmarks "$d"
+done
+expect_program compile_remap_binom CertiRocq.Tests.cli.Benchmarks binom --bootstrap unverified-remap
+expect_same_emit emit_remap_binom CertiRocq.Tests.cli.Benchmarks binom
+expect_same_emit emit_remap_color CertiRocq.Tests.cli.Benchmarks color
+expect_output check_remap_Programs check_Programs check --bootstrap unverified-remap Programs.vo
+expect_output check_remap_Flags_flags check_Flags_flags \
+    check --bootstrap unverified-remap --eta --type-in-type Flags.vo
+expect_error check_remap_Flags_indices_matter "CertiRocq.Tests.cli.Flags.index_type" \
+    check --bootstrap unverified-remap --eta --indices-matter Flags.vo
 
 # Errors
 
@@ -167,6 +241,8 @@ expect_error verified_cps "the CPS translation (--cps) is not verified" \
     compile --verified --cps Programs.vo demo1
 expect_error verified_clang "--verified compiles the C code with CompCert" \
     compile --verified --cc clang Programs.vo demo1
+expect_error eval_verified_clang "--verified compiles the C code with CompCert" \
+    eval --verified --cc clang Programs.vo demo1
 expect_error eval_unknown "not_a_definition" eval Programs.vo not_a_definition
 expect_error load_unknown "Unable to locate library" eval CertiRocq.Tests.cli.NoSuchModule demo1
 

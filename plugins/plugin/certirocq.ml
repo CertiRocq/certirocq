@@ -284,14 +284,16 @@ let make_options (l : command_args list) (pr : prim list) (fname : string) : opt
     ~extracted_inductives:(get_global_inductives_constant_mapping ())
     l pr fname
 
-let make_unsafe_passes b =
+(* The only unsafe pass of CertiRocq's erasure is the extraction of inductive types to
+   constants (--allow-unverified-remappings): it is not verified that the constants behave
+   as the constructors and eliminators of the inductive type. The post-pipeline
+   ([certirocq_post_metarocq_pipeline]) always runs the unboxing and the beta-reductions,
+   which are verified, and ignores these two flags. *)
+let unsafe_passes inductives_extraction =
   let open Erasure0 in
-  { unboxing = b;
-    betared = b;
-    inductives_extraction = b }
-
-let all_unsafe_passes = make_unsafe_passes true
-let no_unsafe_passes = make_unsafe_passes false
+  { unboxing = false;
+    betared = false;
+    inductives_extraction }
 
 let quote_inductives_mapping l =
   List.map (fun (hd, (na, cstrs)) -> (hd, (bytestring_of_string na, List.map (fun i -> nat_of_caml_int i) cstrs))) l
@@ -302,26 +304,30 @@ let quote_prims l =
                                      prim_arity = nat_of_caml_int ar;
                                      prim_alloc = b}) l
 
-(* The λ□ optimisations of MetaRocq; CertiRocq always implements boxes and lazy/force itself *)
-let quote_lbox_optimizations (o : Certirocq_options.lbox_optimizations) : Optimizations.optimizations =
-  { Optimizations.specialize_instances = o.Certirocq_options.specialize_instances;
-    Optimizations.common_subexpressions = o.Certirocq_options.common_subexpressions;
-    Optimizations.lambdabox_simplifications =
-      { ELboxOpts.lbox_fix_eta = o.Certirocq_options.lbox_fix_eta;
-        ELboxOpts.lbox_case_fun = o.Certirocq_options.lbox_case_fun;
-        ELboxOpts.lbox_case_id = o.Certirocq_options.lbox_case_id;
-        ELboxOpts.lbox_let_fun = o.Certirocq_options.lbox_let_fun;
-        ELboxOpts.lbox_iota = o.Certirocq_options.lbox_iota };
-    Optimizations.lift_constants = o.Certirocq_options.lift_constants;
-    Optimizations.implement_boxes = false;
-    Optimizations.implement_lazy_force = false }
+(* The λ□ optimisations: the inlining of the recursors and MetaRocq's; CertiRocq always
+   implements boxes and lazy/force itself *)
+let quote_lbox_optimizations (o : Certirocq_options.lbox_optimizations)
+  : Recursor_inlining.coq_LboxOptimizations =
+  { Recursor_inlining.inline_recursors = o.Certirocq_options.inline_recursors;
+    Recursor_inlining.metarocq_optimizations =
+      { Optimizations.specialize_instances = o.Certirocq_options.specialize_instances;
+        Optimizations.common_subexpressions = o.Certirocq_options.common_subexpressions;
+        Optimizations.lambdabox_simplifications =
+          { ELboxOpts.lbox_fix_eta = o.Certirocq_options.lbox_fix_eta;
+            ELboxOpts.lbox_case_fun = o.Certirocq_options.lbox_case_fun;
+            ELboxOpts.lbox_case_id = o.Certirocq_options.lbox_case_id;
+            ELboxOpts.lbox_let_fun = o.Certirocq_options.lbox_let_fun;
+            ELboxOpts.lbox_iota = o.Certirocq_options.lbox_iota };
+        Optimizations.lift_constants = o.Certirocq_options.lift_constants;
+        Optimizations.implement_boxes = false;
+        Optimizations.implement_lazy_force = false } }
 
 (* [~unboxing:false] ignores the [CertiRocq Unbox Constructors] registrations *)
 let make_pipeline_options ?(unboxing = true) (opts : options) =
   let erasure_config =
       Erasure0.({
         enable_typed_erasure = opts.typed_erasure;
-        enable_unsafe = if opts.unsafe_erasure then all_unsafe_passes else no_unsafe_passes;
+        enable_unsafe = unsafe_passes opts.unverified_remappings;
         inlining = not (opts.no_inlining);
         dearging_config = default_dearging_config;
         inlined_constants = get_global_inlinings_mapping ();
@@ -363,7 +369,7 @@ let quote_term ~opaque_access opts env sigma c =
   (* With the remapping of inductives, the constants that it introduces come first (see
      [Plugin_utils.bind_remapping_constants]) *)
   let sigma, c =
-    if opts.unsafe_erasure then
+    if opts.unverified_remappings then
       let exclude = List.map (fun ((kn, _), _, _) -> kn) (get_global_prims () @ opts.prims) in
       bind_remapping_constants env sigma ~exclude opts.extracted_inductives c
     else sigma, c
@@ -553,6 +559,13 @@ module CompileFunctor (CI : CompilerInterface) = struct
       | Link s -> ["-l" ^ s]
       | FromLibrary (s, _) -> [make_rt_file (oname s)]) imports)
 
+  (* The verified pipeline is composed with CompCert, which also compiles the
+     runtime *)
+  let check_verified_compiler opts compiler =
+    if opts.verified && compiler.Certirocq_toolchain.kind <> Certirocq_toolchain.CompCert then
+      CErrors.user_err Pp.(str "Option --verified: the C compiler must be CompCert \
+        (Set CertiRocq CC \"ccomp\"), not " ++ str compiler.Certirocq_toolchain.path ++ str ".")
+
   (* Compiles [gr] to C, and the C code to an executable linked with the runtime,
      whose path it returns *)
   let build_C ~opaque_access opts gr imports =
@@ -561,11 +574,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let debug = opts.debug in
     let name = make_fname opts (opts.filename ^ opts.ext) in
     let compiler = compiler_executable debug in
-    (* The verified pipeline is composed with CompCert, which also compiles the
-       runtime *)
-    if opts.verified && compiler.Certirocq_toolchain.kind <> Certirocq_toolchain.CompCert then
-      CErrors.user_err Pp.(str "Option --verified: the C compiler must be CompCert \
-        (Set CertiRocq CC \"ccomp\"), not " ++ str compiler.Certirocq_toolchain.path ++ str ".");
+    check_verified_compiler opts compiler;
     let runtime_dir = runtime_dir () in
     toolchain (fun () ->
       Certirocq_toolchain.build_executable ~log:(toolchain_log debug) ~compiler
@@ -775,11 +784,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let debug = opts.debug in
     let suff = opts.ext in
     let compiler = compiler_executable debug in
-    let () =
-      if compiler.Certirocq_toolchain.kind = Certirocq_toolchain.CompCert then
-        CErrors.user_err Pp.(str "CertiRocq Eval needs a C compiler that produces \
-          position-independent code (clang or gcc), not CompCert.")
-    in
+    check_verified_compiler opts compiler;
     let ocamlfind = ocamlfind_executable debug in
     let rt_dir = runtime_dir () in
     let importso =
@@ -798,7 +803,11 @@ module CompileFunctor (CI : CompilerInterface) = struct
       let l = imports' in
       String.concat " " l
     in
-    let gc_stack_o = make_rt_file "gc_stack.o" ^ " " ^ make_rt_file "certirocq_gc.o" in
+    (* The C code is compiled to position-independent code, linked into a shared library *)
+    let gc_stack_o = toolchain (fun () ->
+      Certirocq_toolchain.gc_runtime ~log:(toolchain_log debug) ~compiler ~runtime_dir:rt_dir
+        ~build_dir:opts.build_dir ~compile_runtime:opts.verified ()) in
+    let gc_stack_o = String.concat " " (List.map Filename.quote gc_stack_o) in
     let packages = ["rocq-runtime"; "rocq-runtime.plugins.ltac"; "rocq-metarocq-template.extractable";
       "rocq-runtime.interp"; "rocq-runtime.kernel"; "rocq-runtime.library"; "rocq-certirocq.plugin"] in
     let pkgs = String.concat "," packages in
@@ -1029,18 +1038,18 @@ let fo_input_warnings env sigma (a : EConstr.types) : Pp.t list =
 (** [CertiRocq CompileIO f] for first-order [f : A -> B]: prints the Clight program of
     [compile_fo_io] (its [main] reads stdin) and links it with the collector only. *)
 let compile_io ~opaque_access (opts : options) (gr : Names.GlobRef.t) : unit =
-  (* The erasure options of certirocq_fo_io: untyped erasure, no unsafe passes and no
-     inductives mapping. The extracted pipeline checks them again. *)
-  if opts.typed_erasure || opts.unsafe_erasure then
-    CErrors.user_err Pp.(str "CompileIO: typed and unsafe erasure are outside of the theorem " ++
-      str "certirocq_fo_io.");
+  (* The erasure options of certirocq_fo_io: untyped erasure, and no remapping of inductive
+     types, to constants or to other inductive types. The extracted pipeline checks them again. *)
+  if opts.typed_erasure || opts.unverified_remappings then
+    CErrors.user_err Pp.(str "CompileIO: typed erasure and the remappings of inductive types are " ++
+      str "outside of the theorem certirocq_fo_io.");
   if Certirocq_options.any_lbox_optimization opts.lbox_opts then
     CErrors.user_err Pp.(str "CompileIO: the LambdaBox optimisations (--lbox-opt) are outside of the " ++
       str "theorem certirocq_fo_io.");
   (* The global [CertiRocq Extract Inductives] registrations (e.g. bool of Loader.v) and
      [CertiRocq Unbox Constructors] registrations (e.g. IntLevels.Small of vochk.v) are
      ignored: the theorem needs an empty inductives mapping and no unboxed constructors. *)
-  let opts = { opts with typed_erasure = false; unsafe_erasure = false; inductives_mapping = [];
+  let opts = { opts with typed_erasure = false; unverified_remappings = false; inductives_mapping = [];
                          extracted_inductives = [] } in
   let debug = opts.debug in
   (* Compile [fun x : A => let _ := Byte.to_bits in let _ := c_1 in ... f x]: the [let]s keep

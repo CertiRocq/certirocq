@@ -36,7 +36,7 @@ Theorem certirocq_prints (next_id : positive) (dbg : bool) (o : Options) (p : As
   (* ANF translation, verified erasure passes only, no inductive mappings *)
   direct o = true ->
   enable_typed_erasure (erasure_config o) = false ->
-  enable_unsafe (erasure_config o) = no_unsafe_passes ->
+  inductives_extraction (enable_unsafe (erasure_config o)) = false ->
   Pipeline_utils.inductives_mapping o = [] ->
   (* The erased program: no axioms nor primitive arrays, and the bytestring inductives *)
   wf_eprogram (certirocq_flags env_flags) (erased_program o p hwt hmap) ->

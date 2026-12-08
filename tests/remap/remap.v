@@ -37,8 +37,8 @@ CertiRocq Extract Inductive To Constants [ num => [ [ num_Zero num_Succ | num_el
 Definition constants := (num_Zero, num_Succ, num_elim).
 Definition test_after := let r := test in let _ := constants in r.
 
-CertiRocq Compile --allow-unsafe-erasure test.
-CertiRocq Compile --allow-unsafe-erasure test_after.
+CertiRocq Compile --allow-unverified-remappings test.
+CertiRocq Compile --allow-unverified-remappings test_after.
 
 Check (eq_refl : (CertiEval test) = 6).
 Check (eq_refl : (CertiEval test_after) = 6).

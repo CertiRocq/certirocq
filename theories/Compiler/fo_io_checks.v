@@ -107,17 +107,15 @@ Lemma expanded_check_sound p :
     (trans_template_program p).2.
 Proof. apply ExpandedCheck.expb_sound. Qed.
 
-(** ** Erasure options: untyped erasure, no unsafe passes *)
+(** ** Erasure options: untyped erasure, no extraction of inductive types (the only unsafe
+    pass of CertiRocq's erasure, see [certirocq_post_metarocq_pipeline]) *)
 
 Definition options_check (c : erasure_configuration) : bool :=
-  negb c.(enable_typed_erasure) &&
-  negb c.(enable_unsafe).(unboxing) &&
-  negb c.(enable_unsafe).(inductives_extraction) &&
-  negb c.(enable_unsafe).(betared).
+  negb c.(enable_typed_erasure) && negb c.(enable_unsafe).(inductives_extraction).
 
 Lemma options_check_sound c :
-  options_check c -> enable_typed_erasure c = false /\ enable_unsafe c = no_unsafe_passes.
+  options_check c -> enable_typed_erasure c = false /\ inductives_extraction (enable_unsafe c) = false.
 Proof.
-  unfold options_check. destruct c as [[[] [] []] [] ? ? ? ?]; cbn; try discriminate.
+  unfold options_check. destruct c as [[? [] ?] [] ? ? ? ?]; cbn; try discriminate.
   now split.
 Qed.

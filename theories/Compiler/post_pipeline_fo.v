@@ -18,12 +18,13 @@ From MetaRocq.Erasure Require EWcbvEval EUnboxing EEnvMap EConstantsToValues EIm
   EImplementLazyForce ECoInductiveToInductive.
 From MetaRocq.Erasure.Optimizations Require Import EExtraFlags EInstanceSpecialize ECommonSubexpr
   ELboxOpts ELboxOptsWf ELiftConstants EOptimizationsFirstorder.
+From MetaRocq.Erasure.Optimizations Require EBetaCorrect.
 From MetaRocq.ErasurePlugin Require Import ETransform Erasure.
 From MetaRocq.ErasurePlugin Require ErasureFirstorder.
 From MetaRocq.ErasurePlugin.transforms Require Import Optimizations OptimizationsFirstorder.
 From MetaRocq.ErasurePlugin.transforms Require RebuildWfEnv Unboxing ConstsToValues
   ImplementLazyForce ImplementBox.
-From CertiRocq Require Import metarocq_pipeline.
+From CertiRocq Require Import metarocq_pipeline recursor_inlining.
 
 
 Import ErasureFirstorder (unbox_fo, is_unboxable_ctor).
@@ -179,6 +180,29 @@ Section Passes.
     - now eapply ErasureFirstorder.implement_box_tree.
     - apply same_inductives_implement_box.
   Qed.
+
+  (** β-reduction keeps first-order values, by [firstorder_Gv], and the inductive types *)
+  Lemma si_betared efl hasapp :
+    fo_triple (@EBetaCorrect.betared_transformation efl hasapp) (fo_si Σ0 w) (fo_si Σ0 w).
+  Proof.
+    apply fo_triple_si. cbn. intros p pr v v' _ [Hfo _] _ Hobs. split.
+    - exact (firstorder_Gv _ _ _ _ _ Hfo Hobs).
+    - apply same_inductives_eq => kn.
+      rewrite /lookup_minductive EBetaCorrect.lookup_env_betared.
+      by case: lookup_env => [[]|].
+  Qed.
+
+  (** The inlining of the recursors keeps first-order values, which have no constants, and the
+      inductive types *)
+  Lemma si_recursors efl wfl excluded hApp hBox :
+    fo_triple (recursor_inlining_transformation efl wfl excluded hApp hBox)
+      (fo_si Σ0 w) (fo_si Σ0 w).
+  Proof.
+    apply fo_triple_si. intros p pr v v' _ [Hfo _] _ Hobs. cbn [Transform.obseq
+      recursor_inlining_transformation] in Hobs. subst v'. split.
+    - exact (recursor_inlining_firstorder excluded p v Hfo).
+    - apply same_inductives_eq => kn. apply recursor_inlining_minductive.
+  Qed.
 End Passes.
 
 (** ** Unboxing *)
@@ -230,16 +254,19 @@ Qed.
 (** ** The post-erasure pipeline *)
 
 Lemma post_pipeline_fo_triple econf opts w :
-  enable_unsafe econf = no_unsafe_passes ->
+  inductives_extraction (enable_unsafe econf) = false ->
   fo_triple (certirocq_post_metarocq_pipeline econf opts) (fo_in w) (fo_unboxed w).
 Proof.
-  destruct econf as [unsafe ? ? ? ? ?]. intros hunsafe. cbn in hunsafe. subst unsafe.
+  destruct econf as [[? extr ?] ? ? ? ? ?]. intros hunsafe. cbn in hunsafe. subst extr.
   rewrite /certirocq_post_metarocq_pipeline. cbv zeta.
   eapply fo_triple_compose; [|apply fo_triple_unboxed => Σ0 w'; apply si_box].
   eapply fo_triple_compose; [|apply fo_triple_unboxed => Σ0 w'; apply si_lazy].
   eapply fo_triple_compose; [|apply fo_triple_unboxed => Σ0 w'; apply si_consts].
   eapply fo_triple_compose; [|apply fo_triple_unboxed => Σ0 w'; apply si_optimize].
-  eapply fo_triple_compose; [|apply fo_triple_optional_off; reflexivity].
+  eapply fo_triple_compose; [|apply fo_triple_unboxed => Σ0 w'; apply si_betared].
+  eapply fo_triple_compose; [|apply fo_triple_unboxed => Σ0 w'; apply si_betared].
+  eapply fo_triple_compose;
+    [|apply fo_triple_unboxed => Σ0 w'; apply fo_triple_optional; [now auto|apply si_recursors]].
   eapply fo_triple_compose; [|apply fo_triple_optional_off; reflexivity].
   eapply fo_triple_compose; [|apply si_unbox].
   apply si_rebuild.
@@ -248,7 +275,7 @@ Qed.
 (** Without unsafe passes, and for any λ□ optimisations, [certirocq_post_metarocq_pipeline]
     maps a first-order value to its unboxing. *)
 Lemma post_pipeline_firstorder econf opts (p : eprogram) pr v :
-  enable_unsafe econf = no_unsafe_passes ->
+  inductives_extraction (enable_unsafe econf) = false ->
   eval_eprogram final_wcbv_flags p v ->
   fo_block_value p.1 v ->
   exists v',

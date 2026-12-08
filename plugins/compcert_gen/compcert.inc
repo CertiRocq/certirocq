@@ -43,7 +43,7 @@
   ELiftConstants ELiftSubst Environment EnvironmentTyping EnvMap
   EOptimizePropDiscr EPretty EPrimitive EProgram EPushForce
   EqDecInstances eqtype Equalities EquivDec Erasure Erasure0
-  ErasureFunction ErasureFunctionProperties EReflect ERemapInductives
+  ErasureFunction ErasureFunctionProperties ERecursorInlining EReflect ERemapInductives ERemapLiterals
   ERemoveParams EReorderCstrs Errors ESpineView eta_rec EtaExpand
   ETransform EUnboxing eval Events EWcbvEval EWellformed ExAst Extract
   ExtractionCorrectness Fin FloatOps Floats FMapAVL FMapFacts
@@ -74,8 +74,8 @@
   PCUICTransform PCUICTyping PCUICWfEnv PCUICWfEnvImpl PeanoNat pipeline
   pipeline_defs pipeline_fo pipeline_fo_plugin Pipeline_utils
   POrderedType PosDef Postorder PrimFloat PrimInt63 Primitive PrimString
-  PrimStringAxioms PushForce RebuildWfEnv Reflect ReflectAst ReflectEq
-  Registers RemoveMatchOnBox RemoveParams Rename rename0 Renumber
+  PrimStringAxioms PushForce RebuildWfEnv recursor_inlining Reflect ReflectAst ReflectEq
+  Registers remap_literals RemoveMatchOnBox RemoveParams Rename rename0 Renumber
   ReorderCstrs ResultMonad Round RTL RTLgen RTLtyping SelectDiv Selection
   SelectLong SelectOp SemiLattice seq set_util Show shrink_cps Signature
   simd Smallstep Sorts0 SpecFloat specialize Specif SplitLong ssrbool

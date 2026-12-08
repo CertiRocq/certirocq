@@ -355,7 +355,7 @@ Theorem certirocq_fo_iop_clight (next_id : positive) (o : Options) (p : Ast.Env.
     (TemplateToPCUIC.trans_template_program p).2 ->
   (* verified erasure passes only, no inductive mappings *)
   enable_typed_erasure (erasure_config o) = false ->
-  enable_unsafe (erasure_config o) = no_unsafe_passes ->
+  inductives_extraction (enable_unsafe (erasure_config o)) = false ->
   Pipeline_utils.inductives_mapping o = [] ->
   (* the compiler runs *)
   (100 <= next_id)%positive ->
@@ -396,7 +396,7 @@ Proof.
   have happ := erased_program_app_fo_proof o p a hwt_p A hwt hunsafe himap hwt_in hty_in
     hfo_in hval_in sg hsound hcl hA hdecl hwf
     (mapping_app_proof o p a A B hwt himap hax hty hfo hwt_in hty_in hfo_in hval_in sg hsound hcl hA hexp).
-  destruct (erased_app_fo_evalp o p a hwt_p A B hwt hunsafe himap hty hfo
+  destruct (erased_app_fo_evalp o p a hwt_p A B hwt himap hty hfo
               hwt_in hty_in hfo_in hval_in sg hsound hcl hA hB hdecl hwf happ w hev)
     as (wv & [hevE] & hrel).
   destruct (fo_wrapper_pipeline_premises Σ' sg (fo_key p A) (fo_key p B) (erased_wt o p hwt_p).2 _ _ hchk (proj1 hwf)
@@ -439,7 +439,7 @@ Theorem certirocq_fo_iop (next_id : positive) (o : Options) (p : Ast.Env.program
     (TemplateToPCUIC.trans_template_program p).2 ->
   (* verified erasure passes only, no inductive mappings *)
   enable_typed_erasure (erasure_config o) = false ->
-  enable_unsafe (erasure_config o) = no_unsafe_passes ->
+  inductives_extraction (enable_unsafe (erasure_config o)) = false ->
   Pipeline_utils.inductives_mapping o = [] ->
   (* the compiler runs *)
   (100 <= next_id)%positive ->
@@ -491,7 +491,7 @@ Theorem certirocq_fo_io (next_id : positive) (o : Options) (p : Ast.Env.program)
     (TemplateToPCUIC.trans_template_program p).2 ->
   (* verified erasure passes only, no inductive mappings *)
   enable_typed_erasure (erasure_config o) = false ->
-  enable_unsafe (erasure_config o) = no_unsafe_passes ->
+  inductives_extraction (enable_unsafe (erasure_config o)) = false ->
   Pipeline_utils.inductives_mapping o = [] ->
   (* the compiler runs *)
   (100 <= next_id)%positive ->

@@ -120,7 +120,7 @@ let runtime_file = Filename.concat
 let c_flags = function
   | Clang -> "-fPIC -Wno-everything -O2 -fno-omit-frame-pointer -g"
   | Gcc -> "-fPIC -w -O2 -fno-omit-frame-pointer -g -fno-var-tracking-assignments"
-  | CompCert -> "-O -g"
+  | CompCert -> "-fpic -O -g"
 
 (* Linking: CompCert passes the objects and libraries to the system's linker *)
 let link_flags = function
@@ -158,6 +158,11 @@ let runtime_object ?log ~compiler ~runtime_dir ~build_dir ~compile_runtime name 
   end
   else runtime_file runtime_dir (name ^ ".o")
 
+let gc_objects runtime_object = List.map runtime_object ["gc_stack"; "certirocq_gc"]
+
+let gc_runtime ?log ~compiler ~runtime_dir ~build_dir ?(compile_runtime = false) () =
+  gc_objects (runtime_object ?log ~compiler ~runtime_dir ~build_dir ~compile_runtime)
+
 let build_executable ?log ~compiler ~runtime_dir ~build_dir ?(compile_runtime = false) ?main
     link_args name =
   let runtime_object = runtime_object ?log ~compiler ~runtime_dir ~build_dir ~compile_runtime in
@@ -166,7 +171,7 @@ let build_executable ?log ~compiler ~runtime_dir ~build_dir ?(compile_runtime = 
     | Some m -> m
     | None -> runtime_object "certirocq_run_main"
   in
-  let gc = List.map runtime_object ["gc_stack"; "certirocq_gc"] in
+  let gc = gc_objects runtime_object in
   compile_c ?log ~compiler ~include_dirs:[build_dir; runtime_dir] (name ^ ".c") (name ^ ".o");
   link_executable ?log ~compiler ~lib_dirs:[build_dir; runtime_dir]
     (List.map Filename.quote gc @ Filename.quote (name ^ ".o") :: Filename.quote main :: link_args)

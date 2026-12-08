@@ -276,6 +276,8 @@ Set Warnings "-primitive-turned-into-axiom".
 From MetaRocq.Utils Require MRCompare.
 CertiRocq Extract Inline [ MetaRocq.Utils.MRCompare.compare_cont ].
 
-(* At -O 2, whose optimizations of λANF make the compiled checker faster *)
-CertiRocq Compile --time -O 2 certirocqchk.
+(* At -O 2, whose optimizations of λANF make the compiled checker faster, with the
+   verified λ□ optimisations of MetaRocq and the inlining of recursors, but for the
+   elimination of common subexpressions, which is slow on large programs *)
+CertiRocq Compile --time -O 2 --lbox-opt all --lbox-opt nocse certirocqchk.
 CertiRocq Generate Glue --output "glue" [ ].

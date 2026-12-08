@@ -1,0 +1,30 @@
+= (Segment
+      {|
+        px := BinNums.Zpos (BinNums.xI BinNums.xH);
+        py := BinNums.Zneg (BinNums.xO (BinNums.xO BinNums.xH))
+      |}
+      {|
+        px := BinNums.Z0;
+        py :=
+          BinNums.Zpos
+            (BinNums.xO
+               (BinNums.xO
+                  (BinNums.xO
+                     (BinNums.xO
+                        (BinNums.xO
+                           (BinNums.xO
+                              (BinNums.xO
+                                 (BinNums.xO
+                                    (BinNums.xO
+                                       (BinNums.xO
+                                          (BinNums.xO
+                                             (BinNums.xO
+                                                (BinNums.xO
+                                                 (BinNums.xO
+                                                 (BinNums.xO
+                                                 (BinNums.xO
+                                                 (BinNums.xO
+                                                 (BinNums.xO
+                                                 (BinNums.xO
+                                                 (BinNums.xO (...)))))))))))))))))))))
+      |})

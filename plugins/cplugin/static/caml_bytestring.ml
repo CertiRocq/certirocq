@@ -8,7 +8,15 @@ let rec caml_bytestring_length_aux s acc =
 
 let caml_bytestring_length s = caml_bytestring_length_aux s 0
   
+(* Also accepts a flat string, laid out as an OCaml string: the code compiled by CertiRocq
+   with the bytestrings remapped to primitive strings (CertiRocq.Plugin.RemapString) gives
+   those to the callbacks that print messages. It is copied, as it lives in the heap of
+   the compiled code. *)
 let caml_string_of_bytestring (l : Bytestring.String.t) : string =
+  let o = Obj.repr l in
+  if Obj.is_block o && Obj.tag o = Obj.string_tag then
+    let s : string = Obj.obj o in String.sub s 0 (String.length s)
+  else
   let len = caml_bytestring_length l in
   let buf = Bytes.create len in
   let rec aux i = function

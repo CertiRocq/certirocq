@@ -18,8 +18,8 @@
   EInduction EInlineProjections EInlining EInstanceSpecialize ELboxOpts
   ELboxOptsWf ELiftConstants ELiftSubst Environment EnvironmentTyping
   EnvMap EOptimizePropDiscr EPretty EPrimitive EProgram EPushForce
-  EqDecInstances Equalities Erasure Erasure0 ErasureFunction
-  ErasureFunctionProperties EReflect ERemapInductives ERemoveParams
+  EqDecInstances Equalities Erasure Erasure0 ErasureFirstorder ErasureFunction
+  ErasureFunctionProperties EReflect ERecursorInlining ERemapInductives ERemapLiterals ERemoveParams
   EReorderCstrs Errors0 ESpineView eta_rec EtaExpand ETransform EUnboxing
   eval EWcbvEval EWellformed ExAst Extract ExtractionCorrectness Fin
   FloatOps Floats FMapAVL FMapFacts FMapInterface FMapList freshen
@@ -37,12 +37,14 @@
   OptimizePropDiscr OptionMonad OrderedType0 OrderedTypeAlt OrderedTypeEx
   Orders OrdersEx OrdersFacts OrdersLists OrdersTac PartialLoopChecking
   PatriciaMap PCUICAst PCUICAstUtils PCUICCases PCUICEqualityDec
-  PCUICErrors PCUICExpandLets PCUICGlobalEnv PCUICNormal PCUICPosition
-  PCUICPrimitive PCUICProgram PCUICSafeReduce PCUICSafeRetyping
-  PCUICTransform PCUICTyping PCUICWfEnv PCUICWfEnvImpl PeanoNat pipeline
+  PCUICErrors PCUICExpandLets PCUICFirstorder PCUICGlobalEnv PCUICNormal
+  PCUICPosition
+  PCUICPrimitive PCUICProgram PCUICSafeReduce PCUICSafeRetyping PCUICToTemplate
+  PCUICTransform PCUICTyping PCUICWfEnv PCUICWfEnvImpl PeanoNat pipeline pipeline_defs
   Pipeline_utils POrderedType PosDef PrimFloat PrimInt63 Primitive
-  PrimString PrimStringAxioms PushForce RebuildWfEnv Reflect ReflectEq
-  RemoveMatchOnBox RemoveParams Rename rename0 ReorderCstrs ResultMonad
+  PrimString PrimStringAxioms PushForce Readback readback_defs
+  readback_unbox_defs RebuildWfEnv Reflect ReflectEq
+  remap_literals RemoveMatchOnBox RemoveParams Rename rename0 ReorderCstrs recursor_inlining ResultMonad
   Round SemiLattice set_util Show shrink_cps Signature Smallstep Sorts0
   SpecFloat specialize Specif ssrbool state StateMonad String0
   TemplateEnvMap TemplateProgram TemplateToPCUIC term0 term_util toplevel
@@ -101,7 +103,8 @@
   rocq-metarocq-template.extractable
   rocq-certirocq.toolchain
   stdlib-shims
-  unix)
+  unix
+  zarith)
  (foreign_stubs
   (language c)
   (names get_ordinal)

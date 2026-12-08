@@ -124,7 +124,7 @@ Section ErasureApp.
     (Hwt : forall s,
        ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags (app_program s) ∥)
     (Htyped : enable_typed_erasure (erasure_config o) = false)
-    (Hunsafe : enable_unsafe (erasure_config o) = Erasure.no_unsafe_passes)
+    (Hunsafe : inductives_extraction (enable_unsafe (erasure_config o)) = false)
     (Himap : Pipeline_utils.inductives_mapping o = [])
     (Hax : ErasureFirstorder.axiom_free p.1)
     (Hty : forall s,

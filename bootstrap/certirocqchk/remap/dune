@@ -1,0 +1,123 @@
+; The unverified-remap variant of the bootstrapped checker: MetaRocq's checker, compiled
+; to C as in .., but with its numbers (nat, positive, N, Z) remapped to integers of
+; arbitrary size (plugins/plugin/RemapBig.v, runtime/remap_big.h), which needs
+; --allow-unverified-remappings. Its plugin, rocq-certirocqchk.remap-plugin, is built from
+; the sources of .., but for Repr, which converts the numbers of the programs that it checks.
+
+; The compilation of .., with the remapping, at the same optimization level
+(rule
+ (targets compile.v)
+ (deps ../compile.v)
+ (action
+  (system
+   "sed 's/^\\(CertiRocq Compile --time -O [0-9][^.]*\\) certirocqchk\\./(* The numbers are integers of arbitrary size, the bytestrings primitive strings, the bytes compared in C *)\\nFrom CertiRocq.Plugin Require Import RemapBig RemapString PrimBytes.\\n\\1 --allow-unverified-remappings certirocqchk./' ../compile.v > compile.v && grep -q RemapBig compile.v")))
+
+(rule
+ (targets
+  CertiRocq.CertiRocqCheck.Remap.compile.certirocqchk.c
+  CertiRocq.CertiRocqCheck.Remap.compile.certirocqchk.h
+  glue.c
+  glue.h
+  compile.vo
+  compile.glob)
+ (deps
+  compile.v
+  (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.toolchain:certirocq_toolchain.cmxs}
+  %{lib:rocq-certirocq.plugin:../META})
+ (action
+  (system
+   "rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q . CertiRocq.CertiRocqCheck.Remap compile.v")))
+
+(rule
+ (copy CertiRocq.CertiRocqCheck.Remap.compile.certirocqchk.c certirocqchk_checker.c))
+
+(rule
+ (copy glue.c certirocqchk_glue.c))
+
+; The plugin of .., under another name
+(rule
+ (targets g_certirocqchk.mlg)
+ (deps ../g_certirocqchk.mlg)
+ (action
+  (with-stdout-to
+   %{targets}
+   (run sed "s/rocq-certirocqchk\\.plugin/rocq-certirocqchk.remap-plugin/" ../g_certirocqchk.mlg))))
+
+(copy_files# ../{certirocqchk_plugin_wrapper,certirocqchk,g_certirocqchk}.mli)
+
+(copy_files# ../{certirocqchk_plugin_wrapper,certirocqchk}.ml)
+
+(copy_files# ../certirocqchk_wrapper.c)
+
+(copy_files# ../../../runtime/{gc_stack,certirocq_gc,prim_floats,prim_string,prim_int63,rocq_ffi,remap_big}.c)
+
+; GMP, for remap_big.c
+(rule
+ (targets gmp_cflags.sexp gmp_libs.sexp)
+ (action
+  (system
+   "echo \"($(pkg-config --cflags gmp 2>/dev/null || (test -d /opt/homebrew/include && echo -I/opt/homebrew/include) || true))\" > gmp_cflags.sexp && echo \"($(pkg-config --libs gmp 2>/dev/null || (test -d /opt/homebrew/lib && echo -L/opt/homebrew/lib -lgmp) || echo -lgmp))\" > gmp_libs.sexp")))
+
+(rocq.pp
+ (modules g_certirocqchk))
+
+(library
+ (name certirocqchk_remap_plugin)
+ (public_name rocq-certirocqchk.remap-plugin)
+ (modules repr certirocqchk_plugin_wrapper certirocqchk g_certirocqchk)
+ (flags (:standard -rectypes -open Metarocq_template_plugin -open Certirocq_vanilla_plugin -w +a-4-8-9-20-26-27-32..34-37-39-41-42-44-45-48-56-58-60-67-68-70 -warn-error -a))
+ (libraries
+  rocq-runtime.plugins.ltac
+  rocq-metarocq-template.extractable
+  rocq-certirocq-vanilla.plugin
+  stdlib-shims)
+ (foreign_stubs
+  (language c)
+  (names certirocqchk_wrapper certirocqchk_checker certirocqchk_glue gc_stack certirocq_gc prim_floats prim_string prim_int63 rocq_ffi remap_big)
+  ; The generated code stores function pointers in values, without casts
+  (flags
+   (:standard
+    ; Kept for profiling; a released version should use -fomit-frame-pointer
+    -fno-omit-frame-pointer
+    -w
+    -Wno-int-conversion
+    -Wno-incompatible-pointer-types
+    (:include gmp_cflags.sexp)
+    ; as in .., for gcc
+    (:include ../gcc_cflags.sexp)))
+  (include_dirs ../../../runtime))
+ (c_library_flags (:include gmp_libs.sexp)))
+
+(rocq.theory
+ (name CertiRocq.CertiRocqCheck.Remap)
+ (package rocq-certirocqchk)
+ (modules Loader)
+ (plugins rocq-certirocqchk.remap-plugin)
+ (theories
+  CertiRocq
+  CertiRocq.Plugin
+  CertiRocq.VanillaPlugin
+  Stdlib
+  Ltac2
+  Flocq
+  MenhirLib
+  compcert
+  Equations
+  ExtLib
+  HB
+  elpi
+  elpi_elpi
+  mathcomp.boot
+  parseque
+  Wasm
+  MetaRocq.Utils
+  MetaRocq.Common
+  MetaRocq.Template
+  MetaRocq.PCUIC
+  MetaRocq.TemplatePCUIC
+  MetaRocq.SafeChecker
+  MetaRocq.SafeCheckerPlugin
+  MetaRocq.Erasure
+  MetaRocq.ErasurePlugin))
