@@ -113,7 +113,7 @@
 (rocq.theory
  (name CertiRocq.VanillaPlugin)
  (package rocq-certirocq-vanilla)
- (modules Loader RocqMsgFFI PrimInt63 PrimFloats PrimString CertiRocqVanilla)
+ (modules Loader CertiRocqInlines RocqMsgFFI PrimInt63 PrimFloats PrimString CertiRocqVanilla)
  (plugins rocq-certirocq-vanilla.plugin)
  (theories
   CertiRocq
