@@ -92,7 +92,10 @@ Section ANF.
       | None => get_named na
       end.
 
-    (** Bind projections for a match branch *)
+    (** Bind projections for a match branch. [names] are the names of the
+        branch's binders, the last argument first (as erasure gives them:
+        [erase_context] of the branch context), like the variables: the
+        first variable is bound to the last field, [tRel 0] in the body. *)
     Definition proj_ctx (names : list name) (n : nat)
                (scrut : var) (vm : var_map) ct : anfM (exp_ctx * var_map) :=
       vars <- get_named_lst (names_lst_len names n) ;;
@@ -184,7 +187,7 @@ Section ANF.
            | None => failwith "Unregistered constructor"
            | Some ctag =>
             pats' <- go brs' (n + 1)%N ;;
-            cm <- proj_ctx (List.rev lnames) (List.length lnames) scrut vm ctag ;;
+            cm <- proj_ctx lnames (List.length lnames) scrut vm ctag ;;
             let (Cproj, vm') := cm in
             '(r, C) <- convert e vm' ;;
             ret ((ctag, app_ctx_f Cproj (C |[ Ehalt r ]|)) :: pats')
@@ -255,7 +258,7 @@ Section ANF.
         | None => failwith "Unregistered constructor"
         | Some ctag =>
           '(x1, C1) <- convert_anf mch vm None ;;
-          cm <- proj_ctx (List.rev lnames) (List.length lnames) x1 vm ctag ;;
+          cm <- proj_ctx lnames (List.length lnames) x1 vm ctag ;;
           let (Cproj, vm') := cm in
           '(r, C2) <- convert_anf e vm' rname ;;
           ret (r, comp_ctx_f C1 (comp_ctx_f Cproj C2))

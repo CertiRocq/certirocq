@@ -129,7 +129,7 @@ Section Translate.
              let dc := dcon_of_con ind (N.to_nat n) in
              tg <- get_tag dc tgm ;;
              cbl <- go brs' (n + 1)%N ;;
-             vars <- get_named_lst (names_lst_len (List.rev lnames) (List.length lnames)) ;;
+             vars <- get_named_lst (names_lst_len lnames (List.length lnames)) ;;
              let ctx_p := ctx_bind_proj tg r vars (List.length vars) in
              ce <- cvt e (List.app vars vn) k ;;
              ret ((tg, app_ctx_f ctx_p ce)::cbl)
