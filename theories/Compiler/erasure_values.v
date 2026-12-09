@@ -1904,10 +1904,11 @@ Section Passes.
   Proof. destruct b; [intros h; exact (h eq_refl)|intros _; apply sim_skipped]. Qed.
 
   Lemma sim_specialize :
-    sim EInstanceSpecialize.specialize_instances_transformation
+    sim Optimizations.specialize_instances_rebuild_transformation
       (fun p v => st_unboxed v) (fun p v => st_unboxed v).
   Proof.
     apply sim_obseq. intros p pr v v' _ hP _ obs.
+    cbn in obs. destruct obs as [v'' [<- obs]].
     exact (gchain_unboxed_step Σ0 v0 _ _ v v' obs hP).
   Qed.
 
