@@ -217,46 +217,57 @@ Section Inline.
   (* To restart the pool counter, take the max of the max free var and
      the max reserved var *)
 
-  Definition restart_names (e : exp) (c : comp_data) : comp_data * name_env :=
-    let fvs := exp_fv e in
-    let new_var :=
-        match set_util.PS.max_elt fvs with
-        | Some v => (Pos.max v max_var + 1)%positive
-        | None => (max_var + 1)%positive
-        end
-    in
+  (** The first name above the variables [fvs] and [max_var] *)
+  Definition restart_var (fvs : set_util.PS.t) : var :=
+    match set_util.PS.max_elt fvs with
+    | Some v => (Pos.max v max_var + 1)%positive
+    | None => (max_var + 1)%positive
+    end.
+
+  Definition restart_names_at (nv : var) (c : comp_data) : comp_data * name_env :=
     let (_, ct, it, ft, c, f, names, imap,  l) := c in
+    (mkCompData nv ct it ft c f (M.empty _) imap l, names).
 
-    (mkCompData new_var ct it ft c f (M.empty _) imap l, names).
-
-
-
-  Definition inline_top' (d:nat) (s:St) (e:exp) (c:comp_data) : error exp * comp_data * bool :=
-    let (c, nenv) := restart_names e c in
+  (** A round of inlining whose new names start at [nv], which must be above the free
+      variables of [e] *)
+  Definition inline_top_at (nv : var) (d:nat) (s:St) (e:exp) (c:comp_data) : error exp * comp_data * bool :=
+    let (c, nenv) := restart_names_at nv c in
     let '(e', (st', (click, _old_map))) := run_compM (inline_exp d d e (M.empty var) (M.empty _) s) c (false, nenv) in
     (e', st', click).
+
+  Definition inline_top' (d:nat) (s:St) (e:exp) (c:comp_data) : error exp * comp_data * bool :=
+    inline_top_at (restart_var (exp_fv e)) d s e c.
 
   Definition inline_top (d:nat) (s:St) (e:exp) (c:comp_data)  : error exp * comp_data :=
     let '(e', st', _click) := inline_top' d s e c in
     (e', st').
 
 
-  (* Run until nothing changes and call shrink reducer after each pass *)
-  Fixpoint inline_loop_aux (fuel : nat) (d:nat) (s:St) (e:exp) (c:comp_data)  : error exp * comp_data :=
+  (* Run until nothing changes and call shrink reducer after each pass.
+
+     Inlining and shrinking keep the free variables of the program or remove some: the
+     free variables [fvs] of the first program, and the first name [nv] above them, hold
+     for all rounds, and are computed once. Every round renames all the bound variables
+     above [nv], so [fvs] are not bound in its result, and the pool's next name is above
+     its variables and [fvs]: it names the wrapper function of [shrink_top_with]. *)
+  Fixpoint inline_loop_aux (fuel : nat) (fvs : list var) (nv : var) (d:nat) (s:St) (e:exp) (c:comp_data)
+    : error exp * comp_data :=
     match fuel with
     | 0 => (Ret e, c)
     | S fuel =>
-      let '(e', c', click) := inline_top' d s e c in
+      let '(e', c', click) := inline_top_at nv d s e c in
       match e' with
       | Ret e' =>
-        if click then
-          inline_loop_aux fuel d s (fst (shrink_cps.shrink_top e')) c'
-        else (Ret (fst (shrink_cps.shrink_top e')) , c')
+        let e'' := fst (shrink_cps.shrink_top_with fvs (state.next_var c') e') in
+        if click then inline_loop_aux fuel fvs nv d s e'' c'
+        else (Ret e'', c')
       | Err s => (Err s, c')
       end
     end.
 
-  Definition inline_loop d s e c := inline_loop_aux 1000 d s e c.
+  Definition inline_loop d s e c :=
+    let fvs := exp_fv e in
+    inline_loop_aux 1000 (set_util.PS.elements fvs) (restart_var fvs) d s e c.
 
 End Inline.
 

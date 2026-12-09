@@ -1392,10 +1392,10 @@ Section CONTRACT.
 End CONTRACT.
 
 
-(* Perform 1 pass of contract of e *)
-Definition shrink_top (e:exp) : exp * nat :=
-  let fvs := set_util.PS.elements (exp_fv e) in
-  let f := (max_var e 1 + 1)%positive in
+(* Perform 1 pass of contract of e, wrapped in a function [f] of the variables [fvs]:
+   [fvs] are distinct, include the free variables of [e] and are not bound in it, and
+   [f] is neither in [fvs] nor bound in [e] *)
+Definition shrink_top_with (fvs : list var) (f : var) (e:exp) : exp * nat :=
   let t := 1%positive in
   (* To hanlde open terms, wrapp e in a function with fvs as arguments *)
   (* This is only needed because the correspondence theorem assumes
@@ -1409,6 +1409,10 @@ Definition shrink_top (e:exp) : exp * nat :=
     | _ => (e', steps) (* should never happen *)
     end
   end.
+
+(* Perform 1 pass of contract of e *)
+Definition shrink_top (e:exp) : exp * nat :=
+  shrink_top_with (set_util.PS.elements (exp_fv e)) (max_var e 1 + 1)%positive e.
 
 (* Perform n passes of contract of e starting with count map c *)
 Fixpoint shrink_n_times' (e:exp) (c:c_map) (n:nat) {struct n} : (exp * c_map) :=

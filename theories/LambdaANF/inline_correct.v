@@ -2418,11 +2418,13 @@ Section Inline_correct.
   Qed.
 
 
-  Lemma inline_correct_top d (Hleq : (d <= G)%nat) P (e : exp) (st : St) (c:comp_data) (Hi : inclusion (P1 d) P) z :
+  Lemma inline_correct_top_at d (Hleq : (d <= G)%nat) P (e : exp) (st : St) (c:comp_data) (Hi : inclusion (P1 d) P) nv :
     unique_bindings e ->
     Disjoint _ (bound_var e) (occurs_free e) ->
+    (* the new names are above the free variables *)
+    (forall x, x \in occurs_free e -> x < nv) ->
     exists e' c' click,
-      inline_top' St IH z d st e c  = (Ret e', c', click) /\
+      inline_top_at St IH nv d st e c  = (Ret e', c', click) /\
       unique_bindings e' /\
       occurs_free e' \subset occurs_free e /\
       Disjoint _ (bound_var e') (occurs_free e') /\
@@ -2430,22 +2432,15 @@ Section Inline_correct.
       (forall k rho1 rho2,
           preord_env_P cenv PG (occurs_free e) k rho1 rho2 ->
           preord_exp cenv P PG k (e, rho1) (e', rho2)) /\
-      (* all bound variables are renamed above [z] *)
-      (forall x, x \in bound_var e' -> z < x) /\
-      z < next_var c'.
+      (* all bound variables are renamed above [nv] *)
+      (forall x, x \in bound_var e' -> nv <= x) /\
+      nv <= next_var c'.
   Proof.
-    intros Hun Hdis. edestruct (inline_correct_mut d) as [He _]. eassumption.
-    unfold inline_top', triple in *.
+    intros Hun Hdis Hnv. edestruct (inline_correct_mut d) as [He _]. eassumption.
+    unfold inline_top_at, triple in *.
 
-    destruct (restart_names z e c) as [c_data nenv] eqn:Hnames.
-    unfold restart_names in Hnames. destruct c.
-
-    pose (nv := match set_util.PS.max_elt (exp_fv e)
-                      with
-                      | Some v => Pos.max v z + 1
-                      | None => z + 1
-                      end).
-
+    destruct (restart_names_at nv c) as [c_data nenv] eqn:Hnames.
+    unfold restart_names_at in Hnames. destruct c.
     simpl in Hnames.
 
     specialize (He e (M.empty _) (M.empty _) st (fun x => nv <= x) Hun).
@@ -2454,15 +2449,8 @@ Section Inline_correct.
     specialize (He Hdis).
 
     assert (Hdis_fv : Disjoint var (fun x : var => nv <= x) (occurs_free e)).
-    { constructor. intros x Hnin. inv Hnin.
-      eapply exp_fv_correct in H0.
-      destruct (set_util.PS.max_elt (exp_fv e)) eqn:Hmax.
-      - inv Hnames. simpl in *. unfold nv in *. simpl in *.
-        eapply set_util.PS.max_elt_spec2 with (y := x) in Hmax. eapply Pos.compare_ge_iff in Hmax.
-        unfold Ensembles.In in *. zify. lia.
-        eapply set_util.FromSet_sound. reflexivity. eassumption.
-      - eapply set_util.FromSet_sound in H0; [| reflexivity ].
-        eapply set_util.PS.max_elt_spec3 in H0. eassumption. eassumption. }
+    { constructor. intros x Hnin. inv Hnin. eapply Hnv in H0.
+      unfold Ensembles.In in *. zify. lia. }
 
     assert (Hdis1 : Disjoint var (fun x : var => nv <= x) (image (apply_r (M.empty var)) (occurs_free e))).
     { rewrite apply_r_empty_f_eq. rewrite image_id. eassumption. }
@@ -2478,11 +2466,9 @@ Section Inline_correct.
                                  (M.empty var)).
     { unfold fun_map_vars. intros. rewrite M.gempty in H. inv H. }
 
-
     assert (Hf' : fresh (fun x : var => nv <= x) (state.next_var (fst (c_data, (nenv, false))))).
     { unfold fresh. intros. unfold Ensembles.In in *. simpl in *.
-      unfold restart_names in Hnames. destruct c. inv Hnames. simpl in *. unfold nv. eassumption. }
-
+      inv Hnames. simpl in *. eassumption. }
 
     specialize (He Hdis1 Hdis2 Hdis3 Hfinv tt (c_data, (false, nenv)) Hf').
 
@@ -2505,25 +2491,59 @@ Section Inline_correct.
       inv Hin.
       + eapply H3 in H6. unfold Ensembles.In, Range in H6. simpl. inv H6. eassumption.
       + rewrite occurs_free_fun_map_empty, image_apply_r_empty in H2. repeat normalize_sets.
-        eapply H2 in H6.
+        eapply H2 in H6. eapply Hnv in H6.
         simpl in *. inv Hnames. simpl in *.
-        eapply exp_fv_correct in H6.
-        destruct (set_util.PS.max_elt (exp_fv e)) eqn:Hmax.
-        * simpl in *. unfold nv in *. simpl in *.
-          eapply set_util.PS.max_elt_spec2 with (y := (max_var e0 1)) in Hmax. eapply Pos.compare_ge_iff in Hmax.
-          unfold Ensembles.In in *. zify. lia.
-          eapply set_util.FromSet_sound. reflexivity. eassumption.
-        * eapply set_util.PS.max_elt_spec3 in Hmax.
-          eapply set_util.FromSet_sound in H6; [| reflexivity ]. exfalso. eapply Hmax. eassumption.
+        zify. lia.
     - intros.
       eapply preord_exp_post_monotonic. eassumption.
       eapply H5; eauto.
       intros x Hin. unfold id. now eauto.
     - intros x Hin. eapply H3 in Hin. unfold Ensembles.In, Range in Hin.
-      simpl in *. inv Hnames. simpl in *.
-      destruct (set_util.PS.max_elt (exp_fv e)); zify; lia.
-    - simpl in *. inv Hnames. simpl in *.
-      destruct (set_util.PS.max_elt (exp_fv e)); zify; lia.
+      simpl in *. inv Hnames. simpl in *. zify; lia.
+    - simpl in *. inv Hnames. simpl in *. zify; lia.
+  Qed.
+
+  (** The first new name is above [z] and the variables [fvs] *)
+  Lemma restart_var_above z fvs :
+    z < restart_var z fvs /\ (forall x, x \in set_util.FromSet fvs -> x < restart_var z fvs).
+  Proof.
+    unfold restart_var. split.
+    - destruct (set_util.PS.max_elt fvs); zify; lia.
+    - intros x Hx. destruct (set_util.PS.max_elt fvs) eqn:Hmax.
+      + eapply set_util.PS.max_elt_spec2 with (y := x) in Hmax. eapply Pos.compare_ge_iff in Hmax.
+        zify. lia.
+        eapply set_util.FromSet_sound. reflexivity. eassumption.
+      + eapply set_util.FromSet_sound in Hx; [| reflexivity ].
+        eapply set_util.PS.max_elt_spec3 in Hmax. exfalso. eapply Hmax. eassumption.
+  Qed.
+
+  Lemma inline_correct_top d (Hleq : (d <= G)%nat) P (e : exp) (st : St) (c:comp_data) (Hi : inclusion (P1 d) P) z :
+    unique_bindings e ->
+    Disjoint _ (bound_var e) (occurs_free e) ->
+    exists e' c' click,
+      inline_top' St IH z d st e c  = (Ret e', c', click) /\
+      unique_bindings e' /\
+      occurs_free e' \subset occurs_free e /\
+      Disjoint _ (bound_var e') (occurs_free e') /\
+      (max_var e' 1%positive) < (next_var c') /\
+      (forall k rho1 rho2,
+          preord_env_P cenv PG (occurs_free e) k rho1 rho2 ->
+          preord_exp cenv P PG k (e, rho1) (e', rho2)) /\
+      (* all bound variables are renamed above [z] *)
+      (forall x, x \in bound_var e' -> z < x) /\
+      z < next_var c'.
+  Proof.
+    intros Hun Hdis.
+    destruct (restart_var_above z (exp_fv e)) as [Hz Hfvs].
+    edestruct inline_correct_top_at with (nv := restart_var z (exp_fv e)) (c := c) (st := st)
+      as (e' & c' & click & Heq & Hun' & Hfv & Hdis' & Hmax & Hrel & Hbv & Hnext);
+      [ eassumption | eassumption | eassumption | eassumption | |].
+    { intros x Hx. eapply Hfvs. eapply exp_fv_correct in Hx. exact Hx. }
+    exists e', c', click. unfold inline_top'.
+    repeat (split; [ eassumption | ]).
+    split.
+    - intros x Hx. eapply Hbv in Hx. zify. lia.
+    - zify. lia.
   Qed.
 
 End Inline_correct.
