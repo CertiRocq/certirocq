@@ -218,6 +218,8 @@ CertiRocq Compile --lbox-opt specialize --lbox-opt iota --lbox-opt case_id --lbo
   --lbox-opt case_fun --lbox-opt let_fun --lbox-opt lift_constants --output-suffix "_lbox" calls.
 CertiRocq Compile --lbox-opt iota --lbox-opt case_id --output-suffix "_lboxsome" calls.
 CertiRocq Compile --lbox-opt all --lbox-opt nocse --cps --output-suffix "_lboxcps" calls.
+(* -O 3: -O 2 with all the λ□ optimisations but the common subexpression elimination *)
+CertiRocq Compile -O 3 --output-suffix "_O3" calls.
 
 CertiRocq Compile --output-suffix "_default" prims.
 CertiRocq Compile -O 0 --output-suffix "_O0" prims.
@@ -234,6 +236,8 @@ CertiRocq Compile --output-suffix "_default" cse.
 CertiRocq Compile --lbox-opt cse --output-suffix "_lboxcse" cse.
 CertiRocq Compile --lbox-opt all --output-suffix "_lboxall" cse.
 CertiRocq Compile --lbox-opt all --cps --output-suffix "_lboxcps" cse.
+(* -O 3 keeps the setting of the common subexpression elimination given before it *)
+CertiRocq Compile --lbox-opt cse -O 3 --output-suffix "_O3cse" cse.
 
 (* The inlining of the recursors ([--lbox-opt recursors]): [nat_rect], [nat_rec], [list_rect],
    [list_rec] and the recursor of a local inductive type become local fixpoints *)

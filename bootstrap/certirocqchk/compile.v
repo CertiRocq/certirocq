@@ -269,8 +269,8 @@ Definition certirocqchk (cf : config.checker_flags) (env_only : bool)
 Eval compute in "Compiling MetaRocq's checker".
 Set Warnings "-primitive-turned-into-axiom".
 
-(* At -O 2, whose optimizations of λANF make the compiled checker faster, with the
-   verified λ□ optimisations of MetaRocq and the inlining of recursors, but for the
-   elimination of common subexpressions, which is slow on large programs *)
-CertiRocq Compile --time -O 2 --lbox-opt all --lbox-opt nocse certirocqchk.
+(* At -O 3: the optimizations of λANF of -O 2, which make the compiled checker faster,
+   with the verified λ□ optimisations of MetaRocq and the inlining of recursors, but for
+   the elimination of common subexpressions, which is slow on large programs *)
+CertiRocq Compile --time -O 3 certirocqchk.
 CertiRocq Generate Glue --output "glue" [ ].
