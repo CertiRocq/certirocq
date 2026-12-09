@@ -19,26 +19,26 @@ Section Inline_Eq.
 
   Context (St : Type) (IH : InlineHeuristic St).
 
-    Definition inline_fundefs (d j : nat) (sig sig' : subst) (fm : fun_map) :=
+    Definition inline_fundefs (d j : nat) (copy : bool) (sig sig' : subst) (fm : fun_map) :=
     (fix inline_fds (fds:fundefs) (s:St) : inlineM fundefs :=
        match fds with
        | Fcons f t xs e fds' =>
          let s' := update_inFun _ IH f t xs e sig s in
          let f' := apply_r sig' f in
-         xs' <- get_fresh_names xs ;;
-         e' <- inline_exp St IH d j e (set_list (combine xs xs') sig') (M.remove f fm) s' ;;
+         xs' <- rename_binders copy xs ;;
+         e' <- inline_exp St IH d j copy e (set_list (combine xs xs') sig') (M.remove f fm) s' ;;
          fds'' <- inline_fds fds' s ;;
          ret (Fcons f' t xs' e' fds'')
        | Fnil => ret Fnil
        end).
 
 
-    Definition inline_exp' (d j : nat) (e : exp) (sig : r_map) (fm:fun_map) (s:St) : inlineM exp :=
+    Definition inline_exp' (d j : nat) (copy : bool) (e : exp) (sig : r_map) (fm:fun_map) (s:St) : inlineM exp :=
       match e with
       | Econstr x t ys e =>
         let ys' := apply_r_list sig ys in
-        x' <- get_fresh_name x ;;
-        e' <- inline_exp _ IH d j e (M.set x x' sig) fm s ;;
+        x' <- rename_binder copy x ;;
+        e' <- inline_exp _ IH d j copy e (M.set x x' sig) fm s ;;
         ret (Econstr x' t ys' e')
       | Ecase v cl =>
         let v' := apply_r sig v in
@@ -46,15 +46,15 @@ Section Inline_Eq.
                   match br with
                   | nil => ret ( nil)
                   | (t, e)::br' =>
-                    e' <- inline_exp _ IH d j e sig fm s ;;
+                    e' <- inline_exp _ IH d j copy e sig fm s ;;
                     br'' <- beta_list br';;
                     ret ((t, e')::br'')
                   end) cl;;
         ret (Ecase v' cl')
       | Eproj x t n y e =>
         let y' := apply_r sig y in
-        x' <- get_fresh_name x ;;
-        e' <- inline_exp _ IH d j e (M.set x x' sig) fm s ;;
+        x' <- rename_binder copy x ;;
+        e' <- inline_exp _ IH d j copy e (M.set x x' sig) fm s ;;
         ret (Eproj x' t n y' e')
       | Eletapp x f t ys ec =>
         let f' := apply_r sig f in
@@ -66,46 +66,46 @@ Section Inline_Eq.
          | (true, Some  (ft, xs, e), S d', S j') =>
            if (Nat.eqb (List.length xs) (List.length ys)) then
              let sig' := set_list (combine xs ys') sig  in
-             x' <- get_fresh_name x ;;
+             x' <- rename_binder copy x ;;
              let '(j1, j2) := split_fuel j' in
-             e' <- inline_exp _ IH d' j1 e sig' (M.remove f fm) s' ;;
+             e' <- inline_exp _ IH d' j1 true e sig' (M.remove f fm) s' ;;
              match inline_letapp e' x' with
              | Some (C, x') =>
                click ;;
-               ec' <- inline_exp _ IH d' j2 ec (M.set x x' sig) fm s'' ;;
+               ec' <- inline_exp _ IH d' j2 copy ec (M.set x x' sig) fm s'' ;;
                ret (C |[ ec' ]|)
              | _ =>
-               x' <- get_fresh_name x ;;
-               ec' <- inline_exp _ IH d j ec (M.set x x' sig) fm s' ;;
+               x' <- rename_binder copy x ;;
+               ec' <- inline_exp _ IH d j copy ec (M.set x x' sig) fm s' ;;
                ret (Eletapp x' f' t ys' ec')
              end
            else
-             x' <- get_fresh_name x ;;
-             ec' <- inline_exp _ IH d j ec (M.set x x' sig) fm s' ;;
+             x' <- rename_binder copy x ;;
+             ec' <- inline_exp _ IH d j copy ec (M.set x x' sig) fm s' ;;
              ret (Eletapp x' f' t ys' ec')
          | _ =>
-           x' <- get_fresh_name x ;;
-           ec' <- inline_exp _ IH d j ec (M.set x x' sig) fm s' ;;
+           x' <- rename_binder copy x ;;
+           ec' <- inline_exp _ IH d j copy ec (M.set x x' sig) fm s' ;;
            ret (Eletapp x' f' t ys' ec')
          end)
       | Efun fds e =>
         let fm' := add_fundefs fds fm in
         let (s1, s2) := update_funDef _ IH fds sig s in
         let names := all_fun_name fds in
-        names' <- get_fresh_names names ;;
+        names' <- rename_binders copy names ;;
         let sig' := set_list (combine names names') sig in
         fds' <- (fix inline_exp_fds (fds:fundefs) (s:St) : inlineM fundefs :=
                    match fds with
                    | Fcons f t xs e fds' =>
                      let s' := update_inFun _ IH f t xs e sig s in
                      let f' := apply_r sig' f in
-                     xs' <- get_fresh_names xs ;;
-                     e' <- inline_exp _ IH d j e (set_list (combine xs xs') sig') (M.remove f fm') s' ;;
+                     xs' <- rename_binders copy xs ;;
+                     e' <- inline_exp _ IH d j copy e (set_list (combine xs xs') sig') (M.remove f fm') s' ;;
                      fds'' <- inline_exp_fds fds' s ;;
                      ret (Fcons f' t xs' e' fds'')
                    | Fnil => ret Fnil
                    end) fds s1 ;;
-        e' <- inline_exp _ IH d j e sig' fm' s2 ;;
+        e' <- inline_exp _ IH d j copy e sig' fm' s2 ;;
         ret (Efun fds' e')
       | Eapp f t ys =>
         let f' := apply_r sig f in
@@ -116,7 +116,7 @@ Section Inline_Eq.
            if (Nat.eqb (List.length xs) (List.length ys))%bool then
              let sig' := set_list (combine xs ys') sig  in
              click ;;
-             inline_exp _ IH d' j' e sig' (M.remove f fm) s'
+             inline_exp _ IH d' j' true e sig' (M.remove f fm) s'
            else
              ret (Eapp f' t ys')
          | _ =>
@@ -124,12 +124,12 @@ Section Inline_Eq.
          end)
       | Eprim x t ys e =>
         let ys' := apply_r_list sig ys in
-        x' <- get_fresh_name x ;;
-        e' <- inline_exp _ IH d j e (M.set x x' sig) fm s ;;
+        x' <- rename_binder copy x ;;
+        e' <- inline_exp _ IH d j copy e (M.set x x' sig) fm s ;;
         ret (Eprim x' t ys' e')
       | Eprim_val x t e =>
-        x' <- get_fresh_name x ;;
-        e' <- inline_exp _ IH d j e (M.set x x' sig) fm s ;;
+        x' <- rename_binder copy x ;;
+        e' <- inline_exp _ IH d j copy e (M.set x x' sig) fm s ;;
         ret (Eprim_val x' t e')
       | Ehalt x =>
         let x' := apply_r sig x in
@@ -137,8 +137,8 @@ Section Inline_Eq.
       end.
 
 
-    Lemma inline_exp_eq (d j : nat) (e : exp) (sig : r_map) (fm:fun_map) (s:St) :
-      inline_exp _ IH d j e sig fm s = inline_exp' d j e sig fm s.
+    Lemma inline_exp_eq (d j : nat) (copy : bool) (e : exp) (sig : r_map) (fm:fun_map) (s:St) :
+      inline_exp _ IH d j copy e sig fm s = inline_exp' d j copy e sig fm s.
     Proof.
       destruct d; destruct e; try reflexivity.
     Qed.
@@ -239,6 +239,285 @@ Proof.
     destruct w', p. inv H3.  split; eauto.
 Qed.
 
+
+(** * Kept binders
+
+  A round of inlining keeps the names of the binders of the program ([copy = false]) and
+  renames the binders of the copies of inlined bodies ([copy = true]) *)
+
+Definition kept (copy : bool) (A : Ensemble var) : Ensemble var :=
+  if copy then Empty_set _ else A.
+
+#[global] Instance kept_Proper copy : Proper (Same_set var ==> Same_set var) (kept copy).
+Proof. intros A B HAB. destruct copy; simpl; [ reflexivity | exact HAB ]. Qed.
+
+Lemma kept_Union copy A B : kept copy (A :|: B) <--> kept copy A :|: kept copy B.
+Proof. destruct copy; simpl; sets. Qed.
+
+Lemma kept_Empty_set copy : kept copy (Empty_set _) <--> Empty_set _.
+Proof. destruct copy; simpl; sets. Qed.
+
+Lemma kept_monotonic copy A B : A \subset B -> kept copy A \subset kept copy B.
+Proof. destruct copy; simpl; sets. Qed.
+
+Lemma kept_Disjoint copy A B : Disjoint _ A B -> Disjoint _ (kept copy A) B.
+Proof. destruct copy; simpl; sets. Qed.
+
+Lemma kept_subset copy A : kept copy A \subset A.
+Proof. destruct copy; simpl; sets. Qed.
+
+Lemma kept_false A : kept false A <--> A.
+Proof. reflexivity. Qed.
+
+Lemma kept_true A : kept true A <--> Empty_set _.
+Proof. reflexivity. Qed.
+
+(** Spec for [rename_binder]: a fresh name in a copy, the same name otherwise *)
+Lemma rename_binder_spec S copy y :
+  (copy = false -> ~ y \in S) ->
+  {{ fun _ s => identifiers.fresh S (next_var (fst s)) }}
+    rename_binder copy y
+  {{ fun (r: unit) s x s' =>
+       (copy = false -> x = y) /\
+       x \in kept copy [set y] :|: (S :&: Range (next_var (fst s)) (next_var (fst s'))) /\
+       (next_var (fst s) <= next_var (fst s'))%positive /\
+       identifiers.fresh (S \\ [set x]) (next_var (fst s'))
+  }}.
+Proof.
+  intros Hy. unfold rename_binder. destruct copy.
+  - eapply post_weakening; [| eapply get_fresh_name_spec ].
+    simpl. intros r s x s' Hf [HS [Hr [Hlt Hf']]]. split; [| split; [| split ]].
+    + congruence.
+    + right. constructor; eassumption.
+    + zify; lia.
+    + eassumption.
+  - eapply return_triple. intros _ s Hf. split; [| split; [| split ]].
+    + reflexivity.
+    + left. reflexivity.
+    + reflexivity.
+    + eapply fresh_monotonic; [| eassumption ].
+      intros z Hz. constructor. eassumption. intros Hc. inv Hc. now eapply Hy; eauto.
+Qed.
+
+Lemma rename_binders_spec S copy ys :
+  (copy = false -> Disjoint _ (FromList ys) S) ->
+  {{ fun _ s => identifiers.fresh S (next_var (fst s)) }}
+    rename_binders copy ys
+  {{ fun (r: unit) s xs s' =>
+       List.length xs = List.length ys /\
+       (copy = true -> NoDup xs) /\
+       (copy = false -> xs = ys) /\
+       FromList xs \subset kept copy (FromList ys) :|: (S :&: Range (next_var (fst s)) (next_var (fst s'))) /\
+       (next_var (fst s) <= next_var (fst s'))%positive /\
+       identifiers.fresh (S \\ FromList xs) (next_var (fst s')) }}.
+Proof.
+  intros Hys. unfold rename_binders. destruct copy.
+  - eapply post_weakening; [| eapply get_fresh_names_spec ].
+    simpl. intros r s xs s' Hf [Hnd [Hlen [HS [Hr [Hle Hf']]]]].
+    split; [| split; [| split; [| split; [| split ]]]]; eauto; try congruence.
+    intros z Hz. right. constructor; eauto.
+  - eapply return_triple. intros _ s Hf. split; [| split; [| split; [| split; [| split ]]]]; eauto; try congruence.
+    + simpl. sets.
+    + reflexivity.
+    + eapply fresh_monotonic; [| eassumption ].
+      intros z Hz. constructor. eassumption. intros Hc. eapply Hys; eauto.
+Qed.
+
+(** The facts about a binder [y] of [e], renamed to [x], that the cases of the proof use:
+    [B] is the set of bound variables of [e], [B1] those of the subterm under [y] *)
+
+Lemma kept_binder_image copy x y S n n' A B :
+  x \in kept copy [set y] :|: (S :&: Range n n') ->
+  Disjoint _ S A ->
+  Disjoint _ (kept copy B) (S :|: A) ->
+  y \in B ->
+  ~ x \in A.
+Proof.
+  intros Hx HSA Hkeep Hy Hc. inv Hx.
+  - destruct copy; simpl in *; [ now inv H |]. inv H.
+    eapply Hkeep. constructor; [ eassumption | now right ].
+  - inv H. eapply HSA. constructor; eassumption.
+Qed.
+
+Lemma kept_binder_in_S copy x y S n n' :
+  x \in kept copy [set y] :|: (S :&: Range n n') ->
+  copy = true -> x \in S.
+Proof. intros Hx ->. inv Hx; [ now inv H | now inv H ]. Qed.
+
+Lemma kept_binder_bound_var copy x y S n n' n'' B :
+  x \in kept copy [set y] :|: (S :&: Range n n') ->
+  y \in B ->
+  (n' <= n'')%positive ->
+  [set x] \subset kept copy B :|: Range n n''.
+Proof.
+  intros Hx Hy Hle z Hz. inv Hz. inv Hx.
+  - left. destruct copy; simpl in *; [ now inv H |]. inv H. eassumption.
+  - right. inv H. inv H1. constructor; zify; lia.
+Qed.
+
+Lemma kept_binder_unique copy x y S n n' n'' B1 :
+  x \in kept copy [set y] :|: (S :&: Range n n') ->
+  (copy = false -> x = y) ->
+  (copy = false -> ~ y \in S) ->
+  identifiers.fresh S n ->
+  (n <= n')%positive ->
+  ~ y \in B1 ->
+  ~ x \in kept copy B1 :|: Range n' n''.
+Proof.
+  intros Hx Hxy HyS Hf Hle Hy Hc. inv Hx.
+  - destruct copy; simpl in *; [ now inv H |]. inv H. inv Hc.
+    + eauto.
+    + eapply HyS; eauto. eapply Hf. inv H. unfold Ensembles.In in *. zify; lia.
+  - inv H. inv H1. inv Hc.
+    + destruct copy; simpl in *; [ now inv H1 |]. rewrite Hxy in H1 by reflexivity. eauto.
+    + inv H1. unfold Ensembles.In in *. zify; lia.
+Qed.
+
+Lemma kept_binder_keep copy x y S sig A A1 B B1 :
+  Disjoint _ (kept copy B) (S :|: image (apply_r sig) A) ->
+  B1 \subset B ->
+  ~ y \in B1 ->
+  (copy = false -> x = y) ->
+  A1 \\ [set y] \subset A ->
+  Disjoint _ (kept copy B1) ((S \\ [set x]) :|: image (apply_r (M.set y x sig)) A1).
+Proof.
+  intros Hkeep HB Hy Hxy HA. destruct copy; simpl in *; [ sets |].
+  rewrite Hxy by reflexivity. eapply Disjoint_Included_r.
+  { eapply Included_Union_compat. reflexivity. eapply image_apply_r_set. }
+  eapply Union_Disjoint_r; [| eapply Union_Disjoint_r ].
+  - eapply Disjoint_Included; [| | eapply Hkeep ]; sets.
+  - eapply Disjoint_Singleton_r. eassumption.
+  - eapply Disjoint_Included; [| | eapply Hkeep ]; [| eassumption ].
+    eapply Included_Union_preserv_r. eapply image_monotonic. eassumption.
+Qed.
+
+(** [kept_binder_keep] when the binder [y] is mapped to some [r], not necessarily itself *)
+Lemma kept_binder_keep_to copy r y S S' sig A A1 B B1 :
+  Disjoint _ (kept copy B) (S :|: image (apply_r sig) A) ->
+  B1 \subset B ->
+  Disjoint _ (kept copy B1) [set r] ->
+  S' \subset S ->
+  A1 \\ [set y] \subset A ->
+  Disjoint _ (kept copy B1) (S' :|: image (apply_r (M.set y r sig)) A1).
+Proof.
+  intros Hkeep HB Hr HS HA. eapply Disjoint_Included_r.
+  { eapply Included_Union_compat. reflexivity. eapply image_apply_r_set. }
+  eapply Union_Disjoint_r; [| eapply Union_Disjoint_r ].
+  - eapply Disjoint_Included; [| | eapply Hkeep ]. now sets. eapply kept_monotonic. eassumption.
+  - eassumption.
+  - eapply Disjoint_Included; [| | eapply Hkeep ]; [| eapply kept_monotonic; eassumption ].
+    eapply Included_Union_preserv_r. eapply image_monotonic. eassumption.
+Qed.
+
+(** List versions, for [rename_binders] *)
+Lemma rename_binders_NoDup copy (xs ys : list var) :
+  (copy = true -> NoDup xs) -> (copy = false -> xs = ys) -> NoDup ys -> NoDup xs.
+Proof. destruct copy; intros H1 H2 H3. now eauto. rewrite H2; eauto. Qed.
+
+Lemma kept_binders_image copy xs ys S n n' A B :
+  FromList xs \subset kept copy (FromList ys) :|: (S :&: Range n n') ->
+  Disjoint _ S A ->
+  Disjoint _ (kept copy B) (S :|: A) ->
+  FromList ys \subset B ->
+  Disjoint _ (FromList xs) A.
+Proof.
+  intros Hxs HS Hkeep Hys. eapply Disjoint_Included_l. eassumption.
+  eapply Union_Disjoint_l.
+  - eapply Disjoint_Included; [| | eapply Hkeep ]. now sets. now eapply kept_monotonic.
+  - eapply Disjoint_Included_l; [| eassumption ]. intros z Hz. now inv Hz.
+Qed.
+
+Lemma kept_binders_bound_var copy xs ys S n n' n'' B :
+  FromList xs \subset kept copy (FromList ys) :|: (S :&: Range n n') ->
+  FromList ys \subset B ->
+  (n' <= n'')%positive ->
+  FromList xs \subset kept copy B :|: Range n n''.
+Proof.
+  intros Hxs Hys Hle. eapply Included_trans. eassumption. eapply Union_Included.
+  - eapply Included_Union_preserv_l. now eapply kept_monotonic.
+  - eapply Included_Union_preserv_r. intros z Hz. inv Hz. unfold Ensembles.In, Range in *. zify; lia.
+Qed.
+
+Lemma kept_binders_unique copy xs ys S n n' n'' B1 :
+  FromList xs \subset kept copy (FromList ys) :|: (S :&: Range n n') ->
+  (copy = false -> xs = ys) ->
+  (copy = false -> Disjoint _ (FromList ys) S) ->
+  identifiers.fresh S n -> (n <= n')%positive ->
+  Disjoint _ (FromList ys) B1 ->
+  Disjoint _ (FromList xs) (kept copy B1 :|: Range n' n'').
+Proof.
+  intros Hxs Hxy HyS Hf Hle Hys. destruct copy.
+  - simpl in Hxs. eapply Disjoint_Included_l. eassumption.
+    eapply Union_Disjoint_l. now sets. eapply Union_Disjoint_r. now sets.
+    constructor. intros z Hc. inv Hc. match goal with H : _ \in _ :&: _ |- _ => inv H end.
+    unfold Ensembles.In, Range in *. zify; lia.
+  - rewrite Hxy; [| reflexivity ]. simpl. eapply Union_Disjoint_r. eassumption.
+    eapply Disjoint_Included_r; [| now eapply HyS ].
+    intros z Hz. eapply Hf. unfold Ensembles.In, Range in *. zify; lia.
+Qed.
+
+Lemma kept_binders_keep copy xs ys S sig A A1 B B1 :
+  Disjoint _ (kept copy B) (S :|: image (apply_r sig) A) ->
+  B1 \subset B ->
+  Disjoint _ B1 (FromList ys) ->
+  (copy = false -> xs = ys) ->
+  List.length ys = List.length xs ->
+  A1 \\ FromList ys \subset A ->
+  Disjoint _ (kept copy B1) ((S \\ FromList xs) :|: image (apply_r (set_list (combine ys xs) sig)) A1).
+Proof.
+  intros Hkeep HB Hys Hxy Hlen HA. eapply Disjoint_Included_r.
+  { eapply Included_Union_compat. reflexivity. eapply image_apply_r_set_list. eassumption. }
+  eapply Union_Disjoint_r; [| eapply Union_Disjoint_r ].
+  - eapply Disjoint_Included; [| | eapply Hkeep ]. now sets. eapply kept_monotonic. eassumption.
+  - destruct copy; simpl. now sets. rewrite Hxy; [| reflexivity ]. eassumption.
+  - eapply Disjoint_Included; [| | eapply Hkeep ]; [| eapply kept_monotonic; eassumption ].
+    eapply Included_Union_preserv_r. eapply image_monotonic. eassumption.
+Qed.
+
+Lemma occurs_free_Fcons_body_Included v t l e B :
+  occurs_free e \\ FromList l \subset occurs_free_fundefs (Fcons v t l e B) :|: name_in_fundefs (Fcons v t l e B).
+Proof.
+  intros z [Hz Hnl]. destruct (Decidable_name_in_fundefs (Fcons v t l e B)) as [Dec]. destruct (Dec z) as [Hn | Hn].
+  - now right.
+  - left. normalize_occurs_free. left. constructor. eassumption.
+    intros Hc. eapply Hn. simpl. inv Hc. now left. inv H. contradiction. now right.
+Qed.
+
+Lemma occurs_free_Fcons_tail_Included v t l e B :
+  occurs_free_fundefs B \subset occurs_free_fundefs (Fcons v t l e B) :|: name_in_fundefs (Fcons v t l e B).
+Proof.
+  intros z Hz. destruct (peq z v). subst. right. now left.
+  left. normalize_occurs_free. right. constructor. eassumption. intros Hc; inv Hc; contradiction.
+Qed.
+
+(** Two consecutive pieces of output: kept binders from disjoint sets, and new names from
+    consecutive ranges of the pool, which are fresh *)
+Lemma kept_Range_Disjoint copy A1 A2 S n0 n1 n2 :
+  Disjoint _ A1 A2 ->
+  Disjoint _ (kept copy (A1 :|: A2)) S ->
+  identifiers.fresh S n0 ->
+  (n0 <= n1)%positive ->
+  Disjoint _ (kept copy A1 :|: Range n0 n1) (kept copy A2 :|: Range n1 n2).
+Proof.
+  intros H12 HS Hf Hle.
+  assert (HR : forall m m', (n0 <= m)%positive -> Range m m' \subset S).
+  { intros m m' Hm z Hz. inv Hz. eapply Hf. zify; lia. }
+  rewrite kept_Union in HS.
+  eapply Union_Disjoint_l; eapply Union_Disjoint_r.
+  - destruct copy; simpl in *; sets.
+  - eapply Disjoint_Included; [ eapply HR; eassumption | | eapply HS ]. now sets.
+  - eapply Disjoint_Included; [| eapply HR; reflexivity | eapply Disjoint_sym; eapply HS ]. now sets.
+  - eapply Disjoint_Range. reflexivity.
+Qed.
+
+Lemma kept_Range_Included copy A A' n n' m m' :
+  A \subset A' -> (m <= n)%positive -> (n' <= m')%positive ->
+  kept copy A :|: Range n n' \subset kept copy A' :|: Range m m'.
+Proof.
+  intros HA Hm Hn. eapply Included_Union_compat.
+  - eapply kept_monotonic. eassumption.
+  - eapply Range_Subset; eassumption.
+Qed.
 
 Opaque bind ret.
 
@@ -1272,22 +1551,43 @@ Section Inline_correct.
     end.
 
 
-  Lemma inline_correct_mut d j (Hleq : (j <= G)%nat) :
+  Lemma Efun_fundefs_fv_Included B e fm :
+    (occurs_free_fundefs B :|: name_in_fundefs B :|: occurs_free_fun_map (add_fundefs B fm)) \\ name_in_fundefs B \subset
+    occurs_free (Efun B e) :|: occurs_free_fun_map fm.
+  Proof.
+    eapply Included_trans with (s2 := (occurs_free_fundefs B :|: name_in_fundefs B :|: occurs_free_fun_map fm) \\ name_in_fundefs B).
+    { eapply Included_Setminus_compat; [| reflexivity ]. eapply Union_Included. now sets. eapply occurs_free_fun_map_add_fundefs. }
+    normalize_occurs_free. rewrite !Setminus_Union_distr. rewrite Setminus_Same_set_Empty_set. normalize_sets.
+    eapply Union_Included; now sets.
+  Qed.
+
+  Lemma Efun_body_fv_Included B e fm :
+    (occurs_free e :|: occurs_free_fun_map (add_fundefs B fm)) \\ name_in_fundefs B \subset
+    occurs_free (Efun B e) :|: occurs_free_fun_map fm.
+  Proof.
+    eapply Included_trans with (s2 := (occurs_free e :|: (occurs_free_fundefs B :|: name_in_fundefs B :|: occurs_free_fun_map fm)) \\ name_in_fundefs B).
+    { eapply Included_Setminus_compat; [| reflexivity ]. eapply Included_Union_compat. reflexivity. eapply occurs_free_fun_map_add_fundefs. }
+    normalize_occurs_free. rewrite !Setminus_Union_distr. rewrite Setminus_Same_set_Empty_set. normalize_sets.
+    eapply Union_Included; [| eapply Union_Included ]; now sets.
+  Qed.
+
+  Lemma inline_correct_mut d j copy (Hleq : (j <= G)%nat) :
     (forall e sig fm st S
             (Hun : unique_bindings e)
             (Hdis1 : Disjoint _ (bound_var e) (occurs_free e :|: occurs_free_fun_map fm))
             (Hdis3 : Disjoint _ S (image (apply_r sig) (occurs_free e :|: occurs_free_fun_map fm)))
             (Hdis4 : Disjoint _ (bound_var e) (Dom_map fm))
             (Hdis5 : Disjoint _ (bound_var_fun_map fm) (bound_var e :|: occurs_free e))
-
+            (* the binders that keep their names are neither fresh nor the renaming of a free variable *)
+            (Hkeep : Disjoint _ (kept copy (bound_var e)) (S :|: image (apply_r sig) (occurs_free e :|: occurs_free_fun_map fm)))
             (Hfm : fun_map_vars fm S sig),
         {{ fun _ s => fresh S (next_var (fst s)) }}
-          inline_exp St IH d j e sig fm st
+          inline_exp St IH d j copy e sig fm st
         {{ fun _ s e' s' =>
              fresh S (next_var (fst s')) /\ next_var (fst s) <= next_var (fst s') /\
              unique_bindings e' /\
              occurs_free e' \subset image (apply_r sig) (occurs_free e :|: occurs_free_fun_map fm) /\
-             bound_var e' \subset (Range (next_var (fst s)) (next_var (fst s')))  /\ Ecase_shape sig e e' /\
+             bound_var e' \subset kept copy (bound_var e) :|: Range (next_var (fst s)) (next_var (fst s'))  /\ Ecase_shape sig e e' /\
              (forall k rho1 rho2,
                  preord_env_P_inj cenv PG (occurs_free e) k (apply_r sig) rho1 rho2 ->
                  fun_map_inv d (occurs_free e) fm rho1 rho2 k sig ->
@@ -1299,23 +1599,24 @@ Section Inline_correct.
             (Hdis3 : Disjoint _ S (image (apply_r sig) (occurs_free_fundefs B :|: occurs_free_fun_map fm)))
             (Hdis4 : Disjoint _ (bound_var_fundefs B \\ name_in_fundefs B) (Dom_map fm))
             (Hdis5 : just_for_fun_inv B fm)
-
+            (Hkeep : Disjoint _ (kept copy (bound_var_fundefs B \\ name_in_fundefs B))
+                       (S :|: image (apply_r sig) (occurs_free_fundefs B :|: name_in_fundefs B :|: occurs_free_fun_map fm)))
             (Hfm : fun_map_vars fm S sig)
             (Hnames1 : NoDup (apply_r_list sig (all_fun_name B)))
             (Hnames2 : Disjoint _ S (FromList (apply_r_list sig (all_fun_name B)))),
         {{ fun _ s => fresh S (next_var (fst s)) }}
-          inline_fundefs _ IH d j sig0 sig fm B st
+          inline_fundefs _ IH d j copy sig0 sig fm B st
         {{ fun _ s B' s' =>
              fresh S (next_var (fst s')) /\ next_var (fst s) <= next_var (fst s') /\
              unique_bindings_fundefs B' /\
              occurs_free_fundefs B' \subset image (apply_r sig) (occurs_free_fundefs B :|: occurs_free_fun_map fm) /\
-             bound_var_fundefs B' \\ name_in_fundefs B' \subset (Range (next_var (fst s)) (next_var (fst s'))) /\
+             bound_var_fundefs B' \\ name_in_fundefs B' \subset kept copy (bound_var_fundefs B \\ name_in_fundefs B) :|: Range (next_var (fst s)) (next_var (fst s')) /\
              all_fun_name B' = apply_r_list sig (all_fun_name B) /\
              (forall f xs ft e1,
                  find_def f B = Some (ft, xs, e1) ->
                  exists xs' e2,
                    find_def (apply_r sig f) B' = Some (ft, xs', e2) /\
-                   length xs = length xs' /\ NoDup xs' /\ FromList xs' \subset S /\
+                   length xs = length xs' /\ NoDup xs' /\ FromList xs' \subset kept copy (FromList xs) :|: S /\
                    (forall rho1 rho2 k,
                        preord_env_P_inj cenv PG (occurs_free_fundefs B :|: name_in_fundefs B :|: FromList xs )
                                         k (apply_r sig <{ xs ~> xs' }>) rho1 rho2 ->
@@ -1323,12 +1624,14 @@ Section Inline_correct.
                        preord_exp cenv (P1 j) PG k (e1, rho1) (e2, rho2))) }}).
 
   Proof.
-    revert j Hleq. induction d as [d IHd] using lt_wf_rec1; intros j Hleq.
+    revert j copy Hleq. induction d as [d IHd] using lt_wf_rec1; intros j copy Hleq.
     exp_defs_induction IHe IHl IHB; intros; inv Hun; try rewrite inline_exp_eq;
       (destruct (HProp j); [ eassumption | ]).
     - (* constr *)
-      eapply bind_triple. eapply pre_transfer_r. now eapply get_fresh_name_spec.
-      intros x w1. simpl. eapply pre_curry_l. intros Hf'. eapply pre_curry_l. intros HinS.
+      assert (HvS : copy = false -> ~ v \in S).
+      { intros Hc Hin. eapply Hkeep. constructor. rewrite Hc. simpl. normalize_bound_var. now right. now left. }
+      simpl. eapply bind_triple. eapply pre_transfer_r. now eapply rename_binder_spec.
+      intros x w1. simpl. eapply pre_curry_l. intros Hf'. eapply pre_curry_l. intros Hxy.
       eapply bind_triple. eapply frame_rule. eapply frame_rule. eapply IHe with (S := S \\ [set x]).
       + eassumption.
       + repeat normalize_bound_var_in_ctx. repeat normalize_occurs_free_in_ctx.
@@ -1344,25 +1647,28 @@ Section Inline_correct.
         rewrite Setminus_Union_distr. rewrite !image_Union. now xsets. now sets.
       + eapply Disjoint_Included_l; [| eassumption ]. normalize_bound_var. sets.
       + eapply Disjoint_Included_r. eapply bound_var_occurs_free_Econstr_Included. eassumption.
+      + eapply kept_binder_keep; [ eassumption | normalize_bound_var; now sets | eassumption | eassumption | ].
+        normalize_occurs_free. rewrite Setminus_Union_distr. sets.
       + eapply fun_map_vars_set. eassumption.
       + intros e' w2. eapply return_triple.
-        intros _ st'. intros [Hf1 [Hf2 [Hf3 [Hf4 [Hun [Hsub [Hsub' [Hsh  Hsem]]]]]]]].
+        intros _ st'. intros [Hf1 [Hf2 [Hle [Hf3 [Hun [Hsub [Hsub' [Hsh  Hsem]]]]]]]].
+        assert (Himg : ~ x \in image (apply_r sig) (occurs_free (Econstr v t l e) :|: occurs_free_fun_map fm)).
+        { eapply kept_binder_image; [ exact Hf1 | exact Hdis3 | exact Hkeep | normalize_bound_var; now right ]. }
         split; [| split; [| split; [| split; [| split; [| split ]]]]].
         * eapply fresh_monotonic;[| eassumption ]. sets.
         * zify; lia.
         * constructor; [| eassumption ].
-          intros Hc. eapply Hsub' in Hc. eapply Disjoint_Range; [| constructor; [ eapply Hf1 | eapply Hc ]].
-          reflexivity.
+          intros Hc. eapply Hsub' in Hc. eapply kept_binder_unique; eassumption.
         * repeat normalize_occurs_free. rewrite !image_Union.
           rewrite <- FromList_apply_list. rewrite <- !Union_assoc. eapply Included_Union_compat. reflexivity.
           eapply Included_trans. eapply Included_Setminus_compat.
           eapply Included_trans. eassumption. now eapply image_apply_r_set. reflexivity.
           rewrite !Setminus_Union_distr. rewrite Setminus_Same_set_Empty_set. normalize_sets.
           rewrite image_Union. sets.
-        * normalize_bound_var. eapply Union_Included. eapply Included_trans. eassumption.
-          eapply Range_Subset. zify; lia. reflexivity.
-          eapply Included_trans. eapply Singleton_Included. eassumption. eapply Range_Subset. reflexivity.
-          zify; lia.
+        * normalize_bound_var. eapply Union_Included.
+          -- eapply Included_trans. eassumption. eapply Included_Union_compat.
+             eapply kept_monotonic. normalize_bound_var. now sets. eapply Range_Subset. zify; lia. reflexivity.
+          -- eapply kept_binder_bound_var. eassumption. normalize_bound_var. now right. eassumption.
         * eauto.
         * intros r1 r2 k Henv Hfm'. eapply preord_exp_constr_compat.
           now eauto. now eauto.
@@ -1373,13 +1679,13 @@ Section Inline_correct.
              lia. normalize_occurs_free. sets.
           -- rewrite preord_val_eq. split. reflexivity.
              eassumption.
-          -- intros Hc. eapply Hdis3. constructor. eapply Hf'. eapply Hf1.
+          -- intros Hc. eapply Himg.
              normalize_occurs_free. eapply image_monotonic; [| eassumption ]. sets.
           -- eapply fun_map_inv_antimon. eapply fun_map_inv_set. eapply fun_map_inv_i_mon. eassumption. lia.
              intros Hc. inv Hc.
              ++ eapply Hdis1. normalize_bound_var. normalize_occurs_free. constructor. now right. eauto.
              ++ eapply Hdis4. constructor. normalize_bound_var. now right. eassumption.
-             ++ intros Hc. eapply Hdis3. constructor; try eassumption. rewrite image_Union. right. eassumption.
+             ++ intros Hc. eapply Himg. rewrite image_Union. right. eassumption.
              ++ normalize_occurs_free. rewrite !Union_assoc. rewrite Union_Setminus_Included; sets; tci.
     - (* Ecase [] *)
       simpl. eapply bind_triple.
@@ -1403,6 +1709,9 @@ Section Inline_correct.
         * repeat normalize_bound_var_in_ctx. repeat normalize_occurs_free_in_ctx. now sets.
         * eapply Disjoint_Included_r. eapply bound_var_occurs_free_Ecase_Included. 2:{ eassumption. }
           now left.
+        * eapply Disjoint_Included; [| | eapply Hkeep ].
+          { eapply Included_Union_compat. reflexivity. eapply image_monotonic. normalize_occurs_free. now sets. }
+          { eapply kept_monotonic. normalize_bound_var. now sets. }
         * eassumption.
       + intros e' w. simpl.
         eapply pre_curry_l. intros Hf'. eapply pre_strenghtening.
@@ -1422,6 +1731,9 @@ Section Inline_correct.
              xsets.
           -- repeat normalize_bound_var_in_ctx. repeat normalize_occurs_free_in_ctx. now sets.
           -- eapply Disjoint_Included_r. eapply bound_var_occurs_free_Ecase_cons_Included. eassumption.
+          -- eapply Disjoint_Included; [| | eapply Hkeep ].
+             { eapply Included_Union_compat. reflexivity. eapply image_monotonic. normalize_occurs_free. now sets. }
+             { eapply kept_monotonic. normalize_bound_var. now sets. }
           -- eassumption.
         * intros ce w'. simpl. eapply pre_curry_l. intros Hbv. eapply pre_curry_l. intros Hleq1.
           eapply pre_curry_l. intros Hf''.
@@ -1433,14 +1745,18 @@ Section Inline_correct.
           split; [| split; [| split; [| split; [| split; [| split ]]]]]; eauto.
           ++ zify; lia.
           ++ constructor. eassumption. eassumption.
-             eapply Disjoint_Included. eassumption. eassumption. eapply Disjoint_Range. reflexivity.
+             eapply Disjoint_Included; [ eassumption | eassumption | eapply kept_Range_Disjoint with (S := S) ].
+             ** eassumption.
+             ** eapply Disjoint_Included; [| | eapply Hkeep ]. now sets. eapply kept_monotonic. normalize_bound_var. now sets.
+             ** eassumption.
+             ** eassumption.
           ++ repeat normalize_occurs_free. eapply Union_Included; [| eapply Union_Included ].
              ** rewrite !image_Union, image_Singleton. sets.
              ** eapply Included_trans. eassumption. sets.
              ** eapply Included_trans. eassumption. sets.
           ++ normalize_bound_var. eapply Union_Included.
-             ** eapply Included_trans. eassumption. eapply Range_Subset. reflexivity. eassumption.
-             ** eapply Included_trans. eassumption. eapply Range_Subset. eassumption. reflexivity.
+             ** eapply Included_trans. eassumption. eapply kept_Range_Included. normalize_bound_var. now sets. reflexivity. eassumption.
+             ** eapply Included_trans. eassumption. eapply kept_Range_Included. normalize_bound_var. now sets. eassumption. reflexivity.
           ++ intros. eapply preord_exp_case_cons_compat.
              ** now eauto.
              ** now eauto.
@@ -1458,8 +1774,10 @@ Section Inline_correct.
                 --- eapply fun_map_inv_antimon. eassumption.
                     normalize_occurs_free. sets.
     - (* Eproj *)
-      eapply bind_triple. eapply pre_transfer_r. now eapply get_fresh_name_spec.
-      intros x w1. simpl. eapply pre_curry_l. intros Hf'.  eapply pre_curry_l. intros Hsin.
+      assert (HvS : copy = false -> ~ v \in S).
+      { intros Hc Hin. eapply Hkeep. constructor. rewrite Hc. simpl. normalize_bound_var. now right. now left. }
+      simpl. eapply bind_triple. eapply pre_transfer_r. now eapply rename_binder_spec.
+      intros x w1. simpl. eapply pre_curry_l. intros Hf'. eapply pre_curry_l. intros Hxy.
       eapply bind_triple. eapply frame_rule. eapply frame_rule. eapply IHe with (S := S \\ [set x]).
       + eassumption.
       + repeat normalize_bound_var_in_ctx. repeat normalize_occurs_free_in_ctx.
@@ -1474,24 +1792,27 @@ Section Inline_correct.
         rewrite Setminus_Union_distr. rewrite !image_Union. now xsets. now sets.
       + eapply Disjoint_Included_l; [| eassumption ]. normalize_bound_var. sets.
       + eapply Disjoint_Included_r. eapply bound_var_occurs_free_Eproj_Included. eassumption.
+      + eapply kept_binder_keep; [ eassumption | normalize_bound_var; now sets | eassumption | eassumption | ].
+        normalize_occurs_free. rewrite Setminus_Union_distr. sets.
       + eapply fun_map_vars_set. eassumption.
       + intros e' w2. eapply return_triple.
-        intros _ st'. intros [Hf1 [Hf2 [Hf3 [Hf4 [Hun [Hsub [Hsub' [Hsh Hsem]]]]]]]].
+        intros _ st'. intros [Hf1 [Hf2 [Hle [Hf3 [Hun [Hsub [Hsub' [Hsh  Hsem]]]]]]]].
+        pose proof (kept_binder_image _ _ _ _ _ _ _ _ Hf1 Hdis3 Hkeep) as Himg.
+        specialize (Himg ltac:(normalize_bound_var; now right)).
         split; [| split; [| split; [| split; [| split; [| split ]]]]].
         * eapply fresh_monotonic;[| eassumption ]. sets.
         * zify; lia.
         * constructor; [| eassumption ].
-          intros Hc. eapply Hsub' in Hc. eapply Disjoint_Range; [| constructor; [ eapply Hf1 | eapply Hc ]].
-          reflexivity.
+          intros Hc. eapply Hsub' in Hc. eapply kept_binder_unique; eassumption.
         * repeat normalize_occurs_free. rewrite !image_Union, image_Singleton. eapply Union_Included. now sets.
           eapply Included_trans. eapply Included_Setminus_compat.
           eapply Included_trans. eassumption. now eapply image_apply_r_set. reflexivity.
           rewrite !Setminus_Union_distr. rewrite Setminus_Same_set_Empty_set. normalize_sets.
           rewrite image_Union. sets.
-        * normalize_bound_var. eapply Union_Included. eapply Included_trans. eassumption.
-          eapply Range_Subset. zify; lia. reflexivity.
-          eapply Included_trans. eapply Singleton_Included. eassumption. eapply Range_Subset. reflexivity.
-          zify; lia.
+        * normalize_bound_var. eapply Union_Included.
+          -- eapply Included_trans. eassumption. eapply Included_Union_compat.
+             eapply kept_monotonic. normalize_bound_var. now sets. eapply Range_Subset. zify; lia. reflexivity.
+          -- eapply kept_binder_bound_var. eassumption. normalize_bound_var. now right. eassumption.
         * eauto.
         * intros r1 r2 k Henv Hfm'. eapply preord_exp_proj_compat.
           now eauto. now eauto. eapply Henv. now constructor.
@@ -1500,22 +1821,24 @@ Section Inline_correct.
           -- eapply preord_env_P_inj_antimon. eapply preord_env_P_inj_monotonic; [| eassumption ].
              lia. normalize_occurs_free. sets.
           -- eassumption.
-          -- intros Hc. eapply Hdis3. constructor. eapply Hf'. eapply Hf1.
+          -- intros Hc. eapply Himg.
              normalize_occurs_free. eapply image_monotonic; [| eassumption ]. sets.
           -- eapply fun_map_inv_antimon. eapply fun_map_inv_set. eapply fun_map_inv_i_mon. eassumption. lia.
              intros Hc. inv Hc.
              ++ eapply Hdis1. normalize_bound_var. constructor. now right. now right; eauto.
              ++ eapply Hdis4. constructor. normalize_bound_var. now right. eassumption.
-             ++ intros Hc. eapply Hdis3. constructor; try eassumption. rewrite image_Union. right. eassumption.
+             ++ intros Hc. eapply Himg. rewrite image_Union. right. eassumption.
              ++ normalize_occurs_free. rewrite !Union_assoc. rewrite Union_Setminus_Included; sets; tci.
     - (* Eletapp *)
       simpl. Opaque inline_exp.  destruct (update_letApp St IH f ft (apply_r_list sig ys) st) as [[s1 s2] b].
       match goal with
       | [ _ : _ |- {{ ?P }} (if _ then _ else ?E) {{ ?Q }} ] => set (Lemm := {{ P }} E {{ Q }})
       end.
+      assert (HxS : copy = false -> ~ x \in S).
+      { intros Hc Hin. eapply Hkeep. constructor. rewrite Hc. simpl. normalize_bound_var. now right. now left. }
       assert (Hsame : Lemm).
-      { unfold Lemm. eapply bind_triple. eapply pre_transfer_r. eapply get_fresh_name_spec. intros x' w1.
-        simpl. eapply pre_curry_l. intros Hf'. eapply pre_curry_l. intros HSin.
+      { unfold Lemm. eapply bind_triple. eapply pre_transfer_r. now eapply rename_binder_spec. intros x' w1.
+        simpl. eapply pre_curry_l. intros Hf'. eapply pre_curry_l. intros Hxy.
         eapply bind_triple. eapply frame_rule. eapply frame_rule. eapply IHe with (S := S \\ [set x']).
         - eassumption.
         - repeat normalize_bound_var_in_ctx. repeat normalize_occurs_free_in_ctx.
@@ -1530,15 +1853,18 @@ Section Inline_correct.
           eapply image_monotonic. rewrite Setminus_Union_distr. sets.
         - eapply Disjoint_Included_l; [| eassumption ]. normalize_bound_var. sets.
         - eapply Disjoint_Included_r. eapply bound_var_occurs_free_Eletapp_Included. eassumption.
+        - eapply kept_binder_keep; [ eassumption | normalize_bound_var; now sets | eassumption | eassumption | ].
+          normalize_occurs_free. rewrite !Setminus_Union_distr. sets.
         - eapply fun_map_vars_set. eassumption.
         - intros e' w2. eapply return_triple.
-          intros _ st'. intros [Hf1 [Hf2 [Hf3 [Hf4 [Hun [Hsub [Hsub' [Hsh Hsem]]]]]]]].
+          intros _ st'. intros [Hf1 [Hf2 [Hle [Hf3 [Hun [Hsub [Hsub' [Hsh Hsem]]]]]]]].
+          pose proof (kept_binder_image _ _ _ _ _ _ _ _ Hf1 Hdis3 Hkeep) as Himg.
+          specialize (Himg ltac:(normalize_bound_var; now right)).
           split; [| split; [| split; [| split; [| split; [| split ]]]]].
           * eapply fresh_monotonic;[| eassumption ]. sets.
           * zify; lia.
           * constructor; [| eassumption ].
-            intros Hc. eapply Hsub' in Hc. eapply Disjoint_Range; [| constructor; [ eapply Hf1 | eapply Hc ]].
-            reflexivity.
+            intros Hc. eapply Hsub' in Hc. eapply kept_binder_unique; eassumption.
           * repeat normalize_occurs_free. rewrite !image_Union.
             rewrite <- FromList_apply_list. rewrite <- !Union_assoc. eapply Included_Union_compat.
             rewrite image_Singleton. now sets. eapply Union_Included. now sets.
@@ -1546,10 +1872,10 @@ Section Inline_correct.
             eapply Included_trans. eassumption. now eapply image_apply_r_set. reflexivity.
             rewrite !Setminus_Union_distr. rewrite Setminus_Same_set_Empty_set. normalize_sets.
             rewrite image_Union. rewrite !Setminus_Union_distr. eapply  Union_Included; xsets.
-          * normalize_bound_var. eapply Union_Included. eapply Included_trans. eassumption.
-            eapply Range_Subset. zify; lia. reflexivity.
-            eapply Included_trans. eapply Singleton_Included. eassumption. eapply Range_Subset. reflexivity.
-            zify; lia.
+          * normalize_bound_var. eapply Union_Included.
+            -- eapply Included_trans. eassumption. eapply Included_Union_compat.
+               eapply kept_monotonic. normalize_bound_var. now sets. eapply Range_Subset. zify; lia. reflexivity.
+            -- eapply kept_binder_bound_var. eassumption. normalize_bound_var. now right. eassumption.
           * simpl; eauto.
           * intros r1 r2 k Henv Hfm'. eapply preord_exp_letapp_compat.
             now eauto. now eauto. now eauto.
@@ -1560,13 +1886,13 @@ Section Inline_correct.
             -- eapply preord_env_P_inj_antimon. eapply preord_env_P_inj_monotonic; [| eassumption ].
                lia. normalize_occurs_free. sets.
             -- eassumption.
-            -- intros Hc. eapply Hdis3. constructor. eapply Hf'. eapply Hf1.
+            -- intros Hc. eapply Himg.
                normalize_occurs_free. rewrite !image_Union. left. right. eassumption.
             -- eapply fun_map_inv_antimon. eapply fun_map_inv_set. eapply fun_map_inv_i_mon. eassumption. lia.
                intros Hc. inv Hc.
                ++ eapply Hdis1. constructor. normalize_bound_var. now right. right; eassumption.
                ++ eapply Hdis4. constructor. normalize_bound_var. now right. eassumption.
-               ++ intros Hc. eapply Hdis3. constructor. eassumption. rewrite image_Union.
+               ++ intros Hc. eapply Himg. rewrite image_Union.
                   right. eassumption.
                ++ normalize_occurs_free. rewrite !Union_assoc. rewrite Union_Setminus_Included; sets; tci. }
 
@@ -1576,8 +1902,8 @@ Section Inline_correct.
           destruct j. eassumption.
           destruct (Datatypes.length l =? Datatypes.length ys)%nat eqn:Hlen; [| eassumption ].
           eapply Nat.eqb_eq in Hlen.
-          eapply bind_triple. eapply pre_transfer_r. now eapply get_fresh_name_spec.
-          intros z w. simpl. eapply pre_curry_l. intros Hfx. eapply pre_curry_l. intros HSin.
+          eapply bind_triple. eapply pre_transfer_r. now eapply rename_binder_spec.
+          intros z w. simpl. eapply pre_curry_l. intros Hfx. eapply pre_curry_l. intros Hxz.
           { edestruct Hfm. eassumption. destructAll. eapply bind_triple.
             - do 2 eapply frame_rule. eapply pre_transfer_r. eapply IHd.
               + lia.
@@ -1599,6 +1925,7 @@ Section Inline_correct.
                 eapply occurs_free_fun_map_remove. reflexivity. now sets. now sets.
               + rewrite Dom_map_remove. sets.
               + sets.
+              + simpl. sets.
               + eapply fun_map_vars_inv_remove.
                 intros ? ? ? ? ?.
                 edestruct Hfm; eauto. destructAll.
@@ -1613,6 +1940,7 @@ Section Inline_correct.
               destruct (inline_letapp ei z) as [ [C r] | ] eqn:Hinl.
               eapply pre_strenghtening.
               { intros. destructAll.
+                rewrite Union_Empty_set_neut_l in H13.
                 assert (Hfr' : fresh (S \\ [set z] \\ bound_var ei) (next_var (fst s))).
                 { intros u Hleq'. constructor. eapply H9; eauto.
                   intros Hnin. eapply H13 in Hnin. unfold Ensembles.In, Range in Hnin. zify. lia. }
@@ -1625,23 +1953,36 @@ Section Inline_correct.
               eapply pre_curry_l. intros Hbv. eapply pre_curry_l. intros Hrel.
               eapply pre_curry_l. intros Hcase. eapply pre_curry_l. intros Hfv. eapply pre_curry_l. intros Hun.
 
+              assert (Hofei : occurs_free ei \subset
+                              image (apply_r sig) (occurs_free (Eletapp x f ft ys e) :|: occurs_free_fun_map fm)).
+              { eapply Included_trans. exact Hfv. eapply Included_trans.
+                eapply image_apply_r_set_list. unfold apply_r_list. rewrite length_map. eassumption.
+                normalize_occurs_free. rewrite Setminus_Union_distr, !image_Union. eapply Union_Included.
+                rewrite FromList_apply_list. now sets.
+                eapply Union_Included. eapply Included_trans.
+                eapply image_monotonic. eapply occurs_free_fun_map_get. eassumption. sets.
+                eapply Included_trans. eapply image_monotonic. eapply Included_Setminus_compat.
+                eapply occurs_free_fun_map_remove. reflexivity. sets. }
+              pose proof (kept_binder_image _ _ _ _ _ _ _ _ Hfr Hdis3 Hkeep) as Hzimg.
+              specialize (Hzimg ltac:(normalize_bound_var; now right)).
+              assert (Hzk : forall n, ~ z \in kept copy (bound_var e) :|: Range (next_var (fst w')) n).
+              { intros n. eapply kept_binder_unique; eassumption. }
+              assert (Hbvei : bound_var ei \subset S).
+              { eapply Included_trans. eassumption. sets. }
+              assert (Hrk : Disjoint _ (kept copy (bound_var e)) [set r]).
+              { eapply Disjoint_Singleton_r. intros Hc. edestruct inline_letapp_var_eq as [Hr | Hr]. eassumption.
+                - subst. eapply (Hzk (next_var (fst w'))). now left.
+                - eapply Hkeep. constructor. eapply kept_monotonic; [| eassumption ].
+                  normalize_bound_var. now sets.
+                  destruct Hr as [Hr | Hr]. left. now eapply Hbvei. right. now eapply Hofei. }
+
 
               assert (Hdisr : Disjoint var (S \\ [set z] \\ bound_var ei) [set r]).
-              { edestruct inline_letapp_var_eq. eassumption.
-                - subst. now sets.
-                - repeat normalize_bound_var_in_ctx. repeat normalize_occurs_free_in_ctx.
-                  inv H9.
-                  + eapply Disjoint_Included_r. eapply Singleton_Included. eassumption. sets.
-                  + eapply Disjoint_Included_r. eapply Included_trans. eapply Singleton_Included. eassumption.
-                    eassumption.
-                    eapply Disjoint_Included_r. eapply image_apply_r_set_list. unfold apply_r_list. rewrite length_map. now eauto.
-                    rewrite !Setminus_Union_distr, image_Union.
-                    eapply Union_Disjoint_r; [| eapply Union_Disjoint_r ].
-                    rewrite FromList_apply_list. eapply Disjoint_Included; [| | eapply Hdis3 ]; now sets.
-                    now sets.
-                    eapply Disjoint_Included_r. eapply image_monotonic. eapply Included_Setminus_compat.
-                    eapply occurs_free_fun_map_remove. reflexivity.
-                    eapply Disjoint_Included; [| | eapply Hdis3 ]; now sets. }
+              { eapply Disjoint_Singleton_r. intros Hc. destruct Hc as [Hc Hnb]. destruct Hc as [Hu Hnz].
+                edestruct inline_letapp_var_eq as [Hr | Hr]. eassumption.
+                - subst. eapply Hnz. constructor.
+                - destruct Hr as [Hr | Hr]. eapply Hnb. eassumption.
+                  eapply Hdis3. constructor. eassumption. now eapply Hofei. }
 
               eapply bind_triple.
               eapply click_spec with (P := fun s => fresh (S \\ [set z]) (next_var s) /\
@@ -1667,6 +2008,8 @@ Section Inline_correct.
                   + repeat normalize_bound_var_in_ctx. repeat normalize_occurs_free_in_ctx.
                     eapply Disjoint_Included_l; [| eapply Hdis4 ]. simpl. sets.
                   + eapply Disjoint_Included_r. eapply bound_var_occurs_free_Eletapp_Included. eassumption.
+                  + eapply kept_binder_keep_to; [ eassumption | normalize_bound_var; now sets | eassumption | now sets | ].
+                    normalize_occurs_free. rewrite !Setminus_Union_distr. sets.
                   + (* Make lemma if needed about fun_map_vars fm S (set_list (combine xs (apply_r_list sig l)) sig) *)
                     intros ? ? ? ? ?. edestruct Hfm; eauto. destructAll.
                     repeat (split; [ now eauto |]).
@@ -1678,39 +2021,38 @@ Section Inline_correct.
                 * zify; lia.
                 * eapply (proj1 (ub_app_ctx_f e')). split; [| split ]; [| eassumption |].
                   eapply unique_bindings_inline_letapp; [ eassumption | | eassumption ].
-                  intros Hc. eapply H11 in Hc.
-                  unfold Ensembles.In, Range in Hc, Hfr. zify; lia.
+                  intros Hc. eapply H11 in Hc. eapply (Hzk (next_var (fst w'''))). now right.
                   eapply Disjoint_Included_l. eapply bound_var_inline_letapp. eassumption.
                   eapply Union_Disjoint_l.
-                  -- eapply Disjoint_Included_r. eassumption. eapply Disjoint_Singleton_l.
-                     intros Hc. unfold Ensembles.In, Range in Hc, Hfr. zify; lia.
-                  -- eapply Disjoint_Included. eassumption. eassumption.
-                     eapply Disjoint_Range. reflexivity.
+                  -- eapply Disjoint_Included_r. exact H16. eapply Disjoint_Singleton_l.
+                     intros Hc. eapply (Hzk (next_var (fst w''''))).
+                     eapply Included_Union_compat; [ reflexivity | | exact Hc ].
+                     eapply Range_Subset. zify; lia. reflexivity.
+                  -- eapply Disjoint_Included_r. exact H16. eapply Union_Disjoint_r.
+                     ++ eapply Disjoint_Included_l. exact Hbvei. eapply Disjoint_sym.
+                        eapply Disjoint_Included; [| | eapply Hkeep ]. now sets.
+                        eapply kept_monotonic. normalize_bound_var. now sets.
+                     ++ eapply Disjoint_Included_l. exact H11. eapply Disjoint_Range. reflexivity.
                 * eapply Included_trans. eapply occurs_fee_inline_letapp. eassumption.
                   assert (Hsub : occurs_free ei :|: (occurs_free e' \\ stemctx.bound_stem_ctx C) \subset
                                              occurs_free ei :|: (occurs_free e' \\ [set r])).
                   { edestruct inline_letapp_var_eq_alt. eassumption. inv H19; subst. now sets.
                     inv H19. now sets. rewrite @Union_Setminus_Included with (s3 := [set r]); tci. sets.
                     sets. }
-                  eapply Included_trans. eassumption. eapply Union_Included.
-                  -- eapply Included_trans. eassumption. eapply Included_trans.
-                     eapply image_apply_r_set_list. unfold apply_r_list. rewrite length_map. eassumption.
-                     normalize_occurs_free. rewrite Setminus_Union_distr, !image_Union. eapply Union_Included.
-                     rewrite FromList_apply_list. now sets.
-                     eapply Union_Included. eapply Included_trans.
-                     eapply image_monotonic. eapply occurs_free_fun_map_get. eassumption. sets.
-                     eapply Included_trans. eapply image_monotonic. eapply Included_Setminus_compat.
-                     eapply occurs_free_fun_map_remove. reflexivity. sets.
+                  eapply Included_trans. exact Hsub. eapply Union_Included.
+                  -- exact Hofei.
                   -- eapply Included_trans. eapply Included_Setminus_compat.
-                     eapply Included_trans. eassumption. eapply image_apply_r_set. reflexivity.
+                     eapply Included_trans. exact H15. eapply image_apply_r_set. reflexivity.
                      rewrite Setminus_Union_distr. eapply Union_Included. now sets.
                      normalize_occurs_free. rewrite !Setminus_Union_distr. now sets.
                 * rewrite bound_var_app_ctx. eapply Union_Included.
                   -- eapply Included_trans. eapply bound_var_inline_letapp. eassumption.
                      eapply Union_Included.
-                     eapply Singleton_Included. unfold Ensembles.In, Range in *. zify; lia.
-                     eapply Included_trans. eassumption. eapply Range_Subset. zify; lia. zify; lia.
-                  -- eapply Included_trans. eassumption. eapply Range_Subset. zify; lia. zify; lia.
+                     eapply kept_binder_bound_var. eassumption. normalize_bound_var. now right. zify; lia.
+                     eapply Included_trans. eassumption. eapply Included_Union_preserv_r.
+                     eapply Range_Subset. zify; lia. zify; lia.
+                  -- eapply Included_trans. eassumption. eapply kept_Range_Included.
+                     normalize_bound_var. now sets. zify; lia. zify; lia.
                 * eauto.
                 * intros. assert (Hadd := split_fuel_add j).
                   unfold split_fuel in *. simpl in Hadd. rewrite Hadd.
@@ -1751,8 +2093,7 @@ Section Inline_correct.
                            normalize_bound_var_ctx. normalize_sets. intros y Hin Hin'.
                            eapply bound_var_inline_letapp in Hin'; [| eassumption ]. eapply Hdis3.
                            constructor. 2:{ rewrite image_Union. right. eassumption. }
-                           inv Hin'. inv H29.
-                           eapply Hfx. unfold Ensembles.In, Range in *. zify; lia.
+                           inv Hin'. inv H29. exfalso. eapply Hzimg. rewrite image_Union. right. eassumption.
                            eapply H11 in H29. eapply Hfx. unfold Ensembles.In, Range in *. zify; lia.
                         ** eassumption.
                         ** intros Hc. eapply Hdis4. constructor. 2:{ eassumption. } now eauto.
@@ -1761,9 +2102,11 @@ Section Inline_correct.
                   -- eassumption.
                   -- normalize_bound_var_ctx. normalize_sets.
                      eapply Disjoint_Included_l. eapply bound_var_inline_letapp. eassumption.
-                     eapply Disjoint_Included; [| | eapply Hdis3 ]. normalize_occurs_free. rewrite image_Union. now sets.
-                     eapply Union_Included. intros u Hc. inv Hc. eapply Hfx. unfold Ensembles.In, Range in *. zify; lia.
-                     intros u Hc. eapply H11 in Hc. unfold Ensembles.In, Range in *. eapply Hfx. zify; lia.
+                     eapply Union_Disjoint_l.
+                     ++ eapply Disjoint_Singleton_l. intros Hc. eapply Hzimg.
+                        eapply image_monotonic; [| eassumption ]. normalize_occurs_free. now sets.
+                     ++ eapply Disjoint_Included; [| | eapply Hdis3 ]. normalize_occurs_free. rewrite image_Union. now sets.
+                        intros u Hc. eapply H11 in Hc. unfold Ensembles.In, Range in *. eapply Hfx. zify; lia.
              + eapply post_weakening.
                 2:{ eapply pre_transfer_r. eapply pre_strenghtening. 2:{
                       eapply post_weakening; [| eassumption ]. simpl. intros.
@@ -1772,14 +2115,23 @@ Section Inline_correct.
                 simpl. intros. destructAll.
                 split; [| split; [| split; [| split; [| split ]]]]; eauto.
                 * zify; lia.
-                * eapply Included_trans. eassumption. eapply Range_Subset; eauto.
-                  zify; lia. zify; lia. }
+                * eapply Included_trans. eassumption. eapply kept_Range_Included; eauto.
+                  reflexivity. zify; lia. zify; lia. }
         * eassumption.
       + eassumption.
     - (* Efun *)
+      assert (Hnms : FromList (all_fun_name f2) \subset bound_var (Efun f2 e)).
+      { rewrite <- Same_set_all_fun_name. normalize_bound_var. eapply Included_Union_preserv_l.
+        eapply name_in_fundefs_bound_var_fundefs. }
+      assert (HnS : copy = false -> Disjoint _ (FromList (all_fun_name f2)) S).
+      { intros Hc. rewrite <- (kept_false (FromList (all_fun_name f2))). rewrite <- Hc.
+        eapply Disjoint_Included; [| | eapply Hkeep ]. now sets. now eapply kept_monotonic. }
       simpl. destruct (update_funDef St IH f2 sig st).
-      eapply bind_triple. eapply pre_transfer_r. now eapply get_fresh_names_spec. intros xs w. simpl.
-      eapply pre_curry_l. intros Hf'. eapply pre_curry_l. intros Hnd.  eapply pre_curry_l. intros Hlen.
+      eapply bind_triple. eapply pre_transfer_r. now eapply rename_binders_spec. intros xs w. simpl.
+      eapply pre_curry_l. intros Hf'. eapply pre_curry_l. intros Hlen.
+      eapply pre_curry_l. intros Hnd0. eapply pre_curry_l. intros Hxy.
+      assert (Hnd' := NoDup_all_fun_name _ H2).
+      assert (Hnd : NoDup xs) by (eapply rename_binders_NoDup; eassumption).
 
       assert (Hfm' : fun_map_vars (add_fundefs f2 fm) (S \\ FromList xs) (set_list (combine (all_fun_name f2) xs) sig)).
       { eapply fun_map_vars_def_funs; (try now eauto).
@@ -1789,10 +2141,8 @@ Section Inline_correct.
         + repeat normalize_bound_var_in_ctx. repeat normalize_occurs_free_in_ctx. sets.
         + repeat normalize_bound_var_in_ctx. repeat normalize_occurs_free_in_ctx. xsets. }
 
-      assert (Hnd' := NoDup_all_fun_name _ H2).
       assert (Hseq :  apply_r_list (set_list (combine (all_fun_name f2) xs) sig) (all_fun_name f2) = xs).
       { rewrite apply_r_list_eq. reflexivity. now eauto. now eauto. }
-      eapply pre_curry_l. intros Hin.
       eapply bind_triple.
       { do 2 eapply frame_rule. eapply IHB with (S := S \\ FromList xs).
         - eassumption.
@@ -1814,12 +2164,16 @@ Section Inline_correct.
         - repeat normalize_occurs_free_in_ctx. repeat normalize_bound_var_in_ctx.
           eapply just_for_fun_inv_add_fundefs. eassumption. sets.
           eapply Disjoint_Included; [| | eapply Hdis1 ]; sets.
+        - eapply kept_binders_keep; [ eapply Hkeep | | | eassumption | now eauto | ].
+          + normalize_bound_var. now sets.
+          + rewrite <- Same_set_all_fun_name. now sets.
+          + rewrite <- Same_set_all_fun_name. eapply Efun_fundefs_fv_Included.
         - eassumption.
         - rewrite Hseq. eassumption.
         - rewrite Hseq. now sets. }
 
       intros fds' w'. simpl.
-      eapply pre_curry_l. intros Hsub. eapply pre_curry_l. intros Hr.
+      eapply pre_curry_l. intros Hxs. eapply pre_curry_l. intros Hr.
       eapply bind_triple.
       { eapply pre_strenghtening.
         2:{ eapply frame_rule. eapply IHe with (S := S \\ FromList xs).
@@ -1859,23 +2213,35 @@ Section Inline_correct.
                    eapply Disjoint_Included; [| | eapply Hdis5 ]; [| now sets ].
                    rewrite !Union_assoc. rewrite Union_commut. rewrite <- Union_Included_Union_Setminus.
                    now sets. now tci.  eapply Included_trans. eapply name_in_fundefs_bound_var_fundefs. now sets.
+            + eapply kept_binders_keep; [ eapply Hkeep | | | eassumption | now eauto | ].
+              * normalize_bound_var. now sets.
+              * rewrite <- Same_set_all_fun_name. eapply Disjoint_Included_r. eapply name_in_fundefs_bound_var_fundefs.
+                first [ eassumption | eapply Disjoint_sym; eassumption ].
+              * rewrite <- Same_set_all_fun_name. eapply Efun_body_fv_Included.
             + eassumption. }
 
         simpl. intros u w1 [Hyp Hyp']. split. eapply Hyp'. eassumption. }
 
-
       intros e' w''. eapply return_triple. intros _ w''' Hyp. destructAll.
+      assert (Hfw' : fresh S (next_var (fst w'))).
+      { intros z Hz. eapply Hf'. unfold Ensembles.In, Range in *. zify; lia. }
+      assert (Hximg : Disjoint _ (FromList xs) (image (apply_r sig) (occurs_free (Efun f2 e) :|: occurs_free_fun_map fm))).
+      { eapply kept_binders_image; [ eassumption | eassumption | eapply Hkeep | eassumption ]. }
       split; [| split; [| split; [| split; [| split; [| split ]]]]].
       * eapply fresh_monotonic; [| eassumption ]. sets.
       * zify; lia.
       * constructor. eassumption. eassumption.
         eapply Disjoint_Included_r. eapply Included_Union_Setminus with (s2 := name_in_fundefs fds'). now tci.
         eapply Union_Disjoint_r.
-        -- eapply Disjoint_Included. eassumption. eassumption.
-           eapply Disjoint_sym. eapply Disjoint_Range. reflexivity.
+        -- eapply Disjoint_Included. eassumption. eassumption. eapply Disjoint_sym.
+           eapply kept_Range_Disjoint; [ | | eassumption | eassumption ].
+           ++ eapply Disjoint_Included_l. eapply Setminus_Included. eapply Disjoint_sym. eassumption.
+           ++ eapply Disjoint_Included; [| | eapply Hkeep ]. now sets. eapply kept_monotonic. normalize_bound_var. now sets.
         -- rewrite Same_set_all_fun_name. rewrite H13. rewrite Hseq.
-           eapply Disjoint_Included. eassumption. eassumption.
-           eapply Disjoint_sym. eapply Disjoint_Range. zify; lia.
+           eapply Disjoint_sym. eapply Disjoint_Included_r. eassumption.
+           eapply Disjoint_Included_r. eapply kept_Range_Included with (m := next_var (fst w')). reflexivity. zify; lia. reflexivity.
+           eapply kept_binders_unique; [ eassumption | eassumption | eassumption | eassumption | eassumption | ].
+           rewrite <- Same_set_all_fun_name. eapply Disjoint_Included_l. eapply name_in_fundefs_bound_var_fundefs. eapply Disjoint_sym. eassumption.
       * repeat normalize_occurs_free. eapply Union_Included.
         -- eapply Included_trans. eapply Included_Setminus. eapply Disjoint_sym.
            eapply occurs_free_fundefs_name_in_fundefs_Disjoint. reflexivity.
@@ -1902,10 +2268,10 @@ Section Inline_correct.
       * normalize_bound_var. eapply Union_Included.
         -- eapply Included_trans.
            eapply Included_Union_Setminus with (s2 := name_in_fundefs fds'). now tci. eapply Union_Included.
-           ++ eapply Included_trans. eassumption. eapply Range_Subset; zify; lia.
+           ++ eapply Included_trans. eassumption. eapply kept_Range_Included. normalize_bound_var. now sets. eassumption. zify; lia.
            ++ rewrite Same_set_all_fun_name. rewrite H13. rewrite Hseq.
-              eapply Included_trans. eassumption. eapply Range_Subset; zify; lia.
-        -- eapply Included_trans. eassumption. eapply Range_Subset. zify; lia. reflexivity.
+              eapply kept_binders_bound_var. eassumption. eassumption. zify; lia.
+        -- eapply Included_trans. eassumption. eapply kept_Range_Included. normalize_bound_var. now sets. zify; lia. reflexivity.
       * eauto.
       * intros k rho1 rho2 Henv Hfm''. eapply preord_exp_fun_compat.
         now eauto. now eauto.
@@ -1924,7 +2290,24 @@ Section Inline_correct.
               edestruct H14. eassumption. destructAll.
               edestruct set_lists_length2 with (xs2 := x0) (vs2 := vs2) (rho' := def_funs fds' fds' rho2 rho2).
               now eauto. eassumption. now eauto. do 3 eexists. split. eassumption. split. now eauto.
-              intros Hlt Hvs. eapply preord_exp_post_monotonic. eassumption. eapply H19.
+              intros Hlt Hvs.
+              (* the parameters of the function are bound in [f2] and are not its names *)
+              assert (Hys1 : FromList ys1 \subset bound_var_fundefs f2 \\ name_in_fundefs f2).
+              { edestruct (unique_bindings_fun_in_fundefs f2 x t1 ys1 e2) as (_ & _ & _ & _ & Hdn & _ & _).
+                eapply find_def_correct; exact Hfind. exact H2.
+                intros z Hz. constructor. eapply fun_in_fundefs_bound_var_fundefs. eapply find_def_correct.
+                exact Hfind. right; left; eassumption.
+                intros Hc. eapply Hdn. constructor; eassumption. }
+              (* the new parameters are neither the new function names nor renamed free variables *)
+              assert (Hx0 : Disjoint _ (FromList x0) (FromList xs :|: image (apply_r sig) (occurs_free (Efun f2 e) :|: occurs_free_fun_map fm))).
+              { eapply Disjoint_Included_l. eassumption. eapply Union_Disjoint_l.
+                - eapply Union_Disjoint_r.
+                  + destruct copy; simpl. now sets. rewrite Hxy; [| reflexivity]. rewrite <- Same_set_all_fun_name.
+                    eapply Disjoint_Included_l. eassumption. now sets.
+                  + eapply Disjoint_Included; [| | eapply Hkeep]. now sets. eapply kept_monotonic. normalize_bound_var.
+                    eapply Included_trans. eassumption. now sets.
+                - eapply Union_Disjoint_r. now sets. eapply Disjoint_Included; [| | eapply Hdis3]. now sets. now sets. }
+              eapply preord_exp_post_monotonic. eassumption. eapply H19.
               * eapply preord_env_P_inj_set_lists_alt; [| eassumption | | | | | now eauto | now eauto ].
                 -- eapply preord_env_P_inj_antimon. eapply IHi. eassumption. lia.
                    normalize_occurs_free. sets.
@@ -1932,11 +2315,10 @@ Section Inline_correct.
                    eassumption.
                 -- eassumption.
                 -- eassumption.
-                -- eapply Disjoint_Included_r. eassumption.
-                   eapply Disjoint_Included_l. eapply image_apply_r_set_list. now eauto.
-                   eapply Union_Disjoint_l. now sets. rewrite <- Same_set_all_fun_name.
-                   eapply Disjoint_sym. eapply Disjoint_Included; [| | eapply Hdis3 ].
-                   normalize_occurs_free. now xsets. now sets.
+                -- eapply Disjoint_sym. eapply Disjoint_Included_r. eapply image_apply_r_set_list. now eauto.
+                   eapply Disjoint_Included_r; [| eapply Hx0 ]. eapply Union_Included. now sets.
+                   eapply Included_Union_preserv_r. eapply image_monotonic. rewrite <- Same_set_all_fun_name.
+                   normalize_occurs_free. now xsets.
               * assert (Hdisys : Disjoint positive (FromList ys1)
                                           (occurs_free_fundefs f2 :|: name_in_fundefs f2
                                                                :|: occurs_free_fun_map fm)).
@@ -1955,20 +2337,18 @@ Section Inline_correct.
                    ++ normalize_occurs_free. sets.
                    ++ eapply Disjoint_Included; [| | eapply Hdis1 ]. now sets. normalize_bound_var.
                       eapply Included_trans. eapply name_in_fundefs_bound_var_fundefs. now sets.
-                   ++ rewrite Same_set_all_fun_name, H13, Hseq. eapply Disjoint_Included ; [| | eapply Hdis3 ]. now sets. eassumption.
+                   ++ rewrite Same_set_all_fun_name, H13, Hseq.
+                      eapply Disjoint_Included_r; [| exact Hximg ]. eapply image_monotonic. now sets.
                    ++ eapply Disjoint_Included_r. eapply occurs_free_fun_map_add_fundefs. sets.
                 -- rewrite image_f_eq_subdomain.
                    2:{ rewrite apply_r_set_list_f_eq. eapply f_eq_subdomain_extend_lst_Disjoint.
                        eapply Disjoint_Included_r. eapply occurs_free_fun_map_add_fundefs. sets. }
-                   eapply Disjoint_Included_r.
-                   eapply image_apply_r_set_list. now eauto. eapply Union_Disjoint_r.
-                   eapply Disjoint_Included_l. eassumption. now sets.
-                   rewrite <- Same_set_all_fun_name.
-                   eapply Disjoint_Included_l. eassumption.
-                   eapply Disjoint_Included; [| | eapply Hdis3 ]. normalize_occurs_free.
-                   eapply Included_trans. eapply image_monotonic. eapply Included_Setminus_compat. eapply occurs_free_fun_map_add_fundefs. reflexivity.
+                   eapply Disjoint_Included_r. eapply image_apply_r_set_list. now eauto.
+                   eapply Disjoint_Included_r; [| exact Hx0 ]. eapply Union_Included. now sets.
+                   eapply Included_Union_preserv_r. eapply image_monotonic. rewrite <- Same_set_all_fun_name.
+                   eapply Included_trans. eapply Included_Setminus_compat. eapply occurs_free_fun_map_add_fundefs. reflexivity.
                    rewrite !Setminus_Union_distr. rewrite Setminus_Same_set_Empty_set. normalize_sets.
-                   now sets. now sets.
+                   normalize_occurs_free. now sets.
                 -- eapply unique_bindings_fun_in_fundefs. eapply find_def_correct. eassumption. eassumption.
                 -- eapply Union_Disjoint_r.
                    ++ eapply Disjoint_Included_r. eapply occurs_free_fun_map_add_fundefs. now sets.
@@ -1980,10 +2360,9 @@ Section Inline_correct.
           - inv HIn. contradiction. rewrite def_funs_neq in Hgetx; [| eassumption ]. eapply Henv in Hgetx; [| eassumption ]. destructAll.
             eexists. rewrite apply_r_set_list_f_eq. rewrite extend_lst_gso. rewrite def_funs_neq.
             split; eauto. eapply preord_val_monotonic. eassumption. lia.
-            + intros Hc. eapply Same_set_all_fun_name in Hc. rewrite H13 in Hc.
-              rewrite apply_r_list_eq in Hc; [| | now eauto ]. eapply Hdis3. constructor.
-              2:{ eapply In_image. eauto. }
-              eapply fresh_Range. 2:{ eapply Hsub. eassumption. } eassumption. eassumption.
+            + intros Hc. eapply Same_set_all_fun_name in Hc. rewrite H13, Hseq in Hc.
+              eapply Hximg. constructor. eassumption.
+              eapply In_image. now left.
             + rewrite <- Same_set_all_fun_name. intros Hc. eapply Hdis1. constructor. normalize_bound_var. left.
               now eapply name_in_fundefs_bound_var_fundefs. now eauto. }
         eapply H9.
@@ -1994,8 +2373,8 @@ Section Inline_correct.
            eassumption. normalize_occurs_free. now sets. eassumption. normalize_occurs_free. sets.
            eapply Disjoint_Included_l. eapply name_in_fundefs_bound_var_fundefs.
            eapply Disjoint_Included; [| | eapply Hdis1 ]. now sets. normalize_bound_var. now sets.
-
-           rewrite Same_set_all_fun_name, H13, Hseq. eapply Disjoint_Included; [| | eapply Hdis3 ]. now sets. eassumption.
+           rewrite Same_set_all_fun_name, H13, Hseq.
+           eapply Disjoint_Included_r; [| exact Hximg ]. eapply image_monotonic. now sets.
            normalize_occurs_free. rewrite !Union_assoc. rewrite Union_Setminus_Included. now sets. tci. now sets.
     - (* Eapp *)
       simpl. destruct (update_App St IH v t (apply_r_list sig l) st) as [s b] eqn:Hup.
@@ -2057,7 +2436,8 @@ Section Inline_correct.
                      eapply image_monotonic. eapply occurs_free_fun_map_get. eassumption.
                      eapply image_monotonic. eapply Included_trans. eapply Setminus_Included.
                      eapply occurs_free_fun_map_remove.
-                  ** rewrite H15. eassumption.
+                  ** rewrite H15. eapply Included_trans. eassumption.
+                     eapply Included_Union_compat; [ simpl; now sets | reflexivity ].
                   ** exact I.
                   ** intros. eapply preord_exp_app_l.
                      --- eauto.
@@ -2091,6 +2471,7 @@ Section Inline_correct.
                   eapply Included_trans. eapply Setminus_Included. eapply occurs_free_fun_map_remove.
                ++ rewrite Dom_map_remove. sets.
                ++ sets.
+               ++ simpl. sets.
                ++ eapply fun_map_vars_inv_remove.
                  (* Make lemma if needed about fun_map_vars fm S (set_list (combine xs (apply_r_list sig l)) sig) *)
                   intros ? ? ? ? ?. edestruct Hfm; eauto. destructAll.
@@ -2140,8 +2521,10 @@ Section Inline_correct.
               eapply Forall2_preord_var_env_map. eassumption.
               now constructor.
     - (* Eprim_val *)
-      eapply bind_triple. eapply pre_transfer_r. now eapply get_fresh_name_spec.
-      intros x w1. simpl. eapply pre_curry_l. intros HSin. eapply pre_curry_l. intros Hf'.
+      assert (HvS : copy = false -> ~ v \in S).
+      { intros Hc Hin. eapply Hkeep. constructor. rewrite Hc. simpl. normalize_bound_var. now right. now left. }
+      simpl. eapply bind_triple. eapply pre_transfer_r. now eapply rename_binder_spec.
+      intros x w1. simpl. eapply pre_curry_l. intros Hf'. eapply pre_curry_l. intros Hxy.
       eapply bind_triple. eapply frame_rule. eapply frame_rule. eapply IHe with (S := S \\ [set x]).
       + eassumption.
       + repeat normalize_bound_var_in_ctx. repeat normalize_occurs_free_in_ctx.
@@ -2156,24 +2539,27 @@ Section Inline_correct.
         rewrite Setminus_Union_distr. rewrite !image_Union. now xsets. now sets.
       + eapply Disjoint_Included_l; [| eassumption ]. normalize_bound_var. sets.
       + eapply Disjoint_Included_r. eapply bound_var_occurs_free_Eprim_val_Included. eassumption.
+      + eapply kept_binder_keep; [ eassumption | normalize_bound_var; now sets | eassumption | eassumption | ].
+        normalize_occurs_free. rewrite Setminus_Union_distr. sets.
       + eapply fun_map_vars_set. eassumption.
       + intros e' w2. eapply return_triple.
-        intros _ st'. intros [Hf1 [Hf2 [Hf3 [Hf4 [Hun [Hsub [Hsub' [Hsh Hsem]]]]]]]].
+        intros _ st'. intros [Hf1 [Hf2 [Hle [Hf3 [Hun [Hsub [Hsub' [Hsh  Hsem]]]]]]]].
+        pose proof (kept_binder_image _ _ _ _ _ _ _ _ Hf1 Hdis3 Hkeep) as Himg.
+        specialize (Himg ltac:(normalize_bound_var; now right)).
         split; [| split; [| split; [| split; [| split; [| split ]]]]].
         * eapply fresh_monotonic;[| eassumption ]. sets.
         * zify; lia.
         * constructor; [| eassumption ].
-          intros Hc. eapply Hsub' in Hc. eapply Disjoint_Range; [| constructor; [ eapply Hf1 | eapply Hc ]].
-          reflexivity.
+          intros Hc. eapply Hsub' in Hc. eapply kept_binder_unique; eassumption.
         * repeat normalize_occurs_free. rewrite !image_Union.
           eapply Included_trans. eapply Included_Setminus_compat.
           eapply Included_trans. eassumption. now eapply image_apply_r_set. reflexivity.
           rewrite !Setminus_Union_distr. rewrite Setminus_Same_set_Empty_set. normalize_sets.
           rewrite image_Union. sets.
-        * normalize_bound_var. eapply Union_Included. eapply Included_trans. eassumption.
-          eapply Range_Subset. zify; lia. reflexivity.
-          eapply Included_trans. eapply Singleton_Included. eassumption. eapply Range_Subset. reflexivity.
-          zify; lia.
+        * normalize_bound_var. eapply Union_Included.
+          -- eapply Included_trans. eassumption. eapply Included_Union_compat.
+             eapply kept_monotonic. normalize_bound_var. now sets. eapply Range_Subset. zify; lia. reflexivity.
+          -- eapply kept_binder_bound_var. eassumption. normalize_bound_var. now right. eassumption.
         * eauto.
         * intros r1 r2 k Henv Hfm'. eapply preord_exp_prim_val_compat. eauto.
           now eauto.
@@ -2182,20 +2568,22 @@ Section Inline_correct.
           { revert Henv; normalize_occurs_free.
             now eapply preord_env_P_inj_monotonic. }
           now eapply preord_val_eq.
-          { intros Hc. eapply Hdis3. constructor. eapply Hf'.
+          { intros Hc. eapply Himg.
             normalize_occurs_free.
             rewrite !image_Union. left. eassumption. }
           { eapply fun_map_inv_antimon. eapply fun_map_inv_set. eapply fun_map_inv_i_mon. eassumption. lia.
                intros Hc. inv Hc.
                ++ eapply Hdis1. constructor. normalize_bound_var. now right. right; eassumption.
                ++ eapply Hdis4. constructor. normalize_bound_var. now right. eassumption.
-               ++ intros Hc. eapply Hdis3. constructor. eassumption. rewrite image_Union.
+               ++ intros Hc. eapply Himg. rewrite image_Union.
                   right. eassumption.
                ++ normalize_occurs_free. rewrite Union_Setminus_Included; sets; tci. }
 
     - (* Eprim *)
-      eapply bind_triple. eapply pre_transfer_r. now eapply get_fresh_name_spec.
-      intros x w1. simpl. eapply pre_curry_l. intros HSin. eapply pre_curry_l. intros Hf'.
+      assert (HvS : copy = false -> ~ v \in S).
+      { intros Hc Hin. eapply Hkeep. constructor. rewrite Hc. simpl. normalize_bound_var. now right. now left. }
+      simpl. eapply bind_triple. eapply pre_transfer_r. now eapply rename_binder_spec.
+      intros x w1. simpl. eapply pre_curry_l. intros Hf'. eapply pre_curry_l. intros Hxy.
       eapply bind_triple. eapply frame_rule. eapply frame_rule. eapply IHe with (S := S \\ [set x]).
       + eassumption.
       + repeat normalize_bound_var_in_ctx. repeat normalize_occurs_free_in_ctx.
@@ -2210,25 +2598,28 @@ Section Inline_correct.
         rewrite Setminus_Union_distr. rewrite !image_Union. now xsets. now sets.
       + eapply Disjoint_Included_l; [| eassumption ]. normalize_bound_var. sets.
       + eapply Disjoint_Included_r. eapply bound_var_occurs_free_Eprim_Included. eassumption.
+      + eapply kept_binder_keep; [ eassumption | normalize_bound_var; now sets | eassumption | eassumption | ].
+        normalize_occurs_free. rewrite Setminus_Union_distr. sets.
       + eapply fun_map_vars_set. eassumption.
       + intros e' w2. eapply return_triple.
-        intros _ st'. intros [Hf1 [Hf2 [Hf3 [Hf4 [Hun [Hsub [Hsub' [Hsh Hsem]]]]]]]].
+        intros _ st'. intros [Hf1 [Hf2 [Hle [Hf3 [Hun [Hsub [Hsub' [Hsh  Hsem]]]]]]]].
+        pose proof (kept_binder_image _ _ _ _ _ _ _ _ Hf1 Hdis3 Hkeep) as Himg.
+        specialize (Himg ltac:(normalize_bound_var; now right)).
         split; [| split; [| split; [| split; [| split; [| split ]]]]].
         * eapply fresh_monotonic;[| eassumption ]. sets.
         * zify; lia.
         * constructor; [| eassumption ].
-          intros Hc. eapply Hsub' in Hc. eapply Disjoint_Range; [| constructor; [ eapply Hf1 | eapply Hc ]].
-          reflexivity.
+          intros Hc. eapply Hsub' in Hc. eapply kept_binder_unique; eassumption.
         * repeat normalize_occurs_free. rewrite !image_Union.
           rewrite <- FromList_apply_list. rewrite <- !Union_assoc. eapply Included_Union_compat. reflexivity.
           eapply Included_trans. eapply Included_Setminus_compat.
           eapply Included_trans. eassumption. now eapply image_apply_r_set. reflexivity.
           rewrite !Setminus_Union_distr. rewrite Setminus_Same_set_Empty_set. normalize_sets.
           rewrite image_Union. sets.
-        * normalize_bound_var. eapply Union_Included. eapply Included_trans. eassumption.
-          eapply Range_Subset. zify; lia. reflexivity.
-          eapply Included_trans. eapply Singleton_Included. eassumption. eapply Range_Subset. reflexivity.
-          zify; lia.
+        * normalize_bound_var. eapply Union_Included.
+          -- eapply Included_trans. eassumption. eapply Included_Union_compat.
+             eapply kept_monotonic. normalize_bound_var. now sets. eapply Range_Subset. zify; lia. reflexivity.
+          -- eapply kept_binder_bound_var. eassumption. normalize_bound_var. now right. eassumption.
         * eauto.
         * intros r1 r2 k Henv Hfm'. eapply preord_exp_prim_compat.
           now eauto.
@@ -2244,9 +2635,27 @@ Section Inline_correct.
       + intros. eapply preord_exp_halt_compat. now eauto. now eauto.
         eapply H0. now constructor.
     - (* Fcons *)
+      assert (HBl : FromList l :|: bound_var e :|: (bound_var_fundefs f5 \\ name_in_fundefs f5) \subset
+                    bound_var_fundefs (Fcons v t l e f5) \\ name_in_fundefs (Fcons v t l e f5)).
+      { simpl; normalize_bound_var; rewrite <- !Setminus_Union; eapply Union_Included; [ eapply Union_Included |].
+        - eapply Included_Setminus; [ eapply Disjoint_Included_r; [ eapply name_in_fundefs_bound_var_fundefs | now sets ] |].
+          eapply Included_Setminus; [ eapply Disjoint_Singleton_r; eassumption | now sets ].
+        - eapply Included_Setminus; [ eapply Disjoint_Included_r; [ eapply name_in_fundefs_bound_var_fundefs | now sets ] |].
+          eapply Included_Setminus; [ eapply Disjoint_Singleton_r; eassumption | now sets ].
+        - eapply Included_Setminus_compat; [| reflexivity ].
+          eapply Included_Setminus; [ eapply Disjoint_Singleton_r; eassumption | now sets ]. }
+      assert (Hkn : Disjoint _ (kept copy (bound_var_fundefs (Fcons v t l e f5) \\ name_in_fundefs (Fcons v t l e f5)))
+                      (FromList (apply_r_list sig (all_fun_name (Fcons v t l e f5))))).
+      { eapply Disjoint_Included_r; [| eapply Hkeep ]. rewrite FromList_apply_list, <- Same_set_all_fun_name. now sets. }
+      assert (HlS : copy = false -> Disjoint _ (FromList l) S).
+      { intros Hc. rewrite <- (kept_false (FromList l)). rewrite <- Hc.
+        eapply Disjoint_Included; [| | eapply Hkeep ]. now sets. eapply kept_monotonic.
+        eapply Included_trans; [| eapply HBl ]. now sets. }
       simpl.
-      eapply bind_triple. eapply pre_transfer_r. now eapply get_fresh_names_spec. intros xs w. simpl.
-      eapply pre_curry_l. intros HSin. eapply pre_curry_l. intros Hf'. eapply pre_curry_l. intros Hnd. eapply pre_curry_l. intros Hlen.
+      eapply bind_triple. eapply pre_transfer_r. now eapply rename_binders_spec. intros xs w. simpl.
+      eapply pre_curry_l. intros Hf'. eapply pre_curry_l. intros Hlen.
+      eapply pre_curry_l. intros Hnd0. eapply pre_curry_l. intros Hxy.
+      assert (Hnd : NoDup xs) by (eapply rename_binders_NoDup; eassumption).
       eapply bind_triple.
       { do 2 eapply frame_rule. eapply IHe with (S := S \\ FromList xs).
         - eassumption.
@@ -2275,6 +2684,11 @@ Section Inline_correct.
           rewrite Setminus_Disjoint. reflexivity. simpl. eapply Union_Disjoint_r. now sets.
           eapply Disjoint_Included_r; [| eapply H8 ]. eapply name_in_fundefs_bound_var_fundefs.
         - eapply Hdis5. now left.
+        - eapply kept_binders_keep; [ eapply Hkeep | | eassumption | eassumption | now eauto | ].
+          + eapply Included_trans; [| eapply HBl ]. now sets.
+          + rewrite Setminus_Union_distr. eapply Union_Included.
+            * eapply Included_trans. eapply occurs_free_Fcons_body_Included. now sets.
+            * eapply Included_trans. eapply Setminus_Included. eapply Included_trans. eapply occurs_free_fun_map_remove. now sets.
         - repeat normalize_occurs_free_in_ctx. repeat normalize_bound_var_in_ctx.
           eapply fun_map_vars_set_list. eapply fun_map_vars_inv_remove. eassumption. }
 
@@ -2297,39 +2711,82 @@ Section Inline_correct.
               eapply Disjoint_Included; [| | eapply Hnames2 ]. rewrite FromList_apply_list, <- Same_set_all_fun_name. simpl. now sets. now sets.
             + repeat normalize_bound_var_in_ctx. repeat normalize_occurs_free_in_ctx. xsets.
             + intro; intros. eapply Hdis5. right. eassumption.
+            + eapply Disjoint_Included; [| | eapply Hkeep ].
+              * eapply Included_Union_compat. now sets. eapply image_monotonic.
+                eapply Union_Included; [ eapply Union_Included |].
+                -- eapply Included_trans. eapply occurs_free_Fcons_tail_Included. now sets.
+                -- simpl. now sets.
+                -- now sets.
+              * eapply kept_monotonic. eapply Included_trans; [| eapply HBl ]. now sets.
             + eapply fun_map_vars_antimon; eauto. sets.
             + simpl in Hnames1. inv Hnames1. eassumption.
             + eapply Disjoint_Included; [ | | eapply Hnames2 ]; simpl; sets. normalize_sets. sets. }
 
         simpl. intros u w1 [Hyp Hyp']. split. eapply Hyp'. eassumption. }
 
-
-      intros B' w''. eapply return_triple. intros. destructAll. split; [| split ; [| split; [| split; [| split; [| split ]]]]].
+      intros B' w''. eapply return_triple. intros. destructAll.
+      assert (HN : forall A n, A \subset bound_var_fundefs (Fcons v t l e f5) \\ name_in_fundefs (Fcons v t l e f5) ->
+                     Disjoint _ (FromList (apply_r_list sig (all_fun_name (Fcons v t l e f5))))
+                       (kept copy A :|: Range (next_var (fst w)) n)).
+      { intros A n HA. eapply Union_Disjoint_r.
+        - eapply Disjoint_sym. eapply Disjoint_Included_l; [| eapply Hkn ]. now eapply kept_monotonic.
+        - eapply Disjoint_sym. eapply Disjoint_Included_l; [| eapply Hnames2 ].
+          intros z Hz. eapply Hf'. unfold Ensembles.In, Range in Hz. zify; lia. }
+      assert (Hv : forall A n, A \subset bound_var_fundefs (Fcons v t l e f5) \\ name_in_fundefs (Fcons v t l e f5) ->
+                     ~ apply_r sig v \in kept copy A :|: Range (next_var (fst w)) n).
+      { intros A n HA Hc. eapply (HN A n HA). constructor; [| eassumption ]. simpl. now left. }
+      assert (HNB' : name_in_fundefs B' \subset FromList (apply_r_list sig (all_fun_name (Fcons v t l e f5)))).
+      { rewrite Same_set_all_fun_name, H14. simpl. normalize_sets. now sets. }
+      assert (HxsN : Disjoint _ (FromList xs) (FromList (apply_r_list sig (all_fun_name (Fcons v t l e f5))))).
+      { eapply Disjoint_Included_l. eexact Hxs. eapply Union_Disjoint_l.
+        - eapply Disjoint_Included_l; [| eapply Hkn ]. eapply kept_monotonic.
+          eapply Included_trans; [| eapply HBl ]. now sets.
+        - eapply Disjoint_Included_l; [| eapply Hnames2 ]. intros z Hz; now inv Hz. }
+      assert (Hfw' : fresh S (next_var (fst w'))).
+      { intros z Hz. eapply Hf'. zify; lia. }
+      assert (Hxsu : forall B1 n, Disjoint _ (FromList l) B1 ->
+                       Disjoint _ (FromList xs) (kept copy B1 :|: Range (next_var (fst w')) n)).
+      { intros B1 n HB1. eapply kept_binders_unique; eassumption. }
+      assert (Hvnin : ~ List.In (apply_r sig v) (apply_r_list sig (all_fun_name f5))).
+      { simpl in Hnames1. now inv Hnames1. }
+      split; [| split ; [| split; [| split; [| split; [| split ]]]]].
       + eapply fresh_monotonic; [|  eassumption ]. sets.
       + zify; lia.
       + constructor; eauto.
-        * intros Hc. eapply Hnames2. constructor. 2:{ left. reflexivity. }
-          eapply H18 in Hc. unfold Ensembles.In, Range in Hc. eapply HSin. zify; lia.
+        * intros Hc. eapply H18 in Hc.
+          eapply (Hv (bound_var e) (next_var (fst w''))); [ eapply Included_trans; [| eapply HBl ]; now sets |].
+          eapply Included_Union_compat; [ reflexivity | | exact Hc ]. eapply Range_Subset. zify; lia. reflexivity.
         * intros Hc. eapply Included_Union_Setminus with (s2 := name_in_fundefs B') in Hc; [| tci ].
-          inv Hc.
-          -- eapply Hnames2. constructor. 2:{ left. reflexivity. }
-             eapply HSin. eapply H13 in H21. unfold Ensembles.In, Range in H21. zify; lia.
-          -- rewrite Same_set_all_fun_name in H21. rewrite H14 in H21. rewrite FromList_apply_list in H21.
-             inv Hnames1. eapply H24; eauto. eapply FromList_apply_list. eassumption.
-
-        * eapply Disjoint_Included. eassumption. eassumption. eapply Disjoint_sym. eapply Disjoint_Range. reflexivity.
-        * eapply Disjoint_Included_l. eapply Included_Union_Setminus with (s2 := name_in_fundefs B'); tci. eapply Union_Disjoint_l.
-          -- eapply Disjoint_Included. eassumption. eassumption. eapply Disjoint_sym. eapply Disjoint_Range. zify. lia.
-          -- apply Disjoint_sym. eapply Disjoint_Included; [| | eapply Hnames2 ].
-             simpl. normalize_sets. rewrite Same_set_all_fun_name. rewrite H14. now sets.
-             eapply Included_trans. eassumption. intros z Hc. eapply HSin. unfold Ensembles.In, Range in Hc. zify; lia.
-        * eapply Disjoint_Included_r. eapply Included_Union_Setminus with (s2 := name_in_fundefs B'); tci. eapply Union_Disjoint_r.
-          -- eapply Disjoint_Included. eassumption. eassumption. eapply Disjoint_Range. zify. lia.
-          -- rewrite Same_set_all_fun_name.  rewrite H14. eapply Disjoint_Included; [ | | eapply Hnames2 ].
-             simpl. normalize_sets. now sets.
-             intros z Hin. eapply H18 in Hin. eapply HSin. unfold Ensembles.In, Range in Hin. zify; lia.
-        * intros Hc. eapply Hnames2. constructor. 2:{ left. reflexivity. }
-          eapply HSin. eapply Hxs in Hc. unfold Ensembles.In, Range in Hc. zify; lia.
+          destruct Hc as [z Hc | z Hc].
+          -- eapply H13 in Hc.
+             eapply (Hv (bound_var_fundefs f5 \\ name_in_fundefs f5) (next_var (fst w0)));
+               [ eapply Included_trans; [| eapply HBl ]; now sets |].
+             eapply Included_Union_compat; [ reflexivity | | exact Hc ]. eapply Range_Subset. zify; lia. reflexivity.
+          -- eapply Same_set_all_fun_name in Hc. rewrite H14 in Hc. eapply Hvnin. exact Hc.
+        * eapply Disjoint_sym. eapply Disjoint_Included_r. exact H18. eapply Hxsu. now eapply Disjoint_sym.
+        * eapply Disjoint_sym. eapply Disjoint_Included_r. eapply Included_Union_Setminus with (s2 := name_in_fundefs B'); tci.
+          eapply Union_Disjoint_r.
+          -- eapply Disjoint_Included_r. exact H13. eapply Disjoint_Included_r.
+             eapply kept_Range_Included with (A' := bound_var_fundefs f5 \\ name_in_fundefs f5)
+                                             (m := next_var (fst w')) (m' := next_var (fst w0)).
+             reflexivity. zify; lia. zify; lia.
+             eapply Hxsu. eapply Disjoint_Included_r; [| eapply Disjoint_sym; eexact H7 ]. now sets.
+          -- eapply Disjoint_Included_r. exact HNB'. exact HxsN.
+        * eapply Disjoint_Included_r. eapply Included_Union_Setminus with (s2 := name_in_fundefs B'); tci.
+          eapply Union_Disjoint_r.
+          -- eapply Disjoint_Included; [ exact H13 | exact H18 | ].
+             eapply kept_Range_Disjoint with (S := S).
+             ++ eapply Disjoint_Included_r; [| eexact H8 ]. now sets.
+             ++ eapply Disjoint_Included; [| | eapply Hkeep ]. now sets. eapply kept_monotonic.
+                eapply Included_trans; [| eapply HBl ]. now sets.
+             ++ exact Hfw'.
+             ++ zify; lia.
+          -- eapply Disjoint_sym. eapply Disjoint_Included_l. exact HNB'. eapply Disjoint_Included_r. exact H18.
+             eapply Disjoint_Included_r.
+             eapply kept_Range_Included with (A' := bound_var e) (m := next_var (fst w)) (m' := next_var (fst w'')).
+             reflexivity. zify; lia. zify; lia.
+             eapply HN. eapply Included_trans; [| eapply HBl ]. now sets.
+        * intros Hc. eapply HxsN. constructor. eassumption. simpl. now left.
       + normalize_occurs_free. eapply Included_trans. eapply Included_Union_compat.
         * eapply Included_Setminus_compat. eassumption. reflexivity.
         * eapply Included_Setminus_compat. eassumption. reflexivity.
@@ -2349,19 +2806,21 @@ Section Inline_correct.
       + normalize_bound_var. simpl. rewrite Setminus_Union_distr. eapply Union_Included. now sets.
         rewrite !Setminus_Union_distr. eapply Union_Included; [| eapply Union_Included ].
         * eapply Included_trans. eapply Setminus_Included.
-          eapply Included_trans. eassumption. eapply Range_Subset; zify; lia.
+          eapply kept_binders_bound_var. eexact Hxs. eapply Included_trans; [| eapply HBl ]. now sets. zify; lia.
         * eapply Included_trans. eapply Setminus_Included.
-          eapply Included_trans. eassumption. eapply Range_Subset; zify; lia.
+          eapply Included_trans. exact H18. eapply kept_Range_Included.
+          eapply Included_trans; [| eapply HBl ]. now sets. zify; lia. zify; lia.
         * rewrite Union_commut. rewrite <- Setminus_Union.
           eapply Included_trans. eapply Setminus_Included.
-          eapply Included_trans. eassumption. eapply Range_Subset; zify; lia.
+          eapply Included_trans. exact H13. eapply kept_Range_Included.
+          eapply Included_trans; [| eapply HBl ]. now sets. zify; lia. zify; lia.
       + simpl. rewrite H14. reflexivity.
       + intros. destruct (term.M.elt_eq f v); subst.
         * inv H21. do 2 eexists. split; [| split; [| split; [| split ]]].
           -- simpl. rewrite peq_true. reflexivity.
           -- now eauto.
           -- eassumption.
-          -- intros z HIn. eapply HSin. eapply Hxs in HIn. unfold Ensembles.In, Range in HIn. zify; lia.
+          -- eapply Included_trans. eexact Hxs. eapply Included_Union_compat. reflexivity. intros z Hz; now inv Hz.
           -- intros. eapply H20.
              ++ rewrite apply_r_set_list_f_eq.
                 eapply preord_env_P_inj_antimon. eassumption. eapply Included_trans.
@@ -2372,7 +2831,7 @@ Section Inline_correct.
                 sets.
         * edestruct H15. eassumption. destructAll.
           do 2 eexists. split; [| split; [| split; [| split ] ]].
-          -- simpl. rewrite peq_false. eassumption. intros Hc. inv Hnames1. eapply H29. rewrite <- Hc.
+          -- simpl. rewrite peq_false. eassumption. intros Hc. eapply Hvnin. rewrite <- Hc.
              rewrite <- H14. eapply Same_set_all_fun_name. eapply find_def_name_in_fundefs. eassumption.
           -- now eauto.
           -- eassumption.
@@ -2392,7 +2851,7 @@ Section Inline_correct.
       + reflexivity.
       + constructor.
       + intros z Hin; inv Hin.
-      + normalize_bound_var. sets.
+      + intros z [Hz _]. inv Hz.
       + intros. inv H0.
   Qed.
 
@@ -2436,7 +2895,7 @@ Section Inline_correct.
       (forall x, x \in bound_var e' -> nv <= x) /\
       nv <= next_var c'.
   Proof.
-    intros Hun Hdis Hnv. edestruct (inline_correct_mut d) as [He _]. eassumption.
+    intros Hun Hdis Hnv. edestruct (inline_correct_mut d d true) as [He _]. eassumption.
     unfold inline_top_at, triple in *.
 
     destruct (restart_names_at nv c) as [c_data nenv] eqn:Hnames.
@@ -2470,13 +2929,17 @@ Section Inline_correct.
     { unfold fresh. intros. unfold Ensembles.In in *. simpl in *.
       inv Hnames. simpl in *. eassumption. }
 
-    specialize (He Hdis1 Hdis2 Hdis3 Hfinv tt (c_data, (false, nenv)) Hf').
+    assert (Hkeep : Disjoint var (kept true (bound_var e)) ((fun x : var => nv <= x) :|: image (apply_r (M.empty var)) (occurs_free e))).
+    { rewrite kept_true. sets. }
+
+    specialize (He Hdis1 Hdis2 Hdis3 Hkeep Hfinv tt (c_data, (false, nenv)) Hf').
 
     unfold run_compM, compM.runState in *. simpl in *.
 
-    destruct (inline_exp St IH d d e (M.empty var) (M.empty (fun_tag * list var * exp)) st) eqn:Heq.
+    destruct (inline_exp St IH d d true e (M.empty var) (M.empty (fun_tag * list var * exp)) st) eqn:Heq.
     destruct (runState tt (c_data, (false, nenv))) eqn:Hstate.
     destruct e0. contradiction. destructAll.
+    rewrite Union_Empty_set_neut_l in H3.
 
     destruct p. destruct i. do 3 eexists.
     split; [| split; [| split; [| split; [| split; [| split; [| split ]]]]]].
@@ -2548,6 +3011,96 @@ Section Inline_correct.
     split.
     - intros x Hx. eapply Hbv in Hx. zify. lia.
     - zify. lia.
+  Qed.
+
+  (** A round of inlining that keeps the binders of [e] and renames only the copies of the
+      inlined bodies, with new names from the pool of [c], which must be above the
+      variables of [e] *)
+  Lemma inline_correct_top_keep d (Hleq : (d <= G)%nat) P (e : exp) (st : St) (c:comp_data) (Hi : inclusion (P1 d) P) :
+    unique_bindings e ->
+    Disjoint _ (bound_var e) (occurs_free e) ->
+    max_var e 1%positive < next_var c ->
+    exists e' c' click,
+      inline_top_keep St IH d st e c = (Ret e', c', click) /\
+      unique_bindings e' /\
+      occurs_free e' \subset occurs_free e /\
+      Disjoint _ (bound_var e') (occurs_free e') /\
+      (max_var e' 1%positive) < (next_var c') /\
+      (forall k rho1 rho2,
+          preord_env_P cenv PG (occurs_free e) k rho1 rho2 ->
+          preord_exp cenv P PG k (e, rho1) (e', rho2)) /\
+      (* the binders of [e'] are those of [e] or new names from the pool *)
+      bound_var e' \subset bound_var e :|: Range (next_var c) (next_var c') /\
+      next_var c <= next_var c'.
+  Proof.
+    intros Hun Hdis Hmax. edestruct (inline_correct_mut d d false) as [He _]. eassumption.
+    unfold inline_top_keep, triple in *.
+    assert (Hbv : forall x, x \in bound_var e -> x < next_var c).
+    { intros x Hx. eapply bound_var_leq_max_var with (y := 1%positive) in Hx. zify; lia. }
+    assert (Hfv : forall x, x \in occurs_free e -> x < next_var c).
+    { intros x Hx. eapply occurs_free_leq_max_var with (y := 1%positive) in Hx. zify; lia. }
+
+    specialize (He e (M.empty _) (M.empty _) st (fun x => next_var c <= x) Hun).
+    rewrite occurs_free_fun_map_empty, bound_var_fun_map_empty in *.
+    repeat normalize_sets.
+    specialize (He Hdis).
+
+    assert (Hdis_fv : Disjoint var (fun x : var => next_var c <= x) (occurs_free e)).
+    { constructor. intros x Hnin. inv Hnin. eapply Hfv in H0.
+      unfold Ensembles.In in *. zify. lia. }
+
+    assert (Hdis1 : Disjoint var (fun x : var => next_var c <= x) (image (apply_r (M.empty var)) (occurs_free e))).
+    { rewrite apply_r_empty_f_eq. rewrite image_id. eassumption. }
+
+    assert (Hdis2 : Disjoint var (bound_var e) (Dom_map (M.empty (fun_tag * list var * exp)))).
+    { rewrite Dom_map_empty. sets. }
+
+    assert (Hdis3 :  Disjoint var (Empty_set var) (bound_var e :|: occurs_free e) ).
+    { sets. }
+
+    assert (Hkeep : Disjoint var (kept false (bound_var e)) ((fun x : var => next_var c <= x) :|: image (apply_r (M.empty var)) (occurs_free e))).
+    { rewrite kept_false. eapply Union_Disjoint_r.
+      - constructor. intros x Hnin. inv Hnin. eapply Hbv in H.
+        unfold Ensembles.In in *. zify. lia.
+      - rewrite apply_r_empty_f_eq. rewrite image_id. eassumption. }
+
+    assert (Hfinv : fun_map_vars (M.empty (fun_tag * list var * exp))
+                                 (fun x : var => next_var c <= x)
+                                 (M.empty var)).
+    { unfold fun_map_vars. intros. rewrite M.gempty in H. inv H. }
+
+    assert (Hf' : fresh (fun x : var => next_var c <= x) (state.next_var (fst (c, (false, state.nenv c))))).
+    { unfold fresh. intros. unfold Ensembles.In in *. simpl in *. eassumption. }
+
+    specialize (He Hdis1 Hdis2 Hdis3 Hkeep Hfinv tt (c, (false, state.nenv c)) Hf').
+
+    unfold run_compM, compM.runState in *. simpl in *.
+
+    destruct (inline_exp St IH d d false e (M.empty var) (M.empty (fun_tag * list var * exp)) st) eqn:Heq.
+    destruct (runState tt (c, (false, state.nenv c))) eqn:Hstate.
+    destruct e0. contradiction. destructAll.
+    rewrite occurs_free_fun_map_empty, apply_r_empty_f_eq, image_id in H2. normalize_sets.
+
+    destruct p. destruct i. do 3 eexists.
+    split; [| split; [| split; [| split; [| split; [| split; [| split ]]]]]].
+    - reflexivity.
+    - eassumption.
+    - eassumption.
+    - eapply Disjoint_Included. eassumption. eassumption.
+      eapply Union_Disjoint_l. eassumption.
+      constructor. intros x Hc. inv Hc. inv H6. eapply Hfv in H7. unfold Ensembles.In, Range in *. simpl in *. zify; lia.
+    - assert (Hin := max_var_subset e0). simpl in *.
+      inv Hin.
+      + eapply H3 in H6. inv H6.
+        * eapply Hbv in H7. zify; lia.
+        * unfold Ensembles.In, Range in H7. inv H7. eassumption.
+      + eapply H2 in H6. eapply Hfv in H6. zify. lia.
+    - intros.
+      eapply preord_exp_post_monotonic. eassumption.
+      eapply H5; eauto.
+      intros x Hin. unfold id. now eauto.
+    - eassumption.
+    - eassumption.
   Qed.
 
 End Inline_correct.
