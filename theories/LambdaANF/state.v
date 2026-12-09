@@ -50,12 +50,20 @@ Section CompM.
     ret n.
 
 
+  (** [s] followed by [suff]: inlining renames every binder with the empty suffix, and
+      the name is then shared instead of copied *)
+  Definition append_suffix (s suff : string) : string :=
+    match suff with
+    | String.EmptyString => s
+    | _ => String.append s suff
+    end.
+
   Definition add_entry_from_map (nenv nenv_old:name_env)
              (x : var) (x_origin : var) (suff : string) : name_env :=
     match M.get x_origin nenv_old  with
-  | Some (BasicAst.nNamed s) => M.set x (BasicAst.nNamed (String.append s suff)) nenv
-  | Some BasicAst.nAnon => M.set x (BasicAst.nNamed (String.append "anon" suff)) nenv
-  | None => M.set x (BasicAst.nNamed (String.append "anon" suff)) nenv
+  | Some (BasicAst.nNamed s) => M.set x (BasicAst.nNamed (append_suffix s suff)) nenv
+  | Some BasicAst.nAnon => M.set x (BasicAst.nNamed (append_suffix "anon" suff)) nenv
+  | None => M.set x (BasicAst.nNamed (append_suffix "anon" suff)) nenv
   end.
 
 
