@@ -20,6 +20,10 @@ Import ListNotations.
    MetaRocq quotes as axioms: CertiRocq implements them *)
 Set Warnings "-primitive-turned-into-axiom".
 
+(* Well-founded recursions (Fix) are loops once Fix and Fix_F are inlined: the functional
+   is then known, and its recursive calls are direct ones (Translate.string_hash) *)
+CertiRocq Extract Inline [ Corelib.Init.Wf.Fix, Corelib.Init.Wf.Fix_F ].
+
 Axiom read_file : PrimString.string -> list PrimString.string.
 
 CertiRocq Register [ read_file => "voreader_read_file" with tinfo ]
