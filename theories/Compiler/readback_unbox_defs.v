@@ -7,14 +7,23 @@ From Stdlib Require Import ssreflect ssrbool List.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils.
-From MetaRocq.Erasure Require EAst.
+From MetaRocq.Erasure Require EAst EProgram EReorderCstrs.
 From MetaRocq.ErasurePlugin Require Import Readback.
 From MetaRocq.ErasurePlugin Require ErasureFirstorder.
 
 Import ListNotations.
 
+(** An inductive mapping [m] ([Extract Inductive]) reorders the constructors of some
+    inductive types ([EReorderCstrs]): the constructor [c] of [ind] in the erased program is
+    the constructor [original_ordinal m ind c] of the source program. *)
+Definition original_ordinal (m : EProgram.inductives_mapping) (ind : inductive) (c : nat) : nat :=
+  match EReorderCstrs.lookup_inductive_assoc m ind with
+  | Some (_, tags) => option_get c (EReorderCstrs.old_tag tags c)
+  | None => c
+  end.
+
 Section ReadbackUnboxed.
-  Context (Σ : global_env) (Σer : EAst.global_context).
+  Context (Σ : global_env) (Σer : EAst.global_context) (m : EProgram.inductives_mapping).
 
   Notation unboxable ind := (ErasureFirstorder.is_unboxable_ctor Σer ind 0).
 
@@ -55,7 +64,8 @@ Section ReadbackUnboxed.
           end
         else
           match t with
-          | EAst.tConstruct ind' n args =>
+          | EAst.tConstruct ind' n' args =>
+            let n := original_ordinal m ind' n' in
             match lookup_constructor Σ ind' n with
             | Some (mdecl, idecl, cdecl) =>
               let pars := firstn mdecl.(ind_npars) l in

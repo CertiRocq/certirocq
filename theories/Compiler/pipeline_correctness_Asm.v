@@ -33,11 +33,12 @@ Theorem certirocq_prints (next_id : positive) (dbg : bool) (o : Options) (p : As
       (Ast.tInd string_ind u) ∥ ->
   ErasureFirstorder.firstorder_ind p.1 (ErasureFirstorder.firstorder_env p.1) string_ind ->
   string_env p ->
-  (* ANF translation, verified erasure passes only, no inductive mappings *)
+  (* ANF translation, verified erasure passes only, an inductive mapping that keeps the
+     constructors of bytestrings in place *)
   direct o = true ->
   enable_typed_erasure (erasure_config o) = false ->
   inductives_extraction (enable_unsafe (erasure_config o)) = false ->
-  Pipeline_utils.inductives_mapping o = [] ->
+  string_mapping_id (Pipeline_utils.inductives_mapping o) ->
   (* The erased program: no axioms nor primitive arrays, and the bytestring inductives *)
   wf_eprogram (certirocq_flags env_flags) (erased_program o p hwt hmap) ->
   declared_inductive (erased_program o p hwt hmap).1 string_ind mdS idS ->
@@ -62,15 +63,15 @@ Theorem certirocq_prints (next_id : positive) (dbg : bool) (o : Options) (p : As
                     beh = Behaviors.Terminates (putchar_trace (string_bytes s) rs) Int.zero) \/
         (exists ev, oom_event ev /\ behavior_prefix [ev] beh).
 Proof.
-  intros hax hty hfo henv hdirect htyped hunsafe himap hwf hS hSa hB hBa hid hev.
+  intros hax hty hfo henv hdirect htyped hunsafe hsm hwf hS hSa hB hBa hid hev.
   destruct (CertiRocq_pipeline_firstorder next_id dbg o p w string_ind u [] hwt hmap hdirect
-              hwf htyped hunsafe himap hax hty hfo) as (r & w' & hrun & hcorr).
+              hwf htyped hunsafe hax hty hfo) as (r & w' & hrun & hcorr).
   exists r, w'. split; [exact hrun|].
   intros w'' names header prog pc tp gc_inv unb hC hmk htp hunb0 hspec beh hbeh.
   destruct (pipeline_string_layout _ _ _ _ _ _ _ r w' _ _ _ _ hdirect hrun hS hSa hB hBa)
     as (tE & tS & htags & hlay).
   destruct (hcorr _ hev) as (v & c & t & hbs & hv).
-  rewrite compile_value_box_string in hv by exact henv.
+  rewrite compile_value_box_mapping_string in hv by assumption.
   rewrite (fo_value_ref_string _ _ _ _ _ _ _ htags hv), <- str_val_string_val in hbs.
   destruct (CertiRocq_pipeline_scoping _ _ _ _ _ _ _ _ _ hdirect hrun) as (hempty & hcl & hub & habove).
   rewrite hempty in hbs.

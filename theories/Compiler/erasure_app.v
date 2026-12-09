@@ -131,7 +131,7 @@ Section ErasureApp.
        ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags (app_program s) ∥)
     (Htyped : enable_typed_erasure (erasure_config o) = false)
     (Hunsafe : inductives_extraction (enable_unsafe (erasure_config o)) = false)
-    (Himap : Pipeline_utils.inductives_mapping o = [])
+    (Hsm : string_mapping_id (Pipeline_utils.inductives_mapping o))
     (Hax : ErasureFirstorder.axiom_free p.1)
     (Hty : forall s,
        ∥ @Typing.typing config.extraction_checker_flags (Ast.Env.empty_ext p.1) []
@@ -169,9 +169,9 @@ Section ErasureApp.
     destruct (Transform.preservation (erasure_pipeline (erasure_config o) (lbox_optimizations o)) _ _ pre hev)
       as (v_er & hev_er & hobs).
     rewrite -(erase_program_run _ _ _ _ _ _ pre) -/(erased_program o (app_program s) (Hwt s) Hmap) in hev_er hobs.
-    destruct (erasure_obseq_firstorder o (app_program s) (Hwt s) Hmap string_ind u [] _ _ Htyped Hunsafe Himap
+    destruct (erasure_obseq_firstorder o (app_program s) (Hwt s) Hmap string_ind u [] _ _ Htyped Hunsafe
       Hax (Hty s) Hfo hev hev_er) as [_ ->].
-    rewrite (compile_value_box_string (app_program s)) // unbox_fo_string in hev_er.
+    rewrite (compile_value_box_mapping_string (app_program s)) // unbox_fo_string in hev_er.
     destruct hev_er as [hev_er].
     destruct (erased_program_app s) as [heq hext]. rewrite heq in hev_er.
     constructor.

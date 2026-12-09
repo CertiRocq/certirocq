@@ -28,9 +28,10 @@
 
     For programs computing a value of a first-order inductive type,
     [CertiRocq_pipeline_firstorder] describes the value computed by the LambdaANF program: it is
-    the source value, with parameters erased, singleton constructors unboxed and constructors
-    mapped to their LambdaANF tags. It builds on MetaRocq's [ErasureFirstorder], and only covers
-    the verified passes of the untyped erasure pipeline, without inductive mappings.
+    the source value, with parameters erased, constructors reordered by the inductive mapping,
+    singleton constructors unboxed and constructors mapped to their LambdaANF tags. It builds on
+    MetaRocq's [ErasureFirstorder], and only covers the verified passes of the untyped erasure
+    pipeline.
 
     [erase_program] ([pipeline.v]) takes the precondition of erasure as two proofs: the program
     is well-typed and the inductive mapping is well-formed. *)
@@ -742,55 +743,57 @@ Qed.
 Notation erasure_pipeline_mapping econf :=
   (@Erasure.erasure_pipeline_mapping fake_guard_impl econf).
 
-(** MetaRocq's untyped erasure pipeline, without inductive mappings, maps a first-order value
-    to its tree of constructors (with parameters erased), which is a first-order value of the
+(** MetaRocq's untyped erasure pipeline, with an inductive mapping [m], maps a first-order
+    value to its tree of constructors (with parameters erased), reordered by [m]
+    ([ErasureFirstorder.compile_value_box_mapping]). This tree is a first-order value of the
     erased environment in which no constructor belongs to a coinductive type (see
     [ErasureFirstorder.erasure_pipeline_mapping_firstorder]). *)
-Lemma erasure_pipeline_mapping_firstorder econf (p : Ast.Env.program) pr i u args v v1 :
+Lemma erasure_pipeline_mapping_firstorder econf (p : Ast.Env.program) m pr i u args v v1 :
   ErasureFirstorder.axiom_free p.1 ->
   ∥ @Template.Typing.typing config.extraction_checker_flags (Ast.Env.empty_ext p.1) [] p.2
       (Ast.mkApps (Ast.tInd i u) args) ∥ ->
   ErasureFirstorder.firstorder_ind p.1 (ErasureFirstorder.firstorder_env p.1) i ->
-  eval_template_program_mapping ([], p) v ->
-  Transform.obseq (erasure_pipeline_mapping econf) ([], p) pr
-    (Transform.run (erasure_pipeline_mapping econf) ([], p) pr) v v1 ->
-  let t := ErasureCorrectness.compile_value_box (pcuic_env p) (pcuic_term p v) [] in
-  let Σ' := (Transform.run (erasure_pipeline_mapping econf) ([], p) pr).1 in
+  eval_template_program_mapping (m, p) v ->
+  Transform.obseq (erasure_pipeline_mapping econf) (m, p) pr
+    (Transform.run (erasure_pipeline_mapping econf) (m, p) pr) v v1 ->
+  let t := ErasureFirstorder.compile_value_box_mapping m (pcuic_env p) (pcuic_term p v) in
+  let Σ' := (Transform.run (erasure_pipeline_mapping econf) (m, p) pr).1 in
   v1 = t /\ firstorder_evalue_block Σ' t /\
   ∥ EFirstorder.firstorder_ind_value Σ' t ∥.
 Proof.
   intros hax hty hfo hev hobs t Σ'.
-  destruct (ErasureFirstorder.erasure_pipeline_mapping_firstorder econf p pr i u args v v1
+  destruct (ErasureFirstorder.erasure_pipeline_mapping_firstorder econf p m pr i u args v v1
     (@PCUICSN.normalization _ _ _) hax hty hfo hev hobs) as (-> & hfov & hind).
   by split.
 Qed.
 
 (** The erasure pipeline maps first-order values to their trees of constructors, with
-    parameters erased and singleton constructors unboxed. The tree is a first-order value of
-    the environment computed by MetaRocq's pipeline, before CertiRocq's passes. We restrict to the verified passes
-    of MetaRocq's untyped erasure pipeline, without inductive mappings: typed erasure removes
-    dead constructor arguments (dearging), and the unsafe passes and inductive mappings change
-    the representation of inductive values. *)
+    parameters erased, constructors reordered by the inductive mapping of the options and
+    singleton constructors unboxed. The tree is a first-order value of the environment
+    computed by MetaRocq's pipeline, before CertiRocq's passes. We restrict to the verified
+    passes of MetaRocq's untyped erasure pipeline: typed erasure removes dead constructor
+    arguments (dearging), and the unsafe passes change the representation of inductive
+    values. *)
 Lemma erasure_obseq_firstorder (o : Options) (p : Ast.Env.program) hwt hmap i u args v v_er :
   enable_typed_erasure (erasure_config o) = false ->
   inductives_extraction (enable_unsafe (erasure_config o)) = false ->
-  Pipeline_utils.inductives_mapping o = [] ->
   ErasureFirstorder.axiom_free p.1 ->
   ∥ @Template.Typing.typing config.extraction_checker_flags (Ast.Env.empty_ext p.1) [] p.2
       (Ast.mkApps (Ast.tInd i u) args) ∥ ->
   ErasureFirstorder.firstorder_ind p.1 (ErasureFirstorder.firstorder_env p.1) i ->
   eval_template_program_mapping (Pipeline_utils.inductives_mapping o, p) v ->
   eval_eprogram final_wcbv_flags (erased_program o p hwt hmap) v_er ->
-  let t := ErasureCorrectness.compile_value_box (pcuic_env p) (pcuic_term p v) [] in
+  let t := ErasureFirstorder.compile_value_box_mapping (Pipeline_utils.inductives_mapping o)
+    (pcuic_env p) (pcuic_term p v) in
   (exists Σw, firstorder_evalue_block Σw t) /\ v_er = unbox_fo (erased_program o p hwt hmap).1 t.
 Proof.
-  intros htyped hunsafe himap hax hty hfo hev hev_er t.
+  intros htyped hunsafe hax hty hfo hev hev_er t.
   have pr := erasure_pipeline_pre (erasure_config o) (lbox_optimizations o) _ p hmap hwt.
   rewrite /erased_program (erase_program_run _ _ _ _ _ _ pr) in hev_er |- *.
-  move: pr hev hev_er. rewrite himap /certirocq_erasure_pipeline htyped => pr hev hev_er.
+  move: pr hev hev_er. rewrite /certirocq_erasure_pipeline htyped => pr hev hev_er.
   destruct (Transform.preservation (erasure_pipeline_mapping (erasure_config o)) _ v pr hev)
     as (v1 & hev1 & hobs1).
-  destruct (erasure_pipeline_mapping_firstorder _ _ _ _ _ _ _ _ hax hty hfo hev hobs1)
+  destruct (erasure_pipeline_mapping_firstorder _ _ _ _ _ _ _ _ _ hax hty hfo hev hobs1)
     as (-> & htree & hind).
   split; [by eexists; exact htree|].
   move: hev_er. cbn [Transform.transform Transform.compose]. unfold Transform.run, Transform.time.
@@ -815,10 +818,9 @@ Theorem CertiRocq_pipeline_firstorder (next_id : positive) (dbg : bool) (o : Opt
   direct o = true ->
   (* The erased program has no axioms nor primitive arrays *)
   wf_eprogram (certirocq_flags env_flags) (erased_program o p hwt hmap) ->
-  (* Only the verified erasure passes are used, without inductive mappings *)
+  (* Only the verified erasure passes are used *)
   enable_typed_erasure (erasure_config o) = false ->
   inductives_extraction (enable_unsafe (erasure_config o)) = false ->
-  Pipeline_utils.inductives_mapping o = [] ->
   (* The source program computes a value of a first-order inductive type *)
   ErasureFirstorder.axiom_free p.1 ->
   ∥ @Template.Typing.typing config.extraction_checker_flags (Ast.Env.empty_ext p.1) [] p.2
@@ -832,14 +834,15 @@ Theorem CertiRocq_pipeline_firstorder (next_id : positive) (dbg : bool) (o : Opt
         @bstep_fuel (anf_cenv r) nat fuel_res (nat * nat) trace_res (anf_env r) (anf_exp r) c
           (Res v_tgt) t /\
         fo_value_ref (erased_program o p hwt hmap).1 (erased_tag_map o p hwt hmap)
-          (ErasureCorrectness.compile_value_box (pcuic_env p) (pcuic_term p v) []) v_tgt.
+          (ErasureFirstorder.compile_value_box_mapping (Pipeline_utils.inductives_mapping o)
+            (pcuic_env p) (pcuic_term p v)) v_tgt.
 Proof.
-  intros hdirect hwf htyped hunsafe himap hax hty hfo.
+  intros hdirect hwf htyped hunsafe hax hty hfo.
   destruct (CertiRocq_pipeline_total_correct next_id dbg o p w hwt hmap hdirect hwf)
     as (r & w' & hrun & hcorr).
   exists r, w'. split => // v hev.
   destruct (hcorr v hev) as (v_er & v_tgt & c & t & _ & hev_er & hev_tgt & hv).
-  destruct (erasure_obseq_firstorder o p hwt hmap i u args v v_er htyped hunsafe himap hax hty hfo
+  destruct (erasure_obseq_firstorder o p hwt hmap i u args v v_er htyped hunsafe hax hty hfo
               hev hev_er)
     as [[Σw htree] ->].
   exists v_tgt, c, t. split => //.

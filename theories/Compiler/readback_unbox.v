@@ -11,28 +11,42 @@
     times in a row (a box of a box), so the readback takes fuel, of which a readback that
     succeeds has enough ([readback_unboxed_at_mono]).
 
-    [readback_unboxed_at_compile] shows that it inverts [compile_value_box] followed by
-    [unbox_fo] on the first-order values whose constructors are those of their expected types
-    ([fo_value_unbox], a strengthening of MetaRocq's [fo_value_at]). *)
+    The constructors of the erased program are reordered by the inductive mapping [m]
+    ([EReorderCstrs]): the readback puts back those of the source ([original_ordinal]).
+
+    [readback_unboxed_at_compile] shows that it inverts [compile_value_box_mapping] followed
+    by [unbox_fo] on the first-order values whose constructors are those of their expected
+    types ([fo_value_unbox], a strengthening of MetaRocq's [fo_value_at]), when [m] is
+    invertible on the constructors of [Σ] and does not move unboxed constructors
+    ([readback_mapping_ok]). *)
 
 From Stdlib Require Import ssreflect ssrbool List Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils.
-From MetaRocq.Erasure Require EAst.
+From MetaRocq.Erasure Require EAst EProgram EReorderCstrs.
 From MetaRocq.ErasurePlugin Require Import ErasureCorrectness Readback.
 From MetaRocq.ErasurePlugin Require ErasureFirstorder.
 From CertiRocq Require Export readback_unbox_defs.
 
 Import ListNotations.
 
+(** The inductive mapping [m] is invertible on the constructors of [Σ], and the constructor
+    of an inductive type unboxed in [Σer] keeps its position *)
+Definition readback_mapping_ok (Σ : global_env) (Σer : EAst.global_context)
+  (m : EProgram.inductives_mapping) : Prop :=
+  (forall ind n mdecl idecl cdecl, lookup_constructor Σ ind n = Some (mdecl, idecl, cdecl) ->
+    original_ordinal m ind (EReorderCstrs.lookup_constructor_ordinal m ind n) = n) /\
+  (forall ind, ErasureFirstorder.is_unboxable_ctor Σer ind 0 ->
+    EReorderCstrs.lookup_constructor_ordinal m ind 0 = 0).
+
 Section Readback.
-  Context (Σ : global_env) (Σer : EAst.global_context).
+  Context (Σ : global_env) (Σer : EAst.global_context) (m : EProgram.inductives_mapping).
 
   Notation unboxable ind := (ErasureFirstorder.is_unboxable_ctor Σer ind 0).
 
   (** [readback_args_with] and [readback_unboxed_at]: see [readback_unbox_defs.v] *)
-  Local Notation readback_unboxed_at := (readback_unbox_defs.readback_unboxed_at Σ Σer).
+  Local Notation readback_unboxed_at := (readback_unbox_defs.readback_unboxed_at Σ Σer m).
 
   (** ** Fuel *)
 
@@ -102,7 +116,7 @@ Section Readback.
   (** ** The readback inverts the compilation *)
 
   Definition compile_unboxed (v : term) : EAst.term :=
-    ErasureFirstorder.unbox_fo Σer (compile_value_box Σ v []).
+    ErasureFirstorder.unbox_fo Σer (ErasureFirstorder.compile_value_box_mapping m Σ v).
 
   Lemma pcuic_lookup_inductive_pars_constructor ind n mdecl idecl cdecl :
     lookup_constructor Σ ind n = Some (mdecl, idecl, cdecl) ->
@@ -129,6 +143,22 @@ Section Readback.
     by rewrite skipn_all_app.
   Qed.
 
+  Lemma compile_value_box_mapping_constructor ind n u l args mdecl idecl cdecl :
+    lookup_constructor Σ ind n = Some (mdecl, idecl, cdecl) ->
+    mdecl.(ind_npars) <= #|l| ->
+    ErasureFirstorder.compile_value_box_mapping m Σ
+      (mkApps (tConstruct ind n u) (firstn mdecl.(ind_npars) l ++ args)) =
+    EAst.tConstruct ind (EReorderCstrs.lookup_constructor_ordinal m ind n)
+      (map (ErasureFirstorder.compile_value_box_mapping m Σ) args).
+  Proof.
+    intros hl hnp.
+    rewrite /ErasureFirstorder.compile_value_box_mapping
+      (compile_value_box_constructor _ _ _ _ _ _ _ _ hl hnp).
+    cbn [EReorderCstrs.reorder]. by rewrite map_map.
+  Qed.
+
+  Context (hm : readback_mapping_ok Σ Σer m).
+
   (** The readback of the arguments, and when there is one argument, of the argument alone *)
   Definition args_readback (lfuel : nat) (ty : term) (args : list term) :=
     exists n, forall fuel, n <= fuel ->
@@ -146,23 +176,26 @@ Section Readback.
       (fun T v _ => exists n, forall fuel, n <= fuel ->
         readback_unboxed_at fuel T (compile_unboxed v) = Some v)
       (fun lfuel ty args _ => args_readback lfuel ty args)); auto.
-    - intros T' ind n u l args mdecl idecl cdecl hT hl hnp hunb _ [m IH].
-      exists (S m). intros [|fuel] hfuel; [lia|]. have hm : m <= fuel by lia.
-      rewrite /compile_unboxed (compile_value_box_constructor _ _ _ _ _ _ _ _ hl hnp).
+    - intros T' ind n u l args mdecl idecl cdecl hT hl hnp hunb _ [k IH].
+      exists (S k). intros [|fuel] hfuel; [lia|]. have hfm : k <= fuel by lia.
+      rewrite /compile_unboxed (compile_value_box_mapping_constructor _ _ _ _ _ _ _ _ hl hnp).
       cbn [readback_unbox_defs.readback_unboxed_at]. rewrite hT.
       destruct (unboxable ind) eqn:hu.
       + (* the constructor was unboxed *)
         destruct (hunb eq_refl) as [-> hlen]. destruct args as [|a [|]] => //.
+        rewrite ((proj2 hm) ind hu).
         cbn [ErasureFirstorder.unbox_fo map]. rewrite hu hl.
-        destruct (IH fuel hm) as [hargs IHa]. move: hargs IHa. cbn [map readback_args_with].
+        destruct (IH fuel hfm) as [hargs IHa]. move: hargs IHa. cbn [map readback_args_with].
         (* the argument has a product type *)
         destruct skip_lets as [] => // _ IHa.
         by rewrite (IHa _ _ _ a eq_refl eq_refl).
       + (* it was not *)
-        have hu' : ErasureFirstorder.is_unboxable_ctor Σer ind n = false
-          by destruct n => //.
+        have hu' : ErasureFirstorder.is_unboxable_ctor Σer ind
+            (EReorderCstrs.lookup_constructor_ordinal m ind n) = false
+          by destruct EReorderCstrs.lookup_constructor_ordinal => //.
         rewrite ErasureFirstorder.unbox_fo_constr; first by rewrite hu'.
-        rewrite hl. destruct (IH fuel hm) as [hargs _]. rewrite /compile_unboxed in hargs.
+        cbv zeta. rewrite ((proj1 hm) _ _ _ _ _ hl) hl.
+        destruct (IH fuel hfm) as [hargs _]. rewrite /compile_unboxed in hargs.
         by rewrite map_map hargs.
     - exists 0. intros fuel _. by split => // ? ? ? ? [=].
     - intros lfuel ty na A B a args hs _ [na' IHa] _ [nr IHr].

@@ -10,7 +10,7 @@
 From Stdlib Require Import ssreflect ssrbool List NArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst.
-From MetaRocq.Erasure Require EAst EPrimitive.
+From MetaRocq.Erasure Require EAst EPrimitive EProgram.
 From MetaRocq.ErasurePlugin Require Import Readback.
 From MetaRocq.ErasurePlugin Require ErasureFirstorder.
 From MetaRocq.Template Require AstUtils.
@@ -123,7 +123,8 @@ Definition decode_raw (ie : ienv) (ind : inductive) (r : raw) : option (nat * li
   end.
 
 Section ReadbackRaw.
-  Context (Σ : global_env) (Σer : EAst.global_context) (ie : ienv).
+  Context (Σ : global_env) (Σer : EAst.global_context) (m : EProgram.inductives_mapping)
+    (ie : ienv).
 
   Notation unboxable ind := (ErasureFirstorder.is_unboxable_ctor Σer ind 0).
 
@@ -148,7 +149,9 @@ Section ReadbackRaw.
           end
         else
           match decode_raw ie ind r with
-          | Some (n, rs) =>
+          | Some (n', rs) =>
+            (* the constructor of the source program *)
+            let n := original_ordinal m ind n' in
             match lookup_constructor Σ ind n with
             | Some (mdecl, idecl, cdecl) =>
               let pars := firstn mdecl.(ind_npars) l in
@@ -171,7 +174,8 @@ End ReadbackRaw.
 Definition certirocq_readback (o : Options) (p : Ast.Env.program) hwt hmap
   (T : PCUICAst.term) (fuel : nat) (v : LambdaANF.term.val) : option PCUICAst.term :=
   match readback_val (erased_tag_map o p hwt hmap) v with
-  | Some t => readback_unboxed_at (pcuic_env p) (erased_program o p hwt hmap).1 fuel T t
+  | Some t => readback_unboxed_at (pcuic_env p) (erased_program o p hwt hmap).1
+    (Pipeline_utils.inductives_mapping o) fuel T t
   | None => None
   end.
 
@@ -187,8 +191,8 @@ Definition erased_cenv (o : Options) (p : Ast.Env.program) hwt hmap : ctor_env :
     type [T] *)
 Definition certirocq_readback_raw (o : Options) (p : Ast.Env.program) hwt hmap
   (T : PCUICAst.term) (fuel : nat) (r : raw) : option PCUICAst.term :=
-  readback_raw_at (pcuic_env p) (erased_program o p hwt hmap).1 (erased_ienv o p hwt hmap)
-    fuel T r.
+  readback_raw_at (pcuic_env p) (erased_program o p hwt hmap).1
+    (Pipeline_utils.inductives_mapping o) (erased_ienv o p hwt hmap) fuel T r.
 
 (** The values of the type [T] are trees of constructors, which the plugins can read in
     memory without knowing their types: [T] is a first-order inductive type, whose
@@ -221,4 +225,5 @@ Definition certirocq_readback_template (o : Options) (p : Ast.Env.program) hwt h
   let ie := inductive_env_east Σer in
   let T' := pcuic_term p T in
   option_map PCUICToTemplate.trans
-    (readback_retry (fun fuel => readback_raw_at Σ Σer ie fuel T' r) (raw_depth r + #|ie| + 1) 4).
+    (readback_retry (fun fuel => readback_raw_at Σ Σer (Pipeline_utils.inductives_mapping o) ie
+      fuel T' r) (raw_depth r + #|ie| + 1) 4).
