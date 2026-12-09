@@ -1138,9 +1138,9 @@ module CompileFunctor (CI : CompilerInterface) = struct
   let show_ir ~opaque_access opts gr =
     let term = quote ~opaque_access opts gr in
     let debug = opts.debug in
-    let options = make_pipeline_options opts in
+    let options = fix_opts (make_pipeline_options opts) in
     (* The vanilla pipeline, whose representation of some types differs from the
-       quoter's: as in [compile] *)
+       quoter's, in the options too: as in [compile] *)
     let p = Pipeline.show_IR options (FixRepr.fix_quoted_program (Plugin_utils.ml_program (Obj.magic term))) in
     match p with
     | (CompM.Ret prg, dbg) ->
