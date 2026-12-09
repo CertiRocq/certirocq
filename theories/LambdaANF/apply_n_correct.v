@@ -3644,6 +3644,8 @@ Section Top.
       well_scoped (Efun B2 main') /\
       occurs_free (Efun B2 main') \subset occurs_free (Efun fds main) /\
       (max_var (Efun B2 main') 1 < next_var c')%positive /\
+      (forall z, bound_var (Efun B2 main') z -> bound_var (Efun fds main) z \/ rng (next_var c) (next_var c') z) /\
+      (next_var c <= next_var c')%positive /\
       forall K rho1 rho2,
         (forall z, occurs_free (Efun fds main) z -> ap_var_env K rho1 rho2 z z) ->
         binding_in_map (occurs_free (Efun fds main)) rho1 ->
@@ -3721,7 +3723,8 @@ Section Top.
         * assert (Hlt := Hold z (or_introl Hb)). destruct Hnew as [Hle _]. lia.
         * unfold rng in Hb. lia.
       + apply Hfvo in Hz. assert (Hlt := Hold z (or_intror Hz)). destruct Hnew as [Hle _]. lia.
-    - intros K rho1 rho2 Hvar Hbind.
+    - split; [ exact Hbvo |]. split; [ destruct Hnew as [Hle _]; lia |].
+      intros K rho1 rho2 Hvar Hbind.
       eapply (blocks_sem cenv cenv' clo_tag c2 t3 ts Hext Hclo Hneq Hcc fds main (next_var c) (next_var c1)
                          (next_var c2') (next_var c3) (next_var c5) (next_var c7));
         try eassumption.
@@ -3732,6 +3735,8 @@ Section Top.
     well_scoped (fst r) /\
     occurs_free (fst r) \subset occurs_free e /\
     (max_var (fst r) 1 < next_var (snd r))%positive /\
+    (forall z, bound_var (fst r) z -> bound_var e z \/ rng (next_var c) (next_var (snd r)) z) /\
+    (next_var c <= next_var (snd r))%positive /\
     forall k rho1 rho2,
       (forall z, occurs_free e z -> ap_var_env k rho1 rho2 z z) ->
       binding_in_map (occurs_free e) rho1 ->
@@ -3755,9 +3760,14 @@ Section Top.
         match goal with H1 : Ensembles.In _ (bound_var (Efun Fnil e)) z |- _ => inv H1 end.
         + match goal with H1 : bound_var_fundefs Fnil z |- _ => inv H1 end.
         + eapply Hd. constructor; [ eassumption |]. now apply Hfv. }
-    destruct (apply_prog_spec tags Fnil e c Hws' Hmax) as (B2 & main' & c' & Heq & Hws2 & Hfv2 & Hmax2 & Hsem).
-    rewrite Heq. split; [ exact Hws2 |]. split; [| split; [ exact Hmax2 |] ].
+    destruct (apply_prog_spec tags Fnil e c Hws' Hmax)
+      as (B2 & main' & c' & Heq & Hws2 & Hfv2 & Hmax2 & Hbv2 & Hle2 & Hsem).
+    rewrite Heq. split; [ exact Hws2 |].
+    split; [| split; [ exact Hmax2 | split; [| split; [ exact Hle2 |] ] ] ].
     - intros z Hz. apply Hfv. now apply Hfv2.
+    - intros z Hz. destruct (Hbv2 z Hz) as [Hb | Hb]; [ left | right; exact Hb ].
+      inv Hb; [ exfalso; match goal with H1 : context [bound_var_fundefs Fnil] |- _ => inv H1 end
+              | assumption ].
     - intros k rho1 rho2 Hvar Hbind. cbn [fst].
       apply ap_exp_a_0. eapply ap_exp_a_weaken with (n := 0 + 1); [| lia ]. apply a_tgt_fun. apply ap_exp_a_0.
       apply (Hsem k rho1 rho2).
@@ -3771,8 +3781,9 @@ Section Top.
   Proof.
     intros Hws Hmax. unfold apply_n. destruct e; try (now apply apply_prog_nil).
     destruct (apply_prog_spec (site_tags clo_tag (Efun f e) []) f e c Hws Hmax)
-      as (B2 & main' & c' & Heq & Hws2 & Hfv2 & Hmax2 & Hsem).
+      as (B2 & main' & c' & Heq & Hws2 & Hfv2 & Hmax2 & Hbv2 & Hle2 & Hsem).
     rewrite Heq. split; [ exact Hws2 |]. split; [ exact Hfv2 |]. split; [ exact Hmax2 |].
+    split; [ exact Hbv2 |]. split; [ exact Hle2 |].
     intros k rho1 rho2 Hvar Hbind. cbn [fst]. apply ap_exp_fun_compat. intros Hlt.
     apply Hsem; [| exact Hbind ].
     intros z Hz. eapply ap_var_env_mono; [ apply Hvar; exact Hz | lia ].

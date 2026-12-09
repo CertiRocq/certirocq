@@ -553,6 +553,12 @@ Proof.
   cbn in h |- *. exact h.
 Qed.
 
+Lemma apres_inline_keep St IH d s e : apres (inline.inline_keep St IH d s e).
+Proof.
+  intros c. have := inline_top_keep_R St IH d s e c.
+  unfold inline.inline_keep. now destruct inline.inline_top_keep as [[? ?] ?].
+Qed.
+
 Lemma apres_inline_loop_aux St IH fuel fvs d s e :
   apres (inline.inline_loop_aux St IH fuel fvs d s e).
 Proof.
@@ -570,7 +576,7 @@ Lemma apres_inline_shrink_loop max_var bound d e :
 Proof. unfold inline.inline_shrink_loop, inline.inline_loop. apply apres_inline_loop_aux. Qed.
 
 Lemma apres_inline_lifted max_var bound d e : apres (inline.inline_lifted max_var bound d e).
-Proof. apply apres_inline_top. Qed.
+Proof. apply apres_inline_keep. Qed.
 
 (** *** Lambda lifting *)
 
@@ -845,8 +851,8 @@ Proof.
       destruct hget2 as [hn|hs]; [rewrite h in hn; discriminate|rewrite h in hs; symmetry; exact hs].
 Qed.
 
-Lemma apres_inline_apply max_var d e : apres (inline_apply max_var d e).
-Proof. apply apres_inline_top. Qed.
+Lemma apres_inline_apply d e : apres (inline_apply d e).
+Proof. apply apres_inline_keep. Qed.
 
 (** *** The pipeline *)
 

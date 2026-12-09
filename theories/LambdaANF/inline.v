@@ -268,6 +268,11 @@ Section Inline.
     let '(e', st', _click) := inline_top' d s e c in
     (e', st').
 
+  (** A single round that keeps the binders of [e] (see [inline_top_keep]) *)
+  Definition inline_keep (d:nat) (s:St) (e:exp) (c:comp_data) : error exp * comp_data :=
+    let '(e', st', _click) := inline_top_keep d s e c in
+    (e', st').
+
 
   (* Run until nothing changes and call shrink reducer after each pass.
 
@@ -609,7 +614,7 @@ Definition InineLifted: InlineHeuristic (M.t bool) :=
   |}.
 
 Definition inline_lifted (max_var : var) (bound:nat) (d:nat) (e:exp) (c : comp_data) :=
-  inline_top _ InineLifted max_var d (M.empty bool) e c.
+  inline_keep _ InineLifted d (M.empty bool) e c.
 
 (* "Bogus" inlining. Renames all variables with fresh names but does not inline any function. *)
 

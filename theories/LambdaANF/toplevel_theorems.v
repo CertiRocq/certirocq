@@ -201,6 +201,25 @@ Section Inline.
  Qed.
 
 
+ (* A round that keeps the binders keeps them above [z] *)
+ Corollary inline_keep_cor St IH d st z :
+   correct (above z) (above z) (inline_keep St IH d st).
+ Proof.
+   intros e c Hws Hmax Habove.
+   edestruct (inline_correct_keep St IH e d st c Hws Hmax)
+     as (e' & c' & click & Heq & Hfv & Hws' & Hmax' & Hsem & Hbv & Hle).
+   exists e', c'. split.
+   { unfold inline_keep. rewrite Heq. reflexivity. }
+   split; [ exact Hws' |]. split; [ exact Hmax' |]. split.
+   { eapply above_fresh; [| exact Hle | exact Habove ].
+     eapply Included_trans; [ exact Hbv |]. apply Included_Union_compat; [ reflexivity |].
+     intros x [Hx _]. exact Hx. }
+   eexists. econstructor. now eauto. eassumption.
+   split.
+   unfold inline_bound_top. eapply inline_bound_compat. lia.
+   eapply post_upper_bound_div; eapply inline_bound_post_upper_bound.
+ Qed.
+
  Corollary inline_uncurry_cor P x n m :
    correct P (above x) (inline_uncurry x n m).
  Proof.
@@ -925,7 +944,7 @@ Ltac mid_steps cl :=
   eapply cl; [ destruct_option; [ eapply correct_time; now eapply DPE_correct_corr | now eapply correct_id_trans ] |];
   eapply cl; [ eapply correct_time; eapply shrink_err_correct; now eapply above_subset |];
   eapply cl; [ destruct_option;
-               [ eapply correct_time; unfold inline_lifted; now eapply inline_correct_cor
+               [ eapply correct_time; unfold inline_lifted; now eapply inline_keep_cor
                | now eapply correct_id_trans ] |];
   eapply cl; [ eapply correct_time; now eapply merge_dup_funs_correct |].
 
@@ -1173,18 +1192,22 @@ Section PipelineApply.
     - split; [ eapply simple_bound_compat | eapply post_upper_bound_div; eapply simple_bound_post_upper_bound ].
   Qed.
 
-  (* The inlining pass that follows puts the bound variables above the pool again *)
-  Lemma apply_n_link P : correct_rel P any link_rel apply_n_trans.
+  (* The new bound variables are names from the pool *)
+  Lemma apply_n_link z : correct_rel (above z) (above z) link_rel apply_n_trans.
   Proof.
-    intros e c Hws Hmax _.
+    intros e c Hws Hmax Habove.
     assert (Hneq : clo_tag <> clo2_tag) by (unfold clo_tag, clo2_tag; congruence).
     assert (Hs := apply_n_correct_top cenv cenv' clo_tag clo2_tag apply_fun_tag sel_fun_tag
                                       Hext Hclo Hneq Hcc e c Hws Hmax).
     unfold apply_spec in Hs. unfold apply_n_trans.
     destruct (apply_n clo_tag clo2_tag apply_fun_tag sel_fun_tag e c) as [e' c'] eqn:Heq.
-    destruct Hs as (Hws' & Hfv & Hmax' & Hsem). cbn [fst snd] in *.
+    destruct Hs as (Hws' & Hfv & Hmax' & Hbv & Hle & Hsem). cbn [fst snd] in *.
     exists e', c'. split; [ reflexivity |]. split; [ exact Hws' |]. split; [ exact Hmax' |].
-    split; [ exact I |]. split; [ exact Hfv | exact Hsem ].
+    split.
+    { eapply above_fresh; [| exact Hle | exact Habove ].
+      intros x Hx. destruct (Hbv x Hx) as [Hb | Hb]; [ now left | right ].
+      unfold rng in Hb. unfold Ensembles.In. lia. }
+    split; [ exact Hfv | exact Hsem ].
   Qed.
 
   Theorem anf_pipeline_correct_apply opts v :
@@ -1196,9 +1219,9 @@ Section PipelineApply.
     eapply correct_ap_cc; [ eapply correct_cc_time; now eapply closure_conversion_hoist_correct |].
     mid_steps correct_pa_compose_l.
     eapply correct_pa_link; [ eapply correct_rel_time; eapply apply_n_link |].
-    eapply correct_compose; [ eapply correct_time; unfold inline_apply; now eapply inline_correct_cor |].
+    eapply correct_compose; [ eapply correct_time; unfold inline_apply; now eapply inline_keep_cor |].
     eapply correct_compose; [ eapply correct_time; eapply shrink_err_correct; now eapply above_subset |].
-    eapply correct_compose; [ eapply correct_time; unfold inline_apply; now eapply inline_correct_cor |].
+    eapply correct_compose; [ eapply correct_time; unfold inline_apply; now eapply inline_keep_cor |].
     eapply correct_compose; [ eapply correct_time; eapply shrink_err_correct; now eapply above_subset |].
     eapply correct_compose; [ eapply correct_time; now eapply merge_dup_funs_correct |].
     now eapply correct_id_trans.

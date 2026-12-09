@@ -207,8 +207,8 @@ Section IDENT.
     fun e c => let (e', c') := apply_n clo_tag clo2_tag apply_fun_tag sel_fun_tag e c in (Ret e', c').
 
   (* Inlines the helpers of the apply pass, and the calls in its second entries *)
-  Definition inline_apply (max_var : var) (d : nat) (e : exp) (c : comp_data) :=
-    inline_top _ (InlineApply clo_tag clo2_tag apply_fun_tag 30) max_var d ap_init e c.
+  Definition inline_apply (d : nat) (e : exp) (c : comp_data) :=
+    inline_keep _ (InlineApply clo_tag clo2_tag apply_fun_tag 30) d ap_init e c.
 
   Section Pipeline.
 
@@ -265,13 +265,13 @@ Section IDENT.
               time_anf "Apply" apply_n_trans e
             else id_trans e) ;;
       e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
-              time_anf "Inline apply helpers" (inline_apply next_var 10) e
+              time_anf "Inline apply helpers" (inline_apply 10) e
             else id_trans e) ;;
       e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
               time_anf "Shrink" shrink_err e
             else id_trans e) ;;
       e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
-              time_anf "Inline apply helpers" (inline_apply next_var 10) e
+              time_anf "Inline apply helpers" (inline_apply 10) e
             else id_trans e) ;;
       e <- (if andb (opt_apply anf_opts) (negb (cps anf_opts)) then
               time_anf "Shrink" shrink_err e
