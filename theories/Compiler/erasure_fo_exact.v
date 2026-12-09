@@ -179,9 +179,9 @@ Proof.
   move: s w. apply: fo_xrel_ind'; [intros; xbox|].
   intros i n sargs args npars [hl hco] hlen hf.
   rewrite EEtaExpand.eta_mkApps.
-  { cbn [EEtaExpand.spine_missing]. rewrite hl. lia. }
+  { cbn [EEtaExpand.spine_missing_gen]. rewrite hl. lia. }
   have -> : EEtaExpand.eta Σ [] (#|args| + 0) (EAst.tConstruct i n []) = EAst.tConstruct i n [].
-  { cbn [EEtaExpand.eta map]. rewrite hl.
+  { cbn [EEtaExpand.eta_gen map]. rewrite hl.
     destruct (Nat.ltb_spec (#|args| + 0) (npars + #|sargs|)); [lia|reflexivity]. }
   econstructor; [split; tea|now rewrite length_map|].
   rewrite skipn_map. apply Forall2_map_right. exact (Forall2_snd _ _ _ _ hf).
@@ -486,7 +486,9 @@ Proof.
   rewrite ecv in hrel.
   set (P3 := transform lambdabox_eta_expand_transform (Σer, te) pr2) in *.
   have hrel3 : XerM (compile_value_gen Σ v []) P3.1 P3.2.
-  { have h := fo_xrel_eta_term Σer _ _ hrel.
+  { rewrite /P3. cbn [transform lambdabox_eta_expand_transform].
+    rewrite lambdabox_eta_expand_program_spec; cbn [fst snd].
+    have h := fo_xrel_eta_term Σer _ _ hrel.
     eapply fo_xrel_mono; [|exact h]. intros i n np na.
     apply fo_ccond_ext.
     - intros i' n'. apply EEtaExpand.lookup_constructor_eta_env_gen.

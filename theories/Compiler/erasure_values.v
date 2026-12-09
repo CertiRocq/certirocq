@@ -2119,6 +2119,8 @@ Section Passes.
     have hpost := correctness _ (m, p) pr.
     exists v'. split; [exact ev'|].
     cbn in hm, obs, hpost, ev' |- *. split; [exact hm|].
+    move: hpost ev'. rewrite ETransform.lambdabox_eta_expand_program_spec.
+    cbn [fst snd EEnvMap.GlobalContextMap.make EEnvMap.GlobalContextMap.global_decls] => hpost ev'.
     destruct obs as [[hR _] [hv]].
     destruct hpost as [_ [[wfg _] [hexpg hexpt]]].
     destruct ev' as [ev'].

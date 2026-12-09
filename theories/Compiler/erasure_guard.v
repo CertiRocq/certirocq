@@ -124,7 +124,9 @@ Section Guard.
     cbn [fst] in rel, val3.
     have hrel3 : RerM (compile_value_gen Σ v [])
       (transform lambdabox_eta_expand_transform (Σer, te) pr2).1 w3.
-    { eapply fo_erel_eta; [| |exact hrel|exact rel|exact val3].
+    { cbn [transform lambdabox_eta_expand_transform].
+      rewrite lambdabox_eta_expand_program_spec; cbn [fst snd].
+      eapply fo_erel_eta; [| |exact hrel|exact rel|exact val3].
       - intros i n. apply EEtaExpand.lookup_constructor_eta_env_gen.
       - intros kn. apply is_coind_eta_expand_env. }
     exists v'. split; [exact ev4|].
