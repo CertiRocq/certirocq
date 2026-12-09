@@ -167,7 +167,6 @@ CertiRocq Register [
   Uint63Axioms.of_Z => "ri_id",
   Uint63Axioms.of_pos => "ri_id",
   Byte.to_N => "ri_id",
-  ByteCompare.ByteN.to_N => "ri_id",
   ByteCompare.eqb => "ri_eqb",
   ByteCompare.compare => "ri_compare"
 ] Include [ Absolute "runtime/remap_int.h" ].

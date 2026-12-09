@@ -219,7 +219,6 @@ CertiRocq Register [
      byte k), as a nat and as an N *)
   Byte.to_nat => "rb_id",
   Byte.to_N => "rb_id",
-  ByteCompare.ByteN.to_N => "rb_id",
   (* The conversions between primitive integers and Z: [of_Z] reduces modulo 2^63;
      [to_Z] is the unsigned integer. They would otherwise build and destruct the binary
      numbers with literals, such as [size], a nat, and [wB = 2^63]. *)
