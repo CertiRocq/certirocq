@@ -23,6 +23,12 @@ Definition loadpath := list (dirpath * string).
 Section Read.
   Variable read_file : string -> list string.
 
+  (** Whether the opaque proofs are read. MetaRocq's quotation does not quote them
+      unless asked (bypass_qed): the compiler and the evaluator do without them, and
+      only the checker needs them. Without them, the table of opaque proofs of each
+      library is empty, and the opaque constants have no bodies. *)
+  Variable with_opaques : bool.
+
   (** The library of the file [path] and its table of opaque proofs *)
   Definition parse (path : string) : option (compiled_library * opaque_table) :=
     let file := of_chunks (read_file path) in
@@ -30,6 +36,7 @@ Section Read.
     | None => None
     | Some (_, segs) =>
       let opaques :=
+        if negb with_opaques then Some [] else
         match find_segment "opaques" segs with
         | None => Some []
         | Some s =>

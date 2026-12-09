@@ -251,7 +251,7 @@ static value on_large_stack(value (*f)(void *), void *arg) {
 /* ** The stubs */
 
 struct quote_args {
-  value prims, lp, dp, ref;
+  value bypass, prims, lp, dp, ref;
   struct certirocq_raw *raw; /* The program, if the reader gives one */
 };
 
@@ -351,6 +351,7 @@ static value run_quote(void *p) {
   struct thread_info *tinfo = make_tinfo();
   struct certirocq_raw r;
   value f = body(tinfo), res;
+  f = call(tinfo, f, a->bypass);
   f = call(tinfo, f, a->prims);
   f = call(tinfo, f, a->lp);
   f = call(tinfo, f, a->dp);
@@ -373,17 +374,19 @@ static value run_quote(void *p) {
   return res;
 }
 
-/* external quote : Pipeline_utils.primitives -> (string list * string) list ->
+/* external quote : bool -> Pipeline_utils.primitives -> (string list * string) list ->
      string list -> reference -> result
    ([Quote.quote]; result: Program of a raw program, or Error of error) */
 __attribute__((visibility("default")))
-CAMLprim value voreader_quote_stub(value prims, value lp, value dp, value ref) {
-  CAMLparam4(prims, lp, dp, ref);
+CAMLprim value voreader_quote_stub(value bypass, value prims, value lp, value dp, value ref) {
+  CAMLparam5(bypass, prims, lp, dp, ref);
   CAMLlocal2(err, res);
   struct quote_args a;
 
   /* The reader reads its arguments, which must not move while it runs */
   caml_minor_collection();
+  /* An OCaml bool is a CertiRocq one: false and true are 1 and 3 (mk_bool) */
+  a.bypass = bypass;
   a.prims = prims;
   a.lp = lp;
   a.dp = dp;

@@ -29,6 +29,7 @@
 
 From Stdlib Require Import ZArith List Uint63 PrimString PrimFloat Lia.
 From Stdlib Require Import Init.Byte.
+From Stdlib Require Import Wf_nat.
 From MetaRocq.Utils Require Import bytestring.
 From MetaRocq.Common Require Import BasicAst Kernames UnivConstraintType Levels Sorts Universes.
 From MetaRocq.Template Require Import Ast.
@@ -394,22 +395,33 @@ Definition map_with_binders {A} (g : A -> A) (f : A -> K.constr -> K.constr) (l 
   | c => c
   end.
 
-(** The size of a term, which bounds the depth of the recursion on it *)
-Fixpoint size (c : K.constr) : nat :=
-  let sizes := fold_right (fun c n => size c + n) O in
+(** The depth of a term, the subterms of [map_with_binders] one level below it: it
+    bounds the depth of the recursions on it. It is computed on machine integers, then
+    made a unary number once ([size]): the depths are much smaller than the sizes
+    (up to 33000 in Rocq's libraries). *)
+Definition int_max (i j : int) : int := if PrimInt63.ltb i j then j else i.
+
+Fixpoint depth (c : K.constr) : int :=
+  let depths := fold_right (fun c d => int_max (depth c) d) 0%uint63 in
+  let succ d := PrimInt63.add d 1%uint63 in
   match c with
-  | K.Cast c _ t => S (size c + size t)
-  | K.Prod _ t u | K.Lambda _ t u => S (size t + size u)
-  | K.LetIn _ b t u => S (size b + size t + size u)
-  | K.App h args => S (size h + sizes args)
-  | K.Proj _ _ t => S (size t)
+  | K.Cast c _ t => succ (int_max (depth c) (depth t))
+  | K.Prod _ t u | K.Lambda _ t u => succ (int_max (depth t) (depth u))
+  | K.LetIn _ b t u => succ (int_max (depth b) (int_max (depth t) (depth u)))
+  | K.App h args => succ (int_max (depth h) (depths args))
+  | K.Proj _ _ t => succ (depth t)
   | K.Case _ _ params (_, p) _ iv c brs =>
-    S (sizes params + size p + match iv with Some iv => sizes iv | None => O end + size c
-       + fold_right (fun br n => size (snd br) + n) O brs)
-  | K.Fix _ _ _ tys bds | K.CoFix _ _ tys bds => S (sizes tys + sizes bds)
-  | K.Array _ elems def ty => S (sizes elems + size def + size ty)
-  | _ => 1
+    succ (int_max (depths params)
+           (int_max (depth p)
+              (int_max (match iv with Some iv => depths iv | None => 0%uint63 end)
+                 (int_max (depth c) (fold_right (fun br d => int_max (depth (snd br)) d) 0%uint63 brs)))))
+  | K.Fix _ _ _ tys bds | K.CoFix _ _ tys bds => succ (int_max (depths tys) (depths bds))
+  | K.Array _ elems def ty => succ (int_max (depths elems) (int_max (depth def) (depth ty)))
+  | _ => 1%uint63
   end.
+
+(** The fuel of the recursions on [c] *)
+Definition size (c : K.constr) : nat := nat_of_int (depth c).
 
 (** Inductive.abstract_constructor_type_relatively_to_inductive_types_context: the
     inductive types of the block [mind], of [ntyps] types, are replaced by the
@@ -750,6 +762,132 @@ End Declarations.
 
 (** The resolution of names by delta resolvers (kernel/mod_subst.ml) *)
 
+(** *** Lookups in Rocq's maps
+
+    The maps of the kernel's values are those of Rocq: the maps of module paths
+    (MPmap) are binary search trees ordered by [ModPath.compare], and the hash maps
+    of kernel names (KNmap, Cmap_env, Mindmap_env) map the hashes of the names
+    ([KerName.hash]) to maps of the names that have them. A name is looked up as Rocq
+    does: by its order in a map of module paths, and in the bucket of its hash in a
+    hash map. The hashes are those of Rocq's [Names] (clib/cString.ml, clib/hashset.ml,
+    kernel/names.ml), computed in the same arithmetic modulo 2^63. *)
+
+(** [CString.hash]: [h * 19 + c] for each character [c], from the first one, i.e. the
+    hash [H k] of the first [k] characters of [s] is [H (k - 1) * 19 + s.[k - 1]]. It is
+    a well-founded recursion on [k], whose proof of decrease is erased. The programs
+    compiled by CertiRocq inline [Fix] and [Fix_F] (CertiRocq Extract Inline): the
+    recursion is then a direct one, which allocates nothing (its depth is the length
+    of the string, that of a name). *)
+Lemma string_hash_decreases (k : int) :
+  PrimInt63.eqb k 0%uint63 = false ->
+  Z.to_nat (Uint63.to_Z (PrimInt63.sub k 1%uint63)) < Z.to_nat (Uint63.to_Z k).
+Proof.
+  intros E. apply Uint63.eqb_false_spec in E.
+  assert (Uint63.to_Z k <> 0%Z) by (intros H; apply E, Uint63.to_Z_inj; exact H).
+  rewrite Uint63Axioms.sub_spec, Uint63.to_Z_1, Z.mod_small by (generalize (Uint63.to_Z_bounded k); lia).
+  generalize (Uint63.to_Z_bounded k). lia.
+Qed.
+
+Definition string_hash_body (s : PrimString.string) (k : int)
+  (rec : forall k', ltof int (fun k => Z.to_nat (Uint63.to_Z k)) k' k -> int) : int :=
+  match PrimInt63.eqb k 0%uint63 as b return PrimInt63.eqb k 0%uint63 = b -> int with
+  | true => fun _ => 0%uint63
+  | false => fun E =>
+    let k' := PrimInt63.sub k 1%uint63 in
+    PrimInt63.add (PrimInt63.mul (rec k' (string_hash_decreases k E)) 19%uint63)
+      (PrimString.get s k')
+  end eq_refl.
+
+Definition string_hash (s : PrimString.string) : int :=
+  Fix (well_founded_ltof int (fun k => Z.to_nat (Uint63.to_Z k))) (fun _ => int)
+    (string_hash_body s) (PrimString.length s).
+
+(** [Hashset.Combine.combine] and [combinesmall] *)
+Definition hash_combine (x y : int) : int := PrimInt63.add (PrimInt63.mul x 65599%uint63) y.
+Definition hash_combinesmall (x y : int) : int := PrimInt63.add (PrimInt63.mul 7%uint63 x) y.
+
+(** [DirPath.hash]: from the innermost identifier *)
+Fixpoint dirpath_hash_aux (dp : K.dirpath) (h : int) : int :=
+  match dp with
+  | [] => h
+  | id :: dp => dirpath_hash_aux dp (hash_combine (string_hash id) h)
+  end.
+
+(** [MBId.hash], where [Int.hash i] is [i land 0x3FFFFFFF] *)
+Definition uid_hash (u : K.uid) : int :=
+  hash_combine (PrimInt63.land (K.uid_int u) 1073741823%uint63)
+    (hash_combine (string_hash (K.uid_id u)) (dirpath_hash_aux (K.uid_dp u) 0%uint63)).
+
+Fixpoint modpath_hash (mp : K.modpath) : int :=
+  match mp with
+  | K.MPfile dp => hash_combinesmall 1%uint63 (dirpath_hash_aux dp 0%uint63)
+  | K.MPbound u => hash_combinesmall 2%uint63 (uid_hash u)
+  | K.MPdot mp l => hash_combinesmall 3%uint63 (hash_combine (modpath_hash mp) (string_hash l))
+  end.
+
+(** [KerName.hash], the hash that [KerName.make] caches in the name *)
+Definition kername_hash (kn : K.kername) : int :=
+  PrimInt63.land (hash_combine (modpath_hash (K.kn_modpath kn)) (string_hash (K.kn_label kn)))
+    1073741823%uint63.
+
+(** [String.compare], [DirPath.compare], [MBId.compare] and [ModPath.compare]. The
+    integers of bound module identifiers are counters, nonnegative: [Int.compare]
+    orders them as the unsigned comparison does. *)
+Fixpoint dirpath_compare (dp dp' : K.dirpath) : comparison :=
+  match dp, dp' with
+  | [], [] => Eq
+  | [], _ :: _ => Lt
+  | _ :: _, [] => Gt
+  | id :: dp, id' :: dp' =>
+    match PrimString.compare id id' with Eq => dirpath_compare dp dp' | c => c end
+  end.
+
+Definition uid_compare (u u' : K.uid) : comparison :=
+  match PrimInt63.compare (K.uid_int u) (K.uid_int u') with
+  | Eq =>
+    match PrimString.compare (K.uid_id u) (K.uid_id u') with
+    | Eq => dirpath_compare (K.uid_dp u) (K.uid_dp u')
+    | c => c
+    end
+  | c => c
+  end.
+
+Fixpoint modpath_compare (mp mp' : K.modpath) : comparison :=
+  match mp, mp' with
+  | K.MPfile dp, K.MPfile dp' => dirpath_compare dp dp'
+  | K.MPbound u, K.MPbound u' => uid_compare u u'
+  | K.MPdot mp l, K.MPdot mp' l' =>
+    match PrimString.compare l l' with Eq => modpath_compare mp mp' | c => c end
+  | K.MPfile _, _ => Lt
+  | K.MPbound _, K.MPfile _ => Gt
+  | K.MPbound _, K.MPdot _ _ => Lt
+  | K.MPdot _ _, _ => Gt
+  end.
+
+(** [MPmap.find] *)
+Fixpoint mpmap_find {V} (mp : K.modpath) (m : K.omap K.modpath V) : option V :=
+  match m with
+  | K.MEmpty => None
+  | K.MNode l mp' v r =>
+    match modpath_compare mp mp' with
+    | Eq => Some v
+    | Lt => mpmap_find mp l
+    | Gt => mpmap_find mp r
+    end
+  end.
+
+(** The bucket of the hash [h] in a hash map ([Int.Map.find]): the hashes are
+    nonnegative, ordered as the unsigned comparison does *)
+Fixpoint hmap_bucket {K V} (h : int) (m : K.hmap K V) : K.omap K V :=
+  match m with
+  | K.MEmpty => K.MEmpty
+  | K.MNode l h' b r =>
+    if PrimInt63.ltb h h' then hmap_bucket h l
+    else if PrimInt63.ltb h' h then hmap_bucket h r
+    else b
+  end.
+
+(** A key of a bucket, all of whose keys have the same hash: few of them *)
 Fixpoint omap_find {K V} (eqb : K -> K -> bool) (k : K) (m : K.omap K V) : option V :=
   match m with
   | K.MEmpty => None
@@ -758,12 +896,16 @@ Fixpoint omap_find {K V} (eqb : K -> K -> bool) (k : K) (m : K.omap K V) : optio
     else match omap_find eqb k l with Some v => Some v | None => omap_find eqb k r end
   end.
 
-Definition hmap_find {K V} (eqb : K -> K -> bool) (k : K) (m : K.hmap K V) : option V :=
-  omap_fold (fun _ b acc => match acc with Some v => Some v | None => omap_find eqb k b end)
-    m None.
+(** [HMap.find], for the hash [h] of [k] *)
+Definition hmap_find {K V} (eqb : K -> K -> bool) (h : int) (k : K) (m : K.hmap K V)
+  : option V :=
+  omap_find eqb k (hmap_bucket h m).
+
+Definition knmap_find {V} (kn : K.kername) (m : K.hmap K.kername V) : option V :=
+  hmap_find kername_eqb (kername_hash kn) kn m.
 
 Definition find_mp (mp : K.modpath) (reso : K.delta_resolver) : option K.modpath :=
-  omap_find modpath_eqb mp (K.dr_mps reso).
+  mpmap_find mp (K.dr_mps reso).
 
 Fixpoint find_prefix_aux (reso : K.delta_resolver) (mp : K.modpath) : option K.modpath :=
   match find_mp mp reso with
@@ -780,7 +922,7 @@ Definition find_prefix (reso : K.delta_resolver) (mp : K.modpath) : K.modpath :=
 
 (** Mod_subst.kn_of_delta *)
 Definition kn_of_delta (reso : K.delta_resolver) (kn : K.kername) : K.kername :=
-  match hmap_find kername_eqb kn (K.dr_kns reso) with
+  match knmap_find kn (K.dr_kns reso) with
   | Some (K.Equiv kn') => kn'
   | Some (K.Inline _ (Some _)) => kn
   | _ => {| K.kn_modpath := find_prefix reso (K.kn_modpath kn); K.kn_label := K.kn_label kn |}
@@ -895,8 +1037,8 @@ Definition append_instance (u u' : K.instance) : K.instance := (fst u ++ fst u',
     applied to the variables of the section [ctx] they are abstracted over, and the
     variables of [ctx] are replaced by de Bruijn indices *)
 Definition expand_constr (ei : K.expand_info) (ctx : K.named_context) (c : K.constr) : K.constr :=
-  let find_const c := hmap_find kerpair_user_eqb c (fst ei) in
-  let find_mind m := hmap_find kerpair_user_eqb m (snd ei) in
+  let find_const c := hmap_find kerpair_user_eqb (kername_hash (user c)) c (fst ei) in
+  let find_mind m := hmap_find kerpair_user_eqb (kername_hash (user m)) m (snd ei) in
   let make_inst k (ri : list K.id) := map (fun n => K.Rel (PrimInt63.add k n)) (discharge_inst ctx ri) in
   let nri (ri : list K.id) := Uint63.of_Z (Z.of_nat (List.length ri)) in
   let succ k := PrimInt63.add k 1 in
@@ -990,7 +1132,7 @@ Definition cook_opaque (infos : list K.cooking_info) (c : K.constr) : K.constr :
 (** Mod_subst.subst_mp_opt: the substitution of the longest prefix of [mp] that is
     substituted, and its delta resolver *)
 Fixpoint subst_mp_opt (s : K.substitution) (mp : K.modpath) : option (K.modpath * K.delta_resolver) :=
-  match omap_find modpath_eqb mp s with
+  match mpmap_find mp s with
   | Some r => Some (K.dr_root r, r)
   | None =>
     match mp with
@@ -1009,7 +1151,11 @@ Definition subst_kerpair (s : K.substitution) (c : K.kerpair)
   let mpc := K.kn_modpath (canonical c) in
   let l := K.kn_label (user c) in
   let o1 := subst_mp_opt s mpu in
-  let o2 := if modpath_eqb mpu mpc then o1 else subst_mp_opt s mpc in
+  (* The names of [KSame] are the same: their module paths need no comparison *)
+  let o2 := match c with
+            | K.KSame _ => o1
+            | K.KDual _ _ => if modpath_eqb mpu mpc then o1 else subst_mp_opt s mpc
+            end in
   let dual :=
     match o1, o2 with
     | None, None => None
@@ -1025,7 +1171,7 @@ Definition subst_kerpair (s : K.substitution) (c : K.kerpair)
     let x := if isuser then knu else knc in
     let y := kn_of_delta r x in
     let knc' := if kername_eqb y x then knc else y in
-    let find kn := match hmap_find kername_eqb kn (K.dr_kns r) with
+    let find kn := match knmap_find kn (K.dr_kns r) with
                    | Some (K.Inline _ o) => Some o
                    | _ => None
                    end in

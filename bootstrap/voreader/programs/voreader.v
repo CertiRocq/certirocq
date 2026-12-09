@@ -11,6 +11,10 @@ From CertiRocq.VoReader Require Import IntMap Cursor Marshal VoFile Schema Schem
 From CertiRocq.VoReader Require Translate Library Libraries.
 From MetaRocq.Utils Require bytestring.
 Require asthash.
+
+(* Well-founded recursions (Fix) are loops once Fix and Fix_F are inlined: the functional
+   is then known, and its recursive calls are direct ones (Translate.string_hash) *)
+CertiRocq Extract Inline [ Corelib.Init.Wf.Fix, Corelib.Init.Wf.Fix_F ].
 Import ListNotations.
 
 Axiom read_file : PrimString.string -> list PrimString.string.
@@ -474,7 +478,7 @@ Fixpoint print_lines (l : list string) : unit :=
 
 (* The library and the table of opaque proofs of a .vo file *)
 Definition read_library : string -> option (compiled_library * opaque_table) :=
-  Libraries.parse read_file.
+  Libraries.parse read_file true.
 
 (* The translation of the libraries of the files [paths], each in the environment of
    those before it: the hash of each declaration of the last one *)
