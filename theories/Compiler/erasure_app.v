@@ -42,12 +42,12 @@ Proof.
 Qed.
 
 Lemma eval_strengthen {efl : EEnvFlags} (Σ Σ0 : global_context) t v :
-  has_tApp -> has_tCoFix = false -> has_tProj = false -> has_tLazy_Force = false ->
+  has_tApp -> has_tCoFix = false -> has_tProj = false ->
   wf_glob Σ -> extends Σ Σ0 ->
   wellformed Σ 0 t ->
   @EWcbvEval.eval final_wcbv_flags Σ0 t v -> @EWcbvEval.eval final_wcbv_flags Σ t v.
 Proof.
-  move=> happ hcofix hproj hlazy wf ex wft ev. move: wft.
+  move=> happ hcofix hproj wf ex wft ev. move: wft.
   have ewf := fun t v h => @EWcbvEval.eval_wellformed efl final_wcbv_flags Σ happ wf t v h.
   have nocofix : forall mfix idx args, wellformed Σ 0 (mkApps (tCoFix mfix idx) args) -> False.
   { move=> mfix idx args. rewrite wellformed_mkApps //= hcofix //. }
@@ -64,6 +64,12 @@ Proof.
            let e := fresh "e" in let w := fresh "w" in
            have e := IH H; have w := ewf _ _ H e; clear IH
        end.
+  (* force: the body of the lazy value is well-formed *)
+  all: try solve [eapply eval_force; [eassumption|]; apply IHev2;
+    match goal with h : is_true (wellformed _ 0 (tLazy _)) |- _ => move: h => /= /andP [] // end].
+  all: try solve [eapply eval_force_fix; [eassumption|eassumption|]; apply IHev2;
+    match goal with E : cunfold_fix _ _ = Some (_, tLazy _), h : is_true (wellformed _ 0 (tFix _ _)) |- _ =>
+      move: (wellformed_cunfold_fix _ _ _ _ h E) => /= /andP [] // end].
   all: try solve [exfalso; eauto].
   (* box *)
   all: try solve [eapply eval_box; eauto].
@@ -169,7 +175,7 @@ Section ErasureApp.
     destruct hev_er as [hev_er].
     destruct (erased_program_app s) as [heq hext]. rewrite heq in hev_er.
     constructor.
-    apply: (@eval_strengthen (certirocq_flags env_flags) _ _ _ _ _ _ _ _ (proj1 Hwf) hext _ hev_er) => //.
+    apply: (@eval_strengthen (certirocq_flags env_flags) _ _ _ _ _ _ _ (proj1 Hwf) hext _ hev_er) => //.
     cbn. by rewrite (proj2 Hwf) Hwf_str.
   Qed.
 

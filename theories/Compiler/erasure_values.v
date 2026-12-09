@@ -23,24 +23,19 @@ From CertiRocq Require Import metarocq_pipeline pipeline pipeline_correctness
 Import ListNotations.
 Import Transform.
 
-(** ** The λ□ optimisations that keep the values
+(** ** The λ□ optimisations
 
-    The common subexpression elimination of MetaRocq keeps the value of the program
-    ([cse_transformation] observes [v' = v]). The other optimisations change values that are
-    not first-order (for instance [lift_constants] replaces subterms of closures by constants),
-    up to relations of MetaRocq ([ESpecRel.gchain], [ELboxOptsSimStatic.obs],
-    [ELiftConstants.lift_rel]) for which there is no lemma yet that they keep the heads and
-    constructors of values: the results on the shape of values ([erased_value]) are stated
-    without them.
+    All the λ□ optimisations of MetaRocq keep the shape of values, so that the results on the
+    shape of values ([erased_value]) hold with any of them. The common subexpression
+    elimination keeps the value of the program ([cse_transformation] observes [v' = v]). The
+    specialization of instances relates the values by [ESpecRel.Gv] steps, which keep their
+    heads and constructors (see [betared_step]). The λ□ simplifications and the lifting of
+    constants change the values that are not first-order (for instance [lift_constants]
+    replaces subterms of closures by constants), but give values of the same shapes
+    ([EOptimizationsShape.vshape], see [vshape_step]).
 
-    The inlining of the recursors ([recursor_inlining.v]) is allowed too: as any inlining of
-    constants, it keeps the shape of values (see [inline_unboxed_step]). *)
-
-Definition cse_only (opts : LboxOptimizations) : Prop :=
-  let o := metarocq_optimizations opts in
-  Optimizations.specialize_instances o = false /\
-  Optimizations.lambdabox_simplifications o = ELboxOpts.no_lbox_opts /\
-  Optimizations.lift_constants o = false.
+    The inlining of the recursors ([recursor_inlining.v]) also keeps the shape of values, as any
+    inlining of constants (see [inline_unboxed_step]). *)
 
 (** ** Following values through passes *)
 
@@ -1681,6 +1676,57 @@ Proof.
     destruct h0; cbn in hh; try contradiction; inversion hh'; subst; cbn; trivial.
 Qed.
 
+(* The specialization of instances: a chain of [Gv] steps *)
+Lemma gchain_unboxed_step Σ0 v0 p p' v v' :
+  ESpecRel.gchain p p' v v' ->
+  vrel Σ0 (form_unboxed Σ0) (headed head_lazy) v0 v ->
+  vrel Σ0 (form_unboxed Σ0) (headed head_lazy) v0 v'.
+Proof.
+  induction 1 as [|p p' p'' v v' v'' _ hv _ IH]; intros h; [exact h|].
+  apply IH. exact (betared_step Σ0 _ _ v0 v v' h hv).
+Qed.
+
+(** *** The λ□ simplifications and the lifting of constants *)
+
+From MetaRocq.Erasure.Optimizations Require EOptimizationsShape.
+
+Lemma vshape_step Σ0 v0 v v' :
+  vrel Σ0 (form_unboxed Σ0) (headed head_lazy) v0 v -> EOptimizationsShape.vshape v v' ->
+  vrel Σ0 (form_unboxed Σ0) (headed head_lazy) v0 v'.
+Proof.
+  intros h hv.
+  apply (vrel_step Σ0 (form_unboxed Σ0) _ (headed head_lazy) _ EOptimizationsShape.vshape) with v;
+    [| | |exact h|exact hv].
+  - intros ind c params ts t t' _ _ [[ha ->]|[ha ->]] hs.
+    + exists [t']. split; [left; split; [exact ha|reflexivity]|]. now constructor.
+    + inversion hs; subst.
+      * exists ts. split; [right; split; [exact ha|reflexivity]|].
+        clear. induction ts; constructor; [apply EOptimizationsShape.vshape_refl|assumption].
+      * match goal with H : Forall2 _ ts ?l |- _ =>
+          exists l; split; [right; split; [exact ha|reflexivity]|exact H] end.
+      * match goal with H : context [EOptimizationsShape.same_head_kind] |- _ =>
+          cbn in H; discriminate H end.
+  - intros [[] p] t' hs; inversion hs; subst; trivial;
+      match goal with H : context [EOptimizationsShape.same_head_kind] |- _ =>
+        exfalso; revert H; cbn; destruct (EAstUtils.head t') => // end.
+  - intros t t' (h0 & args & -> & hh) hs.
+    have hna : ~~ EAst.isApp h0 by destruct h0; cbn in hh |- *; easy.
+    inversion hs; subst.
+    + exists h0, args. split; [reflexivity|exact hh].
+    + match goal with E : EAst.tConstruct _ _ _ = EAst.mkApps h0 args |- _ =>
+        have E' := f_equal EAstUtils.head (eq_sym E) end.
+      rewrite EAstUtils.head_mkApps_nApp // in E'. cbn in E'. subst h0. contradiction.
+    + match goal with H : context [EOptimizationsShape.same_head_kind] |- _ =>
+        rename H into hk end.
+      rewrite EAstUtils.head_mkApps_nApp // in hk.
+      exists (EAstUtils.head t'), (EAstUtils.spine t').
+      split; [now rewrite EAstUtils.mkApps_head_spine|].
+      destruct h0; cbn in hh; try contradiction; destruct (EAstUtils.head t'); cbn in hk |- *;
+        try discriminate; trivial.
+      all: repeat match goal with p : EPrimitive.prim_val _ |- _ => destruct p as [[] ?] end;
+        cbn in *; easy.
+Qed.
+
 (** ** The passes on programs *)
 
 From MetaRocq.ErasurePlugin.transforms Require RebuildWfEnv GuardedToUnguardedFix RemoveParams
@@ -1857,25 +1903,69 @@ Section Passes.
     (b = true -> sim tr S S) -> sim (@ETransform.optional_self_transform env term eval b tr) S S.
   Proof. destruct b; [intros h; exact (h eq_refl)|intros _; apply sim_skipped]. Qed.
 
+  Lemma sim_specialize :
+    sim EInstanceSpecialize.specialize_instances_transformation
+      (fun p v => st_unboxed v) (fun p v => st_unboxed v).
+  Proof.
+    apply sim_obseq. intros p pr v v' _ hP _ obs.
+    exact (gchain_unboxed_step Σ0 v0 _ _ v v' obs hP).
+  Qed.
+
+  Lemma sim_cse efl wfl :
+    sim (ECommonSubexpr.cse_transformation efl wfl)
+      (fun p v => st_unboxed v) (fun p v => st_unboxed v).
+  Proof. apply sim_obseq. intros p pr v v' _ hP _ obs. cbn in obs |- *. subst v'. exact hP. Qed.
+
+  Lemma sim_iota :
+    sim ELboxOptsWf.iota_transformation (fun p v => st_unboxed v) (fun p v => st_unboxed v).
+  Proof.
+    apply sim_obseq. intros p pr v v' ev hP ev' _.
+    exact (vshape_step Σ0 v0 v v' hP
+      (EOptimizationsShape.iota_shape p v v' pr (correctness _ p pr) ev ev')).
+  Qed.
+
+  Lemma sim_case_id :
+    sim ELboxOptsWf.case_id_transformation (fun p v => st_unboxed v) (fun p v => st_unboxed v).
+  Proof.
+    apply sim_obseq. intros p pr v v' ev hP ev' _.
+    exact (vshape_step Σ0 v0 v v' hP
+      (EOptimizationsShape.case_id_shape p v v' pr (correctness _ p pr) ev ev')).
+  Qed.
+
+  Lemma sim_lbox_opts o :
+    sim (ELboxOptsWf.lbox_opts_transformation o)
+      (fun p v => st_unboxed v) (fun p v => st_unboxed v).
+  Proof.
+    apply sim_obseq. intros p pr v v' ev hP ev' _.
+    exact (vshape_step Σ0 v0 v v' hP
+      (EOptimizationsShape.lbox_opts_shape o p v v' pr (correctness _ p pr) ev ev')).
+  Qed.
+
+  Lemma sim_lift_constants :
+    sim (ELiftConstants.lift_constants_transformation EExtraFlags.extra_env_flags
+           EImplementBox.block_wcbv_flags)
+      (fun p v => st_unboxed v) (fun p v => st_unboxed v).
+  Proof.
+    apply sim_obseq. intros p pr v v' _ hP ev' obs.
+    exact (vshape_step Σ0 v0 v v' hP
+      (EOptimizationsShape.lift_constants_shape p v v' (correctness _ p pr) ev' obs)).
+  Qed.
+
   Lemma sim_lbox_optimizations opts :
-    cse_only opts ->
     sim (Optimizations.optimize_transforms (certirocq_optimizations opts))
       (fun p v => st_unboxed v) (fun p v => st_unboxed v).
   Proof.
-    destruct opts as [[spec cse lbox lift ib il] rec]. intros (h1 & h2 & h3). cbn in h1, h2, h3.
-    subst spec lbox lift.
     rewrite /Optimizations.optimize_transforms. cbv zeta.
-    cbn [certirocq_optimizations metarocq_optimizations
-      Optimizations.specialize_instances Optimizations.common_subexpressions
-      Optimizations.lambdabox_simplifications Optimizations.lift_constants Optimizations.implement_boxes
-      Optimizations.implement_lazy_force ELboxOpts.no_lbox_opts ELboxOpts.lbox_iota ELboxOpts.lbox_case_id
-      ELboxOpts.any_lbox_opts ELboxOpts.without_case_id ELboxOpts.lbox_fix_eta ELboxOpts.lbox_case_fun
-      ELboxOpts.lbox_let_fun orb].
-    (* The skipped passes *)
-    repeat (eapply sim_compose; [|apply sim_skipped]).
-    eapply sim_compose; [apply sim_skipped|]. apply sim_optional => _.
-    (* The common subexpression elimination keeps the value *)
-    apply sim_obseq. intros p pr v v' _ hP _ obs. cbn in obs |- *. subst v'. exact hP.
+    cbn [certirocq_optimizations Optimizations.implement_boxes Optimizations.implement_lazy_force].
+    (* Boxes and lazy values are implemented later *)
+    eapply sim_compose; [|apply sim_skipped].
+    eapply sim_compose; [|apply sim_skipped].
+    eapply sim_compose; [|apply sim_optional => _; apply sim_lift_constants].
+    eapply sim_compose; [|apply sim_optional => _; apply sim_lbox_opts].
+    eapply sim_compose; [|apply sim_optional => _; apply sim_case_id].
+    eapply sim_compose; [|apply sim_optional => _; apply sim_iota].
+    eapply sim_compose; [|apply sim_optional => _; apply sim_cse].
+    apply sim_optional => _. apply sim_specialize.
   Qed.
 
   Lemma sim_lazy efl h1 h2 h3 h4 h5 b :
@@ -1946,18 +2036,18 @@ Section Passes.
   Qed.
 
   Lemma sim_post econf opts :
-    inductives_extraction (enable_unsafe econf) = false -> cse_only opts ->
+    inductives_extraction (enable_unsafe econf) = false ->
     sim (certirocq_post_metarocq_pipeline econf opts)
       (fun p v => st_lazy p.1 v) (fun p v => st_fun v).
   Proof.
-    destruct econf as [[? extr ?] ? ? ? ? ?]. intros hunsafe hopts. cbn in hunsafe. subst extr.
+    destruct econf as [[? extr ?] ? ? ? ? ?]. intros hunsafe. cbn in hunsafe. subst extr.
     rewrite /certirocq_post_metarocq_pipeline. cbv zeta.
     cbn [Erasure.no_unsafe_passes Erasure.make_unsafe_passes Erasure.betared
       Erasure.inductives_extraction Erasure.enable_unsafe].
     eapply sim_compose; [|apply sim_box].
     eapply sim_compose; [|apply sim_lazy].
     eapply sim_compose; [|apply sim_consts].
-    eapply sim_compose; [|apply sim_lbox_optimizations; exact hopts].
+    eapply sim_compose; [|apply sim_lbox_optimizations].
     eapply sim_compose; [|apply sim_betared].
     eapply sim_compose; [|apply sim_betared].
     eapply sim_compose; [|apply sim_optional => _; apply sim_recursors].
@@ -2056,12 +2146,11 @@ Section Passes.
   Lemma sim_erasure_pipeline econf opts :
     ∥ WcbvEval.value Σ0 v0 ∥ ->
     enable_typed_erasure econf = false -> inductives_extraction (enable_unsafe econf) = false ->
-    cse_only opts ->
     sim (erasure_pipeline econf opts)
       (fun p v => p.1 = [] /\ p.2.1 = Σ0 /\ v = v0) (fun p v => st_fun v).
   Proof.
-    intros hv0 ht hu hopts. rewrite /certirocq_erasure_pipeline ht.
-    eapply sim_compose; [|apply sim_post; [exact hu|exact hopts]].
+    intros hv0 ht hu. rewrite /certirocq_erasure_pipeline ht.
+    eapply sim_compose; [|apply sim_post; exact hu].
     rewrite /Erasure.erasure_pipeline_mapping.
     eapply sim_compose; [|apply sim_lbox_eta_mapping; exact hv0].
     apply sim_template_to_pcuic.
@@ -2076,17 +2165,16 @@ Theorem erased_value (o : Options) (p : Ast.Env.program) hwt hmap v0 :
   enable_typed_erasure (erasure_config o) = false ->
   inductives_extraction (enable_unsafe (erasure_config o)) = false ->
   Pipeline_utils.inductives_mapping o = [] ->
-  cse_only (lbox_optimizations o) ->
   eval_template_program_mapping (Pipeline_utils.inductives_mapping o, p) v0 ->
   exists v, eval_eprogram final_wcbv_flags (erased_program o p hwt hmap) v /\
     vrel p.1 (form_unboxed p.1) (headed head_fun) v0 v.
 Proof.
-  intros ht hu hm hopts hev.
+  intros ht hu hm hev.
   have pr := erasure_pipeline_pre (erasure_config o) (lbox_optimizations o) _ p hmap hwt.
   rewrite /erased_program (erase_program_run _ _ _ _ _ _ pr).
   move: pr hev. rewrite hm => pr hev.
   have hv0 : ∥ WcbvEval.value p.1 v0 ∥.
   { destruct hev as [ev]. sq. exact (WcbvEval.eval_to_value _ _ _ ev). }
-  exact (sim_erasure_pipeline p.1 v0 _ _ hv0 ht hu hopts ([], p) pr v0 hev
+  exact (sim_erasure_pipeline p.1 v0 _ _ hv0 ht hu ([], p) pr v0 hev
     (conj eq_refl (conj eq_refl eq_refl))).
 Qed.

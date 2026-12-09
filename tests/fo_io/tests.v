@@ -131,6 +131,12 @@ Check eq_refl : print_list print_nat [0; 2] = "(cons O (cons (S (S O)) nil))".
 Check eq_refl : print_list print_nat (lrev [0; 2]) = "(cons (S (S (S O))) (cons (S O) nil))".
 
 CertiRocq CompileIO --output "lrev" lrev.
+(** With all the λ□ optimisations, which [certirocq_fo_io] covers too *)
+CertiRocq CompileIO --lbox-opt all --output "lrev_lbox" lrev.
+CertiRocq CompileIO --lbox-opt all --output "mirror_lbox" mirror.
+(** With the λANF optimisations of -O 2, and with the λ□ ones too *)
+CertiRocq CompileIO -O 2 --output "lrev_O2" lrev.
+CertiRocq CompileIO -O 2 --lbox-opt all --output "lrev_O2lbox" lrev.
 
 (** 6. [prod] *)
 

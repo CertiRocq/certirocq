@@ -8,7 +8,7 @@ From MetaRocq.Template Require Ast WcbvEval Typing TemplateProgram.
 From MetaRocq.Erasure Require Import EAst EWellformed EProgram EGlobalEnv.
 From Equations Require Import Equations.
 From MetaRocq.Erasure Require EAstUtils ELiftSubst ECSubst EWcbvEval EFirstorder EInduction
-  EUnboxing EConstantsToValues EImplementLazyForce EImplementBox ECoInductiveToInductive.
+  EUnboxing EConstantsToValues EImplementLazyForce EImplementBox ECoInductiveToInductive EInlining.
 From MetaRocq.ErasurePlugin Require ErasureCorrectness ErasureFirstorder ErasureFirstorderGen.
 From MetaRocq.PCUIC Require PCUICFirstorderGen.
 From MetaRocq.PCUIC Require PCUICAst PCUICEtaExpand.
@@ -18,13 +18,15 @@ From MetaRocq.TemplatePCUIC Require TemplateToPCUIC TemplateToPCUICCorrectness
   TemplateToPCUICWcbvEval.
 From MetaRocq.Template Require TypingWf.
 From MetaRocq.Erasure Require Extract.
-From MetaRocq.Erasure.Optimizations Require ESpecRel EBetaCorrect.
+From MetaRocq.Erasure.Optimizations Require ESpecRel EBetaCorrect EOptimizationsFirstorder
+  EOptimizationsShape EOptimizationsApp EInstanceSpecialize ECommonSubexpr ELboxOpts ELboxOptsWf
+  ELboxOptsSimStatic ELiftConstants.
 From MetaRocq.ErasurePlugin Require Import Erasure.
 From CertiRocq.LambdaBox_to_LambdaANF Require Import common fuel_sem anf_convert_env anf_correct
   anf_toplevel.
 From CertiRocq.Compiler Require Import erasure_guard.
 From CertiRocq.Compiler Require Import metarocq_pipeline pipeline correctness pipeline_correctness
-  erasure_app fo_sig fo_table fo_sorted_gen erasure_fo_syntactic.
+  erasure_app fo_sig fo_table fo_sorted_gen erasure_fo_syntactic recursor_inlining.
 
 Import ListNotations.
 Open Scope bs_scope.
@@ -180,77 +182,6 @@ Qed.
 Lemma betared_env_map Σ : EBeta.betared_env Σ = map (on_snd EBeta.betared_in_decl) Σ.
 Proof. rewrite /EBeta.betared_env. apply: map_ext => -[]. reflexivity. Qed.
 
-(** Without optimisations, the block of the λ□ optimisations keeps the value *)
-Lemma no_optimizations_obseq p pr p' v v' :
-  Transform.obseq (Optimizations.optimize_transforms (certirocq_optimizations no_lbox_optimizations))
-    p pr p' v v' -> v' = v.
-Proof.
-  rewrite /Optimizations.optimize_transforms. cbv zeta. intros obs.
-  repeat (apply ErasureFirstorder.obseq_compose_inv in obs as (? & obs & ?)).
-  cbn [Transform.obseq ETransform.optional_self_transform certirocq_optimizations
-       no_lbox_optimizations metarocq_optimizations Optimizations.no_optimizations
-       Optimizations.specialize_instances Optimizations.common_subexpressions
-       Optimizations.lambdabox_simplifications Optimizations.lift_constants
-       Optimizations.implement_boxes Optimizations.implement_lazy_force
-       ELboxOpts.no_lbox_opts ELboxOpts.lbox_iota ELboxOpts.lbox_case_id ELboxOpts.any_lbox_opts
-       ELboxOpts.without_case_id ELboxOpts.lbox_fix_eta ELboxOpts.lbox_case_fun
-       ELboxOpts.lbox_let_fun orb] in *.
-  by subst.
-Qed.
-
-(** [post_pipeline_firstorder] for values related to trees with erased fields. *)
-Lemma post_pipeline_erel econf (p : eprogram) pr p' C s v v' :
-  inductives_extraction (enable_unsafe econf) = false ->
-  fo_erel_block C s v ->
-  Transform.obseq (certirocq_post_metarocq_pipeline econf no_lbox_optimizations) p pr p' v v' ->
-  fo_erel_block C (unbox_fo (Transform.transform (certirocq_post_metarocq_pipeline econf no_lbox_optimizations) p pr).1 s) v'.
-Proof.
-  destruct econf as [[? extr ?] ? ? ? ? ?]. intros hunsafe hrel. cbn in hunsafe. subst extr.
-  unfold certirocq_post_metarocq_pipeline in pr |- *.
-  intros obs.
-  repeat (apply ErasureFirstorder.obseq_compose_inv in obs as (? & obs & ?)).
-  match goal with H : Transform.obseq (Optimizations.optimize_transforms _) _ _ _ _ _ |- _ =>
-    apply no_optimizations_obseq in H end.
-  cbn [Transform.obseq RebuildWfEnv.rebuild_wf_env_transform
-       CoInductiveToInductive.coinductive_to_inductive_transformation Unboxing.unbox_transformation
-       no_lbox_optimizations inline_recursors
-       ETransform.optional_self_transform ConstsToValues.consts_to_values_transformation
-       ImplementLazyForce.implement_lazy_force_transformation
-       ImplementBox.implement_box_transformation EBetaCorrect.betared_transformation
-       EBetaCorrect.betared_rel Erasure.no_unsafe_passes Erasure.make_unsafe_passes
-       Erasure.inductives_extraction Erasure.betared Erasure.enable_unsafe] in *.
-  subst.
-  (* The two β-reductions relate the values by [Gv] *)
-  repeat match goal with H : EBetaCorrect.betared_rel _ _ _ _ |- _ =>
-    unfold EBetaCorrect.betared_rel in H end.
-  match goal with H : ESpecRel.Gv _ _ (EUnboxing.unbox ?Σm ?w) ?w1 |- _ =>
-    have hu1 := fo_erel_block_Gv _ _ _ _ _ _ (fo_erel_block_unbox Σm C s w hrel) H;
-    match goal with H' : ESpecRel.Gv _ _ w1 _ |- _ =>
-      have hu := fo_erel_block_Gv _ _ _ _ _ _ hu1 H' end end.
-  erewrite unbox_fo_ext_erel; last exact: hrel.
-  - apply: fo_erel_block_map; first by move=> *; simp implement_box; rewrite ?map_InP_spec.
-    apply: fo_erel_block_map; first by move=> *; simp implement_lazy_force; rewrite ?map_InP_spec.
-    apply: fo_erel_block_map; first by move=> *; reflexivity.
-    exact: hu.
-  - move=> ind c.
-    cbn [Transform.transform Transform.compose Transform.run Transform.time fst
-         ImplementBox.implement_box_transformation ImplementLazyForce.implement_lazy_force_transformation
-         ConstsToValues.consts_to_values_transformation
-         Unboxing.unbox_transformation EImplementBox.implement_box_program
-         EImplementLazyForce.implement_lazy_force_program
-         EConstantsToValues.consts_to_values_program EUnboxing.unbox_program
-         EBetaCorrect.betared_transformation EBeta.betared_program].
-    rewrite /EImplementBox.implement_box_env
-      (ErasureFirstorder.is_unboxable_ctor_map EImplementBox.implement_box_decl); [|by case].
-    rewrite /EImplementLazyForce.implement_lazy_force_env
-      (ErasureFirstorder.is_unboxable_ctor_map EImplementLazyForce.implement_lazy_force_decl); [|by case].
-    rewrite ErasureFirstorder.is_unboxable_ctor_consts_to_values.
-    rewrite /EBeta.betared_program /= !betared_env_map
-      !(ErasureFirstorder.is_unboxable_ctor_map EBeta.betared_in_decl); [|by case..].
-    rewrite /EUnboxing.unbox_env (ErasureFirstorder.is_unboxable_ctor_map (EUnboxing.unbox_decl _)); [|by case].
-    reflexivity.
-Qed.
-
 (** ** Trees with erased leaves through the post-passes *)
 
 Inductive bblock (Σ : global_context) : term -> Prop :=
@@ -352,184 +283,7 @@ Proof.
   case: is_unboxable_ctor => //. case: args hP => [|a [|]] hP //. by inversion hP.
 Qed.
 
-Lemma unbox_fo_extends_bblock Σ Σ0 t :
-  extends Σ Σ0 -> bblock Σ t -> unbox_fo Σ0 t = unbox_fo Σ t.
-Proof.
-  move=> ex. move: t. apply: (bblock_elim Σ (fun t => unbox_fo Σ0 t = unbox_fo Σ t)) => // i n args hl _ hP.
-  have hu : is_unboxable_ctor Σ0 i n = is_unboxable_ctor Σ i n.
-  { case: n hl => [|n] hl //=.
-    by rewrite (extends_lookup_constructor_inv _ _ _ _ ex (fo_block_lookup _ _ _ _ hl)). }
-  have hm : map (unbox_fo Σ0) args = map (unbox_fo Σ) args.
-  { elim: hP => //= x l -> _ ->. done. }
-  rewrite /= hu hm. case: is_unboxable_ctor => //. case: args hP {hl hm} => [|x [|y l]] hP //.
-  by inversion hP.
-Qed.
-
-(** ** The CertiRocq post-passes on an application *)
-
-Lemma extends_map_snd (f : global_decl -> global_decl) Σ Σ0 :
-  extends Σ Σ0 -> extends (map (on_snd f) Σ) (map (on_snd f) Σ0).
-Proof.
-  move=> ex kn d. rewrite !ECoInductiveToInductive.lookup_env_map_snd.
-  case h: (lookup_env Σ kn) => [d0|] //= [<-]. by rewrite (ex _ _ h).
-Qed.
-
-(** The post-MetaRocq passes on an application [q0.2 u] of a function to a first-order tree
-    [u] with erased leaves: the transformed function applied to the unboxed tree evaluates to a
-    value related to the tree [s] that the value of [q] is related to. The β-reductions may
-    reduce the application in the transformed program, so this goes through their simulation
-    [ESpecRel.G_simulation], not through the transformed program. *)
-Lemma post_app_eval econf (q q0 : eprogram) pr pr0 u C s v :
-  inductives_extraction (enable_unsafe econf) = false ->
-  q.2 = EAst.tApp q0.2 u -> extends q0.1 q.1 -> bblock q0.1 u ->
-  eval_eprogram final_wcbv_flags q v -> fo_erel_block C s v ->
-  let P := certirocq_post_metarocq_pipeline econf no_lbox_optimizations in
-  extends (Transform.transform P q0 pr0).1 (Transform.transform P q pr).1 /\
-  exists v', ∥ @EWcbvEval.eval final_wcbv_flags (Transform.transform P q pr).1
-      (EAst.tApp (Transform.transform P q0 pr0).2
-        (EImplementBox.implement_box (unbox_fo (Transform.transform P q0 pr0).1 u))) v' ∥ /\
-    fo_erel_block C (unbox_fo (Transform.transform P q pr).1 s) v'.
-Proof.
-  destruct econf as [[? extr ?] ? ? ? ? ?]. move=> hunsafe. cbn in hunsafe. subst extr.
-  move=> heq hext hu ev hrel P.
-  move: pr pr0 heq hext hu ev. case: q => Σ t. case: q0 => Σ0 t0.
-  cbn [fst snd] => pr pr0 heq hext hu ev. subst t.
-  pose efl' := CoInductiveToInductive.efl_coind_to_ind (EConstructorsAsBlocks.switch_cstr_as_blocks
-    (EInlineProjections.disable_projections_env_flag (ERemoveParams.switch_no_params all_env_flags))).
-  pose F := fun p : eprogram_env => EImplementBox.implement_box_program (EImplementLazyForce.implement_lazy_force_program
-      (EConstantsToValues.consts_to_values_program (EBeta.betared_program (EBeta.betared_program
-        (EUnboxing.unbox_program p))))).
-  (* The pipeline, without unfolding it in the goal *)
-  have hP : forall Σ1 t1 (pr1 : Transform.pre P (Σ1, t1)), exists h : wf_eprogram efl' (Σ1, t1),
-    Transform.transform P (Σ1, t1) pr1 = F (RebuildWfEnv.rebuild_wf_env (Σ1, t1) h).
-  { move=> Σ1 t1 pr1. exists (proj1 pr1). reflexivity. }
-  have [h hq] := hP _ _ pr. have [h0 hq0] := hP _ _ pr0. rewrite hq hq0.
-  clear hq hq0 hP pr pr0 P.
-  have [[hwf hwft] _] := (conj h I). have [[hwf0 hwft0] _] := (conj h0 I).
-  cbn [RebuildWfEnv.rebuild_wf_env].
-  rewrite /RebuildWfEnv.rebuild_wf_env /F.
-  cbn [fst snd EUnboxing.unbox_program EBeta.betared_program EConstantsToValues.consts_to_values_program
-    EImplementLazyForce.implement_lazy_force_program EImplementBox.implement_box_program] in *.
-  set Σm := EEnvMap.GlobalContextMap.make Σ _. set Σm0 := EEnvMap.GlobalContextMap.make Σ0 _.
-  have hextu := EUnboxing.unbox_extends efl' final_wcbv_flags Σm0 Σm hwf0 hwf hext.
-  split.
-  { rewrite /EImplementBox.implement_box_env /EImplementLazyForce.implement_lazy_force_env.
-    apply: extends_map_snd. apply: extends_map_snd. apply: EConstantsToValues.consts_to_values_extends.
-    apply: EBetaCorrect.extends_betared_env. apply: EBetaCorrect.extends_betared_env. exact: hextu. }
-  (* Unboxing *)
-  have hevA := EUnboxing.unbox_pres efl' final_wcbv_flags (Σm, tApp t0 u) v eq_refl eq_refl eq_refl eq_refl eq_refl h ev.
-  have hwfA := EUnboxing.wf_unboxing efl' final_wcbv_flags (Σm, tApp t0 u) eq_refl h.
-  move: hevA hwfA. cbn [EUnboxing.unbox_program fst snd]. move=> hevA hwfA.
-  have hub : EUnboxing.unbox Σm (tApp t0 u) = tApp (EUnboxing.unbox Σm t0) (EUnboxing.unbox Σm u) by simp unbox.
-  move: hevA hwfA. rewrite /EUnboxing.unbox_program. cbn [fst snd]. rewrite hub => hevA hwfA.
-  have huA : EUnboxing.unbox Σm u = unbox_fo Σ u := unbox_bblock Σm Σ0 u hu.
-  have htA : EUnboxing.unbox Σm t0 = EUnboxing.unbox Σm0 t0 :=
-    EUnboxing.unbox_extends_eq efl' final_wcbv_flags Σm0 Σm 0 t0 hwf0 hwf hwft0 hext.
-  rewrite -htA.
-  set ΣA := EUnboxing.unbox_env Σm in hevA hwfA *. set tA := EUnboxing.unbox Σm t0 in hevA hwfA *.
-  set uA := EUnboxing.unbox Σm u in hevA hwfA huA *.
-  (* The β-reductions, twice: they fix the tree [uA], and are simulated by [ESpecRel.G] *)
-  have hbr : forall Σw t, bblock Σw t -> EBeta.betared t = t.
-  { move=> Σw. apply: (bblock_elim Σw (fun t => EBeta.betared t = t)) => // i n args _ _ hP.
-    rewrite /EBeta.betared /=. f_equal. elim: hP => //= x l hx _ IH. rewrite /EBeta.betared in hx.
-    by rewrite hx IH. }
-  have hbu : bblock Σ0 uA by rewrite huA; exact: unbox_fo_bblock _ Σ _ hu.
-  have hbrA := hbr _ _ hbu.
-  move: (hwfA) => [hwfΣA]. cbn [fst snd wellformed] => /andP [/andP [_ wtA] wuA].
-  have hG : forall Σa Σb (t : term), wellformed (efl := efl') Σa 0 t -> ESpecRel.G Σa Σb t (EBeta.betared t).
-  { move=> Σa Σb t ht. apply: EBetaCorrect.G_betared. exact: ESpecRel.wellformed_fix_ok ht. }
-  have hwf1 := @EBetaCorrect.betared_program_wf efl' eq_refl _ hwfA.
-  have [hc1 hc1' hind1 hcst1 hclo1 _] := @EBetaCorrect.betared_program_gstage efl' eq_refl _ hwfA.
-  move: hc1 hc1' hind1 hcst1 hclo1. cbn [fst snd EBeta.betared_program] => hc1 hc1' hind1 hcst1 hclo1.
-  have hG1 : ESpecRel.G ΣA (EBeta.betared_env ΣA) (tApp tA uA) (tApp (EBeta.betared tA) uA).
-  { apply: ESpecRel.G_s. apply: ESpecRel.Gs_app; first exact: hG wtA.
-    rewrite -{2}hbrA. exact: hG wuA. }
-  move: hevA => [evA].
-  have [v1 [[ev1] hv1]] := ESpecRel.G_simulation _ _ hc1 hc1' hind1 hcst1 _ _ _ hclo1 hG1 evA.
-  have hbwf : forall Σa t, wf_glob (efl := efl') Σa -> wellformed (efl := efl') Σa 0 t ->
-    wf_glob (efl := efl') (EBeta.betared_env Σa) /\ wellformed (efl := efl') (EBeta.betared_env Σa) 0 (EBeta.betared t).
-  { move=> Σa t hg ht. have [] := @EBetaCorrect.betared_program_wf efl' eq_refl (Σa, t) (conj hg ht). by split. }
-  have [hwfΣ1 wtA1] := hbwf _ _ hwfΣA wtA.
-  have [_ wuA1] := hbwf _ _ hwfΣA wuA. rewrite hbrA in wuA1.
-  have hwfp1 : wf_eprogram efl' (EBeta.betared_env ΣA, tApp (EBeta.betared tA) uA).
-  { split; [exact: hwfΣ1|]. exact: EBetaCorrect.wf_tApp. }
-  have [hc2 hc2' hind2 hcst2 hclo2 _] := @EBetaCorrect.betared_program_gstage efl' eq_refl _ hwfp1.
-  move: hc2 hc2' hind2 hcst2 hclo2. cbn [fst snd EBeta.betared_program] => hc2 hc2' hind2 hcst2 hclo2.
-  have hG2 : ESpecRel.G (EBeta.betared_env ΣA) (EBeta.betared_env (EBeta.betared_env ΣA))
-    (tApp (EBeta.betared tA) uA) (tApp (EBeta.betared (EBeta.betared tA)) uA).
-  { apply: ESpecRel.G_s. apply: ESpecRel.Gs_app; first exact: hG wtA1.
-    rewrite -{2}hbrA. exact: hG wuA1. }
-  have [v2 [[ev2] hv2]] := ESpecRel.G_simulation _ _ hc2 hc2' hind2 hcst2 _ _ _ hclo2 hG2 ev1.
-  have [hwfΣ2 wtA2] := hbwf _ _ hwfΣ1 wtA1.
-  have [_ wuA2] := hbwf _ _ hwfΣ1 wuA1. rewrite hbrA in wuA2.
-  have hwfS : wf_eprogram efl' (EBeta.betared_env (EBeta.betared_env ΣA), tApp (EBeta.betared (EBeta.betared tA)) uA).
-  { split; [exact: hwfΣ2|]. exact: EBetaCorrect.wf_tApp. }
-  (* The constants to values, the implementation of lazy/force and of boxes: their values are
-     the images of the values *)
-  set pS := (_, tApp (EBeta.betared (EBeta.betared tA)) uA) in hwfS.
-  pose Ct := ConstsToValues.consts_to_values_transformation efl' final_wcbv_flags eq_refl eq_refl eq_refl.
-  pose Lt := ImplementLazyForce.implement_lazy_force_transformation efl' eq_refl eq_refl eq_refl eq_refl eq_refl true.
-  pose Bt := ImplementBox.implement_box_transformation (EImplementLazyForce.switch_off_thunk efl')
-    eq_refl eq_refl eq_refl eq_refl eq_refl true.
-  have [v3 [ev3 e3]] := Transform.preservation Ct pS v2 hwfS (sq ev2).
-  have hL := Transform.correctness Ct pS hwfS.
-  have [v4 [ev4 e4]] := Transform.preservation Lt _ v3 hL ev3.
-  have hB := Transform.correctness Lt _ hL.
-  have [v5 [ev5 e5]] := Transform.preservation Bt _ v4 hB ev4.
-  have {}e3 : v3 = EConstantsToValues.consts_to_values v2 := e3.
-  have {}e4 : v4 = EImplementLazyForce.implement_lazy_force v3 := e4.
-  have {}e5 : v5 = EImplementBox.implement_box v4 := e5.
-  subst v3 v4 v5.
-  exists (EImplementBox.implement_box (EImplementLazyForce.implement_lazy_force (EConstantsToValues.consts_to_values v2))).
-  split.
-  - move: ev5 => [ev5].
-    have {}ev5 : EWcbvEval.eval (wfl := final_wcbv_flags)
-      (EImplementBox.implement_box_env (EImplementLazyForce.implement_lazy_force_env
-        (EConstantsToValues.consts_to_values_env (EBeta.betared_env (EBeta.betared_env ΣA)))))
-      (EImplementBox.implement_box (EImplementLazyForce.implement_lazy_force
-        (EConstantsToValues.consts_to_values (tApp (EBeta.betared (EBeta.betared tA)) uA))))
-      (EImplementBox.implement_box (EImplementLazyForce.implement_lazy_force
-        (EConstantsToValues.consts_to_values v2))) := ev5.
-    constructor.
-    have hlf a b : EImplementLazyForce.implement_lazy_force (EAst.tApp a b) =
-      EAst.tApp (EImplementLazyForce.implement_lazy_force a) (EImplementLazyForce.implement_lazy_force b)
-      by simp implement_lazy_force.
-    have hbx a b : EImplementBox.implement_box (EAst.tApp a b) =
-      EAst.tApp (EImplementBox.implement_box a) (EImplementBox.implement_box b)
-      by simp implement_box.
-    have hct a b : EConstantsToValues.consts_to_values (EAst.tApp a b) =
-      EAst.tApp (EConstantsToValues.consts_to_values a) (EConstantsToValues.consts_to_values b) by [].
-    rewrite hct hlf hbx in ev5.
-    rewrite (consts_to_values_bblock _ _ hbu) (implement_lazy_force_bblock _ _ hbu) huA in ev5.
-    rewrite (unbox_fo_extends_bblock _ _ _ hext hu) in ev5.
-    move: ev5. congr (EWcbvEval.eval _ (tApp _ (EImplementBox.implement_box _)) _).
-    apply: (unbox_fo_ext_bblock _ _ Σ0) => // ind c.
-    rewrite /EImplementBox.implement_box_env
-      (ErasureFirstorder.is_unboxable_ctor_map EImplementBox.implement_box_decl); [|by case].
-    rewrite /EImplementLazyForce.implement_lazy_force_env
-      (ErasureFirstorder.is_unboxable_ctor_map EImplementLazyForce.implement_lazy_force_decl); [|by case].
-    rewrite ErasureFirstorder.is_unboxable_ctor_consts_to_values.
-    rewrite !betared_env_map !(ErasureFirstorder.is_unboxable_ctor_map EBeta.betared_in_decl); [|by case..].
-    rewrite /EUnboxing.unbox_env (ErasureFirstorder.is_unboxable_ctor_map (EUnboxing.unbox_decl _)); [|by case].
-    reflexivity.
-  - have hu1 := fo_erel_block_Gv _ _ _ _ _ _ (fo_erel_block_unbox Σm C s v hrel) hv1.
-    have hu2 := fo_erel_block_Gv _ _ _ _ _ _ hu1 hv2.
-    erewrite unbox_fo_ext_erel; last exact: hrel.
-    + apply: fo_erel_block_map; first by move=> *; simp implement_box; rewrite ?map_InP_spec.
-      apply: fo_erel_block_map; first by move=> *; simp implement_lazy_force; rewrite ?map_InP_spec.
-      apply: fo_erel_block_map; first by move=> *; reflexivity.
-      exact: hu2.
-    + move=> ind c.
-      rewrite /EImplementBox.implement_box_env
-        (ErasureFirstorder.is_unboxable_ctor_map EImplementBox.implement_box_decl); [|by case].
-      rewrite /EImplementLazyForce.implement_lazy_force_env
-        (ErasureFirstorder.is_unboxable_ctor_map EImplementLazyForce.implement_lazy_force_decl); [|by case].
-      rewrite ErasureFirstorder.is_unboxable_ctor_consts_to_values.
-      rewrite !betared_env_map !(ErasureFirstorder.is_unboxable_ctor_map EBeta.betared_in_decl); [|by case..].
-      rewrite /ΣA /EUnboxing.unbox_env (ErasureFirstorder.is_unboxable_ctor_map (EUnboxing.unbox_decl _)); [|by case].
-      reflexivity.
-Qed.
-
+(** ** Lookups in mapped environments *)
 
 Definition ind_of (d : global_decl) : option mutual_inductive_body :=
   match d with InductiveDecl m => Some m | _ => None end.
@@ -571,41 +325,522 @@ Proof.
     apply/forallb_forall => x /in_map_iff [y [<- hy]]. by move/Forall_forall: hP; apply.
 Qed.
 
+(** ** The λ□ optimisations on an application *)
+
+Section AppOpts.
+
+(** Environments with the same inductive types *)
+Definition same_minds (Σ Σ' : global_context) : Prop :=
+  forall kn, lookup_minductive Σ' kn = lookup_minductive Σ kn.
+
+Lemma same_minds_refl Σ : same_minds Σ Σ.
+Proof. by move=> kn. Qed.
+
+Lemma same_minds_trans Σ Σ' Σ'' : same_minds Σ Σ' -> same_minds Σ' Σ'' -> same_minds Σ Σ''.
+Proof. move=> h h' kn. by rewrite h' h. Qed.
+
+Lemma same_minds_lcpa Σ Σ' i n : same_minds Σ Σ' ->
+  lookup_constructor_pars_args Σ' i n = lookup_constructor_pars_args Σ i n.
+Proof. move=> h. by rewrite /lookup_constructor_pars_args /lookup_constructor /lookup_inductive h. Qed.
+
+Lemma same_minds_unboxable Σ Σ' ind c : same_minds Σ Σ' ->
+  is_unboxable_ctor Σ' ind c = is_unboxable_ctor Σ ind c.
+Proof. move=> h. case: c => [|c] //=. by rewrite /lookup_constructor /lookup_inductive h. Qed.
+
+Lemma same_minds_map_snd (f : global_decl -> global_decl) Σ :
+  (forall d, ind_of (f d) = ind_of d) -> same_minds Σ (map (on_snd f) Σ).
+Proof.
+  move=> hf kn. rewrite /lookup_minductive ECoInductiveToInductive.lookup_env_map_snd.
+  case: (lookup_env Σ kn) => [d|] //=. move: (hf d). by case: (f d); case: d => //= ? ? [->].
+Qed.
+
+Lemma bblock_same_minds Σ Σ' t : same_minds Σ Σ' -> bblock Σ t -> bblock Σ' t.
+Proof.
+  move=> hs. apply: bblock_ext => i n. by rewrite (same_minds_lcpa _ _ _ _ hs).
+Qed.
+
+Lemma bblock_wf {efl : EEnvFlags} Σ k t :
+  has_tBox -> has_tConstruct -> cstr_as_blocks -> bblock Σ t -> wellformed Σ k t.
+Proof.
+  move=> hb hc hbl. move: t. apply: (bblock_elim Σ (fun t => wellformed Σ k t)).
+  - by rewrite /= hb.
+  - move=> i n args hl' _ hP. rewrite /= hc hbl hl' (fo_block_lookup _ _ _ _ hl') /= eqb_refl /=.
+    apply/forallb_forall => x hx. by move/Forall_forall: hP; apply.
+Qed.
+
+Lemma bblock_wf_extra Σ t : bblock Σ t -> wellformed (efl := EExtraFlags.extra_env_flags) Σ 0 t.
+Proof. exact: bblock_wf. Qed.
+
+Lemma wf_app_bblock {efl : EEnvFlags} (p : eprogram) u :
+  has_tApp -> has_tBox -> has_tConstruct -> cstr_as_blocks ->
+  wf_eprogram efl p -> bblock p.1 u -> wf_eprogram efl (p.1, tApp p.2 u).
+Proof.
+  move=> ha hb hc hbl [hΣ ht] hu. split => //=. by rewrite ha ht (bblock_wf _ _ _ hb hc hbl hu).
+Qed.
+
+(** The shapes of values keep the constructors *)
+Lemma fo_erel_block_vshape C s w w' :
+  fo_erel_block C s w -> EOptimizationsShape.vshape w w' -> fo_erel_block C s w'.
+Proof.
+  move=> h. move: s w h w'.
+  apply: (fo_erel_block_elim C
+    (fun s w => forall w', EOptimizationsShape.vshape w w' -> fo_erel_block C s w'))
+    => [w w' _|i n sargs args hC hrel hP w' hv]; first by constructor.
+  inversion hv; subst; first by constructor.
+  - constructor => //.
+    match goal with H : Forall2 _ args ?a |- _ => move: H; generalize a end.
+    clear -hP. elim: hP => [|x y l l' hxy _ IH] a' hargs; inversion hargs; subst; constructor; auto.
+  - match goal with H : context [EOptimizationsShape.same_head_kind] |- _ =>
+      cbn in H; discriminate H end.
+Qed.
+
+(** The specialization of instances relates values by chains of [Gv] steps *)
+Lemma fo_erel_block_gchain C s p p' w w' :
+  ESpecRel.gchain p p' w w' -> fo_erel_block C s w -> fo_erel_block C s w'.
+Proof.
+  induction 1 as [|p p' p'' v v' v'' _ hv _ IH]; [done|].
+  move=> h. apply: IH. exact: fo_erel_block_Gv h hv.
+Qed.
+
+(** A pass on a function [p.2] that keeps the inductive types and, applied to a tree [u] with
+    erased leaves, the constructors of the value *)
+Definition app_pres {wfl : EWcbvEval.WcbvFlags}
+  (o : Transform.t global_context global_context term term term term
+         (eval_eprogram wfl) (eval_eprogram wfl)) : Prop :=
+  forall p (pr : Transform.pre o p),
+    same_minds p.1 (Transform.transform o p pr).1 /\
+    forall u v C s, bblock p.1 u ->
+      @EWcbvEval.eval wfl p.1 (tApp p.2 u) v -> fo_erel_block C s v ->
+      exists v', ∥ @EWcbvEval.eval wfl (Transform.transform o p pr).1
+                     (tApp (Transform.transform o p pr).2 u) v' ∥ /\ fo_erel_block C s v'.
+
+Lemma app_pres_compose {wfl : EWcbvEval.WcbvFlags} o o' hpp :
+  @app_pres wfl o -> @app_pres wfl o' -> @app_pres wfl (Transform.compose o o' hpp).
+Proof.
+  move=> h h' p pr. have [hs hp] := h p pr.
+  have [hs' hp'] := h' _ (hpp _ (Transform.correctness o p pr)).
+  split; first exact: same_minds_trans hs hs'.
+  move=> u v C s hu ev hrel.
+  have [v1 [[ev1] hrel1]] := hp u v C s hu ev hrel.
+  exact: hp' u v1 C s (bblock_same_minds _ _ _ hs hu) ev1 hrel1.
+Qed.
+
+Lemma app_pres_optional {wfl : EWcbvEval.WcbvFlags} b tr :
+  (b = true -> @app_pres wfl tr) ->
+  @app_pres wfl (@ETransform.optional_self_transform global_context term (eval_eprogram wfl) b tr).
+Proof.
+  case: b => [h|_]; first exact: h.
+  move=> p pr. split; first exact: same_minds_refl.
+  move=> u v C s _ ev hrel. exists v. by split => //; sq.
+Qed.
+
+Lemma app_pres_specialize : @app_pres EExtraFlags.extra_wcbv_flags
+  EInstanceSpecialize.specialize_instances_transformation.
+Proof.
+  move=> p pr. split.
+  - move=> kn. exact: EOptimizationsApp.lookup_minductive_specialize p kn pr.
+  - move=> u v C s hu ev hrel.
+    have [v' [ev' hch]] := EOptimizationsApp.specialize_instances_program_app p u v pr
+      (bblock_wf_extra _ _ hu) ev.
+    exists v'. split; first exact: ev'.
+    exact: fo_erel_block_gchain hch hrel.
+Qed.
+
+Lemma app_pres_cse efl :
+  @app_pres EImplementBox.block_wcbv_flags
+    (ECommonSubexpr.cse_transformation efl EImplementBox.block_wcbv_flags).
+Proof.
+  move=> p pr. cbn [Transform.transform ECommonSubexpr.cse_transformation
+    ECommonSubexpr.cse_program fst snd].
+  split; first by move=> kn; exact: ECommonSubexpr.lookup_minductive_cse.
+  move=> u v C s _ ev hrel. exists v. split => //.
+  move: pr => [hΣ ht]. exact: EOptimizationsApp.cse_program_app hΣ ht ev.
+Qed.
+
+Lemma lbox_app_core (o : ELboxOpts.lbox_opts) :
+  (forall t, ELboxOptsSimStatic.chain (wfl := EExtraFlags.extra_wcbv_flags) t
+     (ELboxOpts.rewrite_node o t)) ->
+  forall p, wf_eprogram EExtraFlags.extra_env_flags p ->
+  wf_eprogram EExtraFlags.extra_env_flags (ELboxOpts.lbox_opts_program o p) ->
+  same_minds p.1 (ELboxOpts.lbox_opts_program o p).1 /\
+  forall u v C s, bblock p.1 u ->
+    @EWcbvEval.eval EExtraFlags.extra_wcbv_flags p.1 (tApp p.2 u) v -> fo_erel_block C s v ->
+    exists v', ∥ @EWcbvEval.eval EExtraFlags.extra_wcbv_flags (ELboxOpts.lbox_opts_program o p).1
+                   (tApp (ELboxOpts.lbox_opts_program o p).2 u) v' ∥ /\ fo_erel_block C s v'.
+Proof.
+  move=> hnode p pr hcor.
+  have hs : same_minds p.1 (ELboxOpts.lbox_opts_program o p).1 :=
+    ELboxOptsWf.lookup_minductive_optimize_env o p.1.
+  split; first exact: hs.
+  move=> u v C s hu ev hrel.
+  have [v' [ev' hsh]] := EOptimizationsApp.lbox_opts_program_app o hnode p u v pr hcor
+    (bblock_wf_extra _ _ hu) (bblock_wf_extra _ _ (bblock_same_minds _ _ _ hs hu)) ev.
+  exists v'. split; first exact: ev'.
+  exact: fo_erel_block_vshape hrel hsh.
+Qed.
+
+Lemma app_pres_lbox_opts lbox : @app_pres EExtraFlags.extra_wcbv_flags
+  (ELboxOptsWf.lbox_opts_transformation lbox).
+Proof.
+  move=> p pr. exact: (lbox_app_core (ELboxOpts.without_case_id lbox)
+    (fun t => ELboxOptsSimStatic.lbox_node _ t) p pr
+    (Transform.correctness (ELboxOptsWf.lbox_opts_transformation lbox) p pr)).
+Qed.
+
+Lemma app_pres_case_id : @app_pres EExtraFlags.extra_wcbv_flags ELboxOptsWf.case_id_transformation.
+Proof.
+  move=> p pr. exact: (lbox_app_core ELboxOpts.case_id_opts ELboxOptsSimStatic.case_id_node p pr
+    (Transform.correctness ELboxOptsWf.case_id_transformation p pr)).
+Qed.
+
+Lemma app_pres_iota : @app_pres EExtraFlags.extra_wcbv_flags ELboxOptsWf.iota_transformation.
+Proof.
+  move=> p pr. exact: (lbox_app_core ELboxOpts.iota_opts (fun t => ELboxOptsSimStatic.lbox_node _ t)
+    p pr (Transform.correctness ELboxOptsWf.iota_transformation p pr)).
+Qed.
+
+Lemma app_pres_lift : @app_pres EExtraFlags.extra_wcbv_flags
+  (ELiftConstants.lift_constants_transformation EExtraFlags.extra_env_flags
+     EImplementBox.block_wcbv_flags).
+Proof.
+  move=> p pr. cbn [Transform.transform ELiftConstants.lift_constants_transformation].
+  have hs : same_minds p.1 (ELiftConstants.lift_program EExtraFlags.extra_env_flags p).1 :=
+    fun kn => EOptimizationsApp.lookup_minductive_lift_program p kn pr.
+  split; first exact: hs.
+  move=> u v C s hu ev hrel.
+  have [v' [ev' hsh]] := EOptimizationsApp.lift_program_app p u v pr
+    (bblock_wf_extra _ _ (bblock_same_minds _ _ _ hs hu)) ev.
+  exists v'. split; first exact: ev'.
+  exact: fo_erel_block_vshape hrel hsh.
+Qed.
+
+(** The optimisations of CertiRocq (MetaRocq's, without the implementation of boxes and
+    lazy values) *)
+Lemma app_pres_optimizations opts :
+  @app_pres EExtraFlags.extra_wcbv_flags
+    (Optimizations.optimize_transforms (certirocq_optimizations opts)).
+Proof.
+  rewrite /Optimizations.optimize_transforms. cbv zeta.
+  cbn [certirocq_optimizations Optimizations.implement_boxes Optimizations.implement_lazy_force].
+  (* Boxes and lazy values are implemented later *)
+  apply: app_pres_compose; last by apply: app_pres_optional.
+  apply: app_pres_compose; last by apply: app_pres_optional.
+  apply: app_pres_compose; last by apply: app_pres_optional => _; apply: app_pres_lift.
+  apply: app_pres_compose; last by apply: app_pres_optional => _; apply: app_pres_lbox_opts.
+  apply: app_pres_compose; last by apply: app_pres_optional => _; apply: app_pres_case_id.
+  apply: app_pres_compose; last by apply: app_pres_optional => _; apply: app_pres_iota.
+  apply: app_pres_compose; last by apply: app_pres_optional => _; apply: app_pres_cse.
+  apply: app_pres_optional => _. exact: app_pres_specialize.
+Qed.
+End AppOpts.
+
+(** ** The other post-MetaRocq passes on an application *)
+
+(** The flags of the post-MetaRocq passes *)
+Notation post_efl := (CoInductiveToInductive.efl_coind_to_ind
+  (EConstructorsAsBlocks.switch_cstr_as_blocks
+    (EInlineProjections.disable_projections_env_flag (ERemoveParams.switch_no_params all_env_flags)))).
+
+Lemma inline_bblock inls Σw t : bblock Σw t -> EInlining.inline inls t = t.
+Proof.
+  move: t. apply: (bblock_elim Σw (fun t => EInlining.inline inls t = t)) => [|i n args _ _ hP].
+  - by simp inline.
+  - simp inline. f_equal. rewrite ?map_InP_spec. elim: hP => //= x l hx _ IH. by rewrite hx IH.
+Qed.
+
+Lemma betared_bblock Σw t : bblock Σw t -> EBeta.betared t = t.
+Proof.
+  move: t. apply: (bblock_elim Σw (fun t => EBeta.betared t = t)) => // i n args _ _ hP.
+  rewrite /EBeta.betared /=. f_equal. elim: hP => //= x l hx _ IH. rewrite /EBeta.betared in hx.
+  by rewrite hx IH.
+Qed.
+
+(** The inlining of the recursors: their set depends on the environment only *)
+Lemma app_pres_recursors {efl : EEnvFlags} excluded hApp hBox :
+  has_tBox -> has_tConstruct -> cstr_as_blocks ->
+  @app_pres final_wcbv_flags (recursor_inlining_transformation efl final_wcbv_flags excluded hApp hBox).
+Proof.
+  move=> hb hc hbl p pr. split.
+  { move=> kn. exact: recursor_inlining_minductive. }
+  move=> u v C s hu ev hrel.
+  have pra := wf_app_bblock p u hApp hb hc hbl pr hu.
+  have [v' [ev' hobs]] := Transform.preservation
+    (recursor_inlining_transformation efl final_wcbv_flags excluded hApp hBox) _ v pra (sq ev).
+  move: ev' hobs. cbn [Transform.transform Transform.obseq recursor_inlining_transformation fst].
+  rewrite /inline_recursors_program /EInlining.inline_program /=.
+  case: (EInlining.inline_env _ p.1) => Σ' inls /= [ev'] hv. subst v'.
+  exists (EInlining.inline inls v). split.
+  - constructor. have e : EInlining.inline inls (tApp p.2 u) = tApp (EInlining.inline inls p.2) u.
+    { simp inline. by rewrite (inline_bblock inls p.1 u hu). }
+    by rewrite -e.
+  - apply: fo_erel_block_map; last exact: hrel.
+    by move=> *; simp inline; rewrite ?map_InP_spec.
+Qed.
+
+(** β-reduction: it does not reduce the tree, and is simulated by [ESpecRel.G] *)
+Lemma app_pres_betared {efl : EEnvFlags} hasapp :
+  has_tBox -> has_tConstruct -> cstr_as_blocks ->
+  @app_pres final_wcbv_flags (@EBetaCorrect.betared_transformation efl hasapp).
+Proof.
+  move=> hb hc hbl p pr. split.
+  { move=> kn. cbn [Transform.transform EBetaCorrect.betared_transformation EBeta.betared_program fst].
+    rewrite /lookup_minductive EBetaCorrect.lookup_env_betared. by case: lookup_env => [[]|]. }
+  move=> u v C s hu ev hrel.
+  have pra := wf_app_bblock p u hasapp hb hc hbl pr hu.
+  have [hc1 hc1' hind1 hcst1 hclo1 _] := @EBetaCorrect.betared_program_gstage efl hasapp _ pra.
+  move: hc1 hc1' hind1 hcst1 hclo1. cbn [fst snd EBeta.betared_program] => hc1 hc1' hind1 hcst1 hclo1.
+  have [_ ht] := pr. have wu := bblock_wf (efl := efl) p.1 0 u hb hc hbl hu.
+  have hG : ESpecRel.G p.1 (EBeta.betared_env p.1) (tApp p.2 u) (tApp (EBeta.betared p.2) u).
+  { apply: ESpecRel.G_s. apply: ESpecRel.Gs_app.
+    - apply: EBetaCorrect.G_betared. exact: ESpecRel.wellformed_fix_ok ht.
+    - rewrite -{2}(betared_bblock _ _ hu). apply: EBetaCorrect.G_betared.
+      exact: ESpecRel.wellformed_fix_ok wu. }
+  have [v1 [[ev1] hv1]] := ESpecRel.G_simulation _ _ hc1 hc1' hind1 hcst1 _ _ _ hclo1 hG ev.
+  exists v1. split; first by constructor.
+  exact: fo_erel_block_Gv hrel hv1.
+Qed.
+
+(** Constants to values: the tree has no constants *)
+Lemma app_pres_consts {efl : EEnvFlags} h1 h2 h3 :
+  has_tBox -> has_tConstruct -> cstr_as_blocks ->
+  @app_pres final_wcbv_flags (ConstsToValues.consts_to_values_transformation efl final_wcbv_flags h1 h2 h3).
+Proof.
+  move=> hb hc hbl p pr. split.
+  { cbn [Transform.transform ConstsToValues.consts_to_values_transformation
+      EConstantsToValues.consts_to_values_program fst].
+    rewrite /EConstantsToValues.consts_to_values_env /EConstantsToValues.consts_to_values_decl.
+    apply: same_minds_map_snd. by case. }
+  move=> u v C s hu ev hrel.
+  have pra := wf_app_bblock p u h1 hb hc hbl pr hu.
+  have [v' [[ev'] hobs]] := Transform.preservation
+    (ConstsToValues.consts_to_values_transformation efl final_wcbv_flags h1 h2 h3) _ v pra (sq ev).
+  cbn [Transform.obseq ConstsToValues.consts_to_values_transformation] in hobs. subst v'.
+  exists (EConstantsToValues.consts_to_values v). split.
+  - constructor. move: ev'. cbn [Transform.transform ConstsToValues.consts_to_values_transformation
+      EConstantsToValues.consts_to_values_program fst snd].
+    have e : EConstantsToValues.consts_to_values (tApp p.2 u) =
+      tApp (EConstantsToValues.consts_to_values p.2) u.
+    { rewrite -{2}(consts_to_values_bblock _ _ hu). reflexivity. }
+    by rewrite e.
+  - apply: fo_erel_block_map; last exact: hrel. by move=> *.
+Qed.
+
+(** The implementation of lazy values: the tree has none *)
+Lemma app_pres_lazy {efl : EEnvFlags} h1 h2 h3 h4 h5 :
+  has_tConstruct -> cstr_as_blocks ->
+  @app_pres final_wcbv_flags
+    (@ImplementLazyForce.implement_lazy_force_transformation efl h1 h2 h3 h4 h5 true).
+Proof.
+  move=> hc hbl p [pr hl]. split.
+  { cbn [Transform.transform ImplementLazyForce.implement_lazy_force_transformation
+      EImplementLazyForce.implement_lazy_force_program fst].
+    rewrite /EImplementLazyForce.implement_lazy_force_env. apply: same_minds_map_snd. by case. }
+  move=> u v C s hu ev hrel.
+  have pra : Transform.pre
+      (@ImplementLazyForce.implement_lazy_force_transformation efl h1 h2 h3 h4 h5 true)
+      (p.1, tApp p.2 u) := conj (wf_app_bblock p u h1 h3 hc hbl pr hu) hl.
+  have [v' [[ev'] hobs]] := Transform.preservation
+    (@ImplementLazyForce.implement_lazy_force_transformation efl h1 h2 h3 h4 h5 true) _ v pra (sq ev).
+  cbn [Transform.obseq ImplementLazyForce.implement_lazy_force_transformation] in hobs. subst v'.
+  exists (EImplementLazyForce.implement_lazy_force v). split.
+  - constructor. move: ev'. cbn [Transform.transform ImplementLazyForce.implement_lazy_force_transformation
+      EImplementLazyForce.implement_lazy_force_program fst snd].
+    have e : EImplementLazyForce.implement_lazy_force (tApp p.2 u) =
+      tApp (EImplementLazyForce.implement_lazy_force p.2) u.
+    { simp implement_lazy_force. by rewrite (implement_lazy_force_bblock _ _ hu). }
+    by rewrite e.
+  - apply: fo_erel_block_map; last exact: hrel.
+    by move=> *; simp implement_lazy_force; rewrite ?map_InP_spec.
+Qed.
+
+(** *** Composition
+
+    A pass on a function [p.2] whose application to a tree [u] evaluates to [v] satisfying [P],
+    such that the transformed function, applied to some [u'], evaluates to [v'] satisfying
+    [Q]. *)
+Definition app_triple {wfl : EWcbvEval.WcbvFlags}
+  (o : Transform.t global_context global_context term term term term
+         (eval_eprogram wfl) (eval_eprogram wfl))
+  (P Q : eprogram -> term -> term -> Prop) : Prop :=
+  forall p (pr : Transform.pre o p) u v, @EWcbvEval.eval wfl p.1 (tApp p.2 u) v -> P p u v ->
+    exists u' v', ∥ @EWcbvEval.eval wfl (Transform.transform o p pr).1
+                     (tApp (Transform.transform o p pr).2 u') v' ∥ /\
+      Q (Transform.transform o p pr) u' v'.
+
+Lemma app_triple_compose {wfl : EWcbvEval.WcbvFlags} o o' hpp (P Q R : eprogram -> term -> term -> Prop) :
+  @app_triple wfl o P Q -> @app_triple wfl o' Q R -> @app_triple wfl (Transform.compose o o' hpp) P R.
+Proof.
+  move=> h h' p pr u v ev hp.
+  have [u1 [v1 [[ev1] hq]]] := h p pr u v ev hp.
+  exact: (h' (Transform.transform o p pr) (hpp _ (Transform.correctness o p pr)) u1 v1 ev1 hq).
+Qed.
+
+Lemma app_triple_optional_off {wfl : EWcbvEval.WcbvFlags} b tr P :
+  b = false ->
+  @app_triple wfl (@ETransform.optional_self_transform global_context term (eval_eprogram wfl) b tr) P P.
+Proof. move=> -> p pr u v ev hp. exists u, v. by split => //; sq. Qed.
+
+(** The input: the tree [u0] in the environment [Σ0] of the function *)
+Definition app_input (Σ0 : global_context) (u0 : term) C s (p : eprogram) (u v : term) : Prop :=
+  p.1 = Σ0 /\ u = u0 /\ bblock Σ0 u0 /\ fo_erel_block C s v.
+
+(** After unboxing, the unboxed trees *)
+Definition app_unboxed (Σ0 : global_context) (u0 : term) C s (p : eprogram) (u v : term) : Prop :=
+  u = unbox_fo Σ0 u0 /\ bblock p.1 u /\ fo_erel_block C (unbox_fo Σ0 s) v /\
+  forall ind c, is_unboxable_ctor p.1 ind c = is_unboxable_ctor Σ0 ind c.
+
+(** After the implementation of boxes *)
+Definition app_boxed (Σ0 : global_context) (u0 : term) C s (p : eprogram) (u v : term) : Prop :=
+  u = EImplementBox.implement_box (unbox_fo Σ0 u0) /\ fo_erel_block C (unbox_fo Σ0 s) v /\
+  forall ind c, is_unboxable_ctor p.1 ind c = is_unboxable_ctor Σ0 ind c.
+
+Lemma app_triple_pres {wfl : EWcbvEval.WcbvFlags} o Σ0 u0 C s :
+  @app_pres wfl o -> @app_triple wfl o (app_unboxed Σ0 u0 C s) (app_unboxed Σ0 u0 C s).
+Proof.
+  move=> h p pr u v ev [hu [hb [hrel hiu]]].
+  have [hs hp] := h p pr.
+  have [v' [ev' hrel']] := hp u v C _ hb ev hrel.
+  exists u, v'. split => //. split => //. split; first exact: bblock_same_minds hs hb.
+  split => // ind c. by rewrite (same_minds_unboxable _ _ _ _ hs).
+Qed.
+
+Lemma app_triple_box {efl : EEnvFlags} h1 h2 h3 h4 h5 Σ0 u0 C s :
+  has_tBox -> has_tConstruct -> cstr_as_blocks ->
+  @app_triple final_wcbv_flags (@ImplementBox.implement_box_transformation efl h1 h2 h3 h4 h5 true)
+    (app_unboxed Σ0 u0 C s) (app_boxed Σ0 u0 C s).
+Proof.
+  move=> hb hc hbl p [pr hl] u v ev [hu [hbu [hrel hiu]]].
+  have pra : Transform.pre (@ImplementBox.implement_box_transformation efl h1 h2 h3 h4 h5 true)
+    (p.1, tApp p.2 u) := conj (wf_app_bblock p u h1 hb hc hbl pr hbu) hl.
+  have [v' [[ev'] hobs]] := Transform.preservation
+    (@ImplementBox.implement_box_transformation efl h1 h2 h3 h4 h5 true) _ v pra (sq ev).
+  cbn [Transform.obseq ImplementBox.implement_box_transformation] in hobs. subst v'.
+  exists (EImplementBox.implement_box u), (EImplementBox.implement_box v). split.
+  - constructor. move: ev'. cbn [Transform.transform ImplementBox.implement_box_transformation
+      EImplementBox.implement_box_program fst snd].
+    have e : EImplementBox.implement_box (tApp p.2 u) =
+      tApp (EImplementBox.implement_box p.2) (EImplementBox.implement_box u) by simp implement_box.
+    by rewrite e.
+  - split; first by rewrite hu.
+    split.
+    + apply: fo_erel_block_map; last exact: hrel.
+      by move=> *; simp implement_box; rewrite ?map_InP_spec.
+    + move=> ind c. cbn [Transform.transform ImplementBox.implement_box_transformation
+        EImplementBox.implement_box_program fst].
+      rewrite /EImplementBox.implement_box_env
+        (ErasureFirstorder.is_unboxable_ctor_map EImplementBox.implement_box_decl); [|by case].
+      exact: hiu.
+Qed.
+
+(** *** The post-MetaRocq passes on an application *)
+
+(** The post-MetaRocq passes on the application [q0.2 u] of a function to a first-order tree [u]
+    with erased leaves: the transformed function applied to the unboxed tree evaluates to a
+    value related to the tree [s] that the value of the application is related to. The
+    β-reductions may reduce the application in the transformed program, so this goes through
+    their simulation [ESpecRel.G_simulation], not through the transformed program; the λ□
+    optimisations through [app_pres_optimizations]. *)
+Lemma post_app_eval econf opts (q0 : eprogram) pr0 u C s v :
+  inductives_extraction (enable_unsafe econf) = false -> bblock q0.1 u ->
+  @EWcbvEval.eval final_wcbv_flags q0.1 (EAst.tApp q0.2 u) v -> fo_erel_block C s v ->
+  let P := certirocq_post_metarocq_pipeline econf opts in
+  exists v', ∥ @EWcbvEval.eval final_wcbv_flags (Transform.transform P q0 pr0).1
+      (EAst.tApp (Transform.transform P q0 pr0).2
+        (EImplementBox.implement_box (unbox_fo (Transform.transform P q0 pr0).1 u))) v' ∥ /\
+    fo_erel_block C (unbox_fo (Transform.transform P q0 pr0).1 s) v'.
+Proof.
+  move=> hunsafe hu ev hrel P.
+  have htr : @app_triple final_wcbv_flags P (app_input q0.1 u C s) (app_boxed q0.1 u C s).
+  { rewrite /P /certirocq_post_metarocq_pipeline. cbv zeta.
+    eapply (app_triple_compose _ _ _ _ (app_unboxed q0.1 u C s)); [|exact: app_triple_box].
+    eapply (app_triple_compose _ _ _ _ (app_unboxed q0.1 u C s));
+      [|apply: app_triple_pres; exact: app_pres_lazy].
+    eapply (app_triple_compose _ _ _ _ (app_unboxed q0.1 u C s));
+      [|apply: app_triple_pres; exact: app_pres_consts].
+    eapply (app_triple_compose _ _ _ _ (app_unboxed q0.1 u C s));
+      [|apply: app_triple_pres; exact: app_pres_optimizations].
+    eapply (app_triple_compose _ _ _ _ (app_unboxed q0.1 u C s));
+      [|apply: app_triple_pres; exact: app_pres_betared].
+    eapply (app_triple_compose _ _ _ _ (app_unboxed q0.1 u C s));
+      [|apply: app_triple_pres; exact: app_pres_betared].
+    eapply (app_triple_compose _ _ _ _ (app_unboxed q0.1 u C s));
+      [|apply: app_triple_pres; apply: app_pres_optional => _; exact: app_pres_recursors].
+    eapply (app_triple_compose _ _ _ _ (app_unboxed q0.1 u C s));
+      [|exact: app_triple_optional_off hunsafe].
+    (* The rebuilding of the environment and the unboxing *)
+    move=> [Σ t] pr u1 v1 ev1 [/= hΣ [hu1 [hb1 hrel1]]]. subst Σ u1.
+    have pra : wf_eprogram post_efl (q0.1, tApp t u) :=
+      @wf_app_bblock post_efl (q0.1, t) u eq_refl eq_refl eq_refl eq_refl (proj1 pr) hb1.
+    cbn [Transform.transform Transform.compose Transform.run Transform.time
+      RebuildWfEnv.rebuild_wf_env_transform Unboxing.unbox_transformation].
+    rewrite /RebuildWfEnv.rebuild_wf_env /EUnboxing.unbox_program /=.
+    set Σm := EEnvMap.GlobalContextMap.make q0.1 _.
+    have hevA := EUnboxing.unbox_pres post_efl final_wcbv_flags (Σm, tApp t u) v1
+      eq_refl eq_refl eq_refl eq_refl eq_refl pra (sq ev1).
+    have hub : EUnboxing.unbox Σm (tApp t u) = tApp (EUnboxing.unbox Σm t) (EUnboxing.unbox Σm u)
+      by simp unbox.
+    move: hevA. rewrite /EUnboxing.unbox_program. cbn [fst snd]. rewrite hub => -[evA].
+    have huA : EUnboxing.unbox Σm u = unbox_fo q0.1 u := unbox_bblock Σm q0.1 u hb1.
+    exists (unbox_fo q0.1 u), (EUnboxing.unbox Σm v1). split; first by constructor; rewrite -huA.
+    split; first done. split.
+    { apply: (bblock_ext q0.1); last exact: unbox_fo_bblock _ q0.1 _ hb1.
+      move=> i n. rewrite /EUnboxing.unbox_env lcpa_map_snd; [|by case => // -[]]. reflexivity. }
+    split; first exact: fo_erel_block_unbox Σm C s v1 hrel1.
+    move=> ind c. rewrite /EUnboxing.unbox_env
+      (ErasureFirstorder.is_unboxable_ctor_map (EUnboxing.unbox_decl _)); [|by case].
+    reflexivity. }
+  have [u' [v' [ev' [hu' [hrel' hiu]]]]] :=
+    htr q0 pr0 u v ev (conj eq_refl (conj eq_refl (conj hu hrel))).
+  subst u'. exists v'.
+  rewrite (unbox_fo_ext_bblock _ _ _ _ hiu hu) (unbox_fo_ext_erel C _ _ _ _ hiu hrel).
+  by split.
+Qed.
+
 (** The post-MetaRocq passes do not change the inductive declarations. *)
-Lemma post_lcpa econf (q : eprogram) pr i n :
+Definition lcpa_pres {wfl : EWcbvEval.WcbvFlags}
+  (o : Transform.t global_context global_context term term term term
+         (eval_eprogram wfl) (eval_eprogram wfl)) : Prop :=
+  forall p (pr : Transform.pre o p) i n,
+    lookup_constructor_pars_args (Transform.transform o p pr).1 i n = lookup_constructor_pars_args p.1 i n.
+
+Lemma lcpa_pres_compose {wfl : EWcbvEval.WcbvFlags} o o' hpp :
+  @lcpa_pres wfl o -> @lcpa_pres wfl o' -> @lcpa_pres wfl (Transform.compose o o' hpp).
+Proof.
+  move=> h h' p pr i n. rewrite -(h p pr i n).
+  exact: (h' (Transform.transform o p pr) (hpp _ (Transform.correctness o p pr)) i n).
+Qed.
+
+Lemma lcpa_pres_app {wfl : EWcbvEval.WcbvFlags} o : @app_pres wfl o -> @lcpa_pres wfl o.
+Proof. move=> h p pr i n. exact: same_minds_lcpa (proj1 (h p pr)). Qed.
+
+Lemma post_lcpa econf opts (q : eprogram) pr i n :
   inductives_extraction (enable_unsafe econf) = false ->
-  lookup_constructor_pars_args (Transform.transform (certirocq_post_metarocq_pipeline econf no_lbox_optimizations) q pr).1 i n =
+  lookup_constructor_pars_args (Transform.transform (certirocq_post_metarocq_pipeline econf opts) q pr).1 i n =
   lookup_constructor_pars_args q.1 i n.
 Proof.
-  destruct econf as [[? extr ?] ? ? ? ? ?]. move=> hunsafe. cbn in hunsafe. subst extr.
-  move: pr. rewrite /certirocq_post_metarocq_pipeline => pr.
-  cbn [Transform.transform Transform.compose Transform.run Transform.time fst snd
-       RebuildWfEnv.rebuild_wf_env_transform
-       ImplementBox.implement_box_transformation ImplementLazyForce.implement_lazy_force_transformation
-       ConstsToValues.consts_to_values_transformation
-       ETransform.optional_self_transform
-       Optimizations.optimize_transforms certirocq_optimizations no_lbox_optimizations
-       metarocq_optimizations inline_recursors Optimizations.no_optimizations
-       Optimizations.specialize_instances Optimizations.common_subexpressions
-       Optimizations.lambdabox_simplifications Optimizations.lift_constants
-       Optimizations.implement_boxes Optimizations.implement_lazy_force
-       ELboxOpts.no_lbox_opts ELboxOpts.lbox_iota ELboxOpts.lbox_case_id ELboxOpts.any_lbox_opts
-       ELboxOpts.without_case_id ELboxOpts.lbox_fix_eta ELboxOpts.lbox_case_fun
-       ELboxOpts.lbox_let_fun orb
-       Erasure.no_unsafe_passes Erasure.make_unsafe_passes
-       Erasure.inductives_extraction Erasure.betared Erasure.enable_unsafe
-       Unboxing.unbox_transformation EImplementBox.implement_box_program
-       EImplementLazyForce.implement_lazy_force_program
-       EConstantsToValues.consts_to_values_program EUnboxing.unbox_program
-       EBetaCorrect.betared_transformation EBeta.betared_program].
-  rewrite /EImplementBox.implement_box_env lcpa_map_snd; [|by case].
-  rewrite /EImplementLazyForce.implement_lazy_force_env lcpa_map_snd; [|by case].
-  rewrite /EConstantsToValues.consts_to_values_env /EConstantsToValues.consts_to_values_decl.
-  rewrite lcpa_map_snd; [|by case].
-  rewrite /EBeta.betared_program /= !betared_env_map lcpa_map_snd; [|by case].
-  rewrite lcpa_map_snd; [|by case].
-  rewrite /EUnboxing.unbox_env lcpa_map_snd; [|by case => // -[]].
-  reflexivity.
+  move=> hunsafe.
+  suff h : @lcpa_pres final_wcbv_flags (certirocq_post_metarocq_pipeline econf opts) by exact: h.
+  clear q pr i n.
+  rewrite /certirocq_post_metarocq_pipeline. cbv zeta.
+  apply: lcpa_pres_compose.
+  - apply: lcpa_pres_compose; [|apply: lcpa_pres_app; exact: app_pres_lazy].
+    apply: lcpa_pres_compose; [|apply: lcpa_pres_app; exact: app_pres_consts].
+    apply: lcpa_pres_compose; [|apply: lcpa_pres_app; exact: app_pres_optimizations].
+    apply: lcpa_pres_compose; [|apply: lcpa_pres_app; exact: app_pres_betared].
+    apply: lcpa_pres_compose; [|apply: lcpa_pres_app; exact: app_pres_betared].
+    apply: lcpa_pres_compose;
+      [|apply: lcpa_pres_app; apply: app_pres_optional => _; exact: app_pres_recursors].
+    apply: lcpa_pres_compose.
+    2:{ move=> p pr i n. move: pr. rewrite hunsafe => pr. reflexivity. }
+    move=> [Σ t] pr i n.
+    cbn [Transform.transform Transform.compose Transform.run Transform.time
+      RebuildWfEnv.rebuild_wf_env_transform Unboxing.unbox_transformation].
+    rewrite /RebuildWfEnv.rebuild_wf_env /EUnboxing.unbox_program /=.
+    rewrite /EUnboxing.unbox_env lcpa_map_snd; [|by case => // -[]]. reflexivity.
+  - move=> p pr i n.
+    cbn [Transform.transform ImplementBox.implement_box_transformation
+      EImplementBox.implement_box_program fst].
+    rewrite /EImplementBox.implement_box_env lcpa_map_snd; [|by case]. reflexivity.
 Qed.
 
 (** Generic in the guard implementation (no [fake_guard_impl_properties]) *)
@@ -766,10 +1001,10 @@ Section ErasureAppFO.
   Lemma erased_program_split X
     (hX : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags X ∥) :
     exists prM prE, erased_wt o X hX =
-      Transform.transform (certirocq_post_metarocq_pipeline (erasure_config o) no_lbox_optimizations)
+      Transform.transform (certirocq_post_metarocq_pipeline (erasure_config o) (lbox_optimizations o))
         (Transform.transform M (imap, X) prM) prE.
   Proof.
-    have pr := @certirocq_untyped_pipeline_pre guard (erasure_config o) no_lbox_optimizations [] X
+    have pr := @certirocq_untyped_pipeline_pre guard (erasure_config o) (lbox_optimizations o) [] X
       (wf_template_inductives_mapping_nil _) hX.
     rewrite (erased_wt_run _ _ _ pr). move: pr.
     rewrite /certirocq_untyped_pipeline Himap => pr.
@@ -797,7 +1032,7 @@ Section ErasureAppFO.
     exists v_er. split; last first.
     { by rewrite -(unbox_fo_extends_sorted _ _ _ _ _ hext Hsig_decl (tree_outp_sorted w hev)). }
     constructor.
-    apply: (@eval_strengthen (certirocq_flags env_flags) _ _ _ _ _ _ _ _ (proj1 Hwf) hext _ hev_er) => //.
+    apply: (@eval_strengthen (certirocq_flags env_flags) _ _ _ _ _ _ _ (proj1 Hwf) hext _ hev_er) => //.
     cbn. by rewrite (proj2 Hwf) a'_wellformed.
   Qed.
 
@@ -810,7 +1045,6 @@ Section ErasureAppFO.
   End FromApp.
   (** ** From the MetaRocq pipeline to [erased_program_app_fo_statement] *)
 
-
   Section FromMapping.
   (** MetaRocq's (mapping) pipeline maps [app_fo] to its output on [p] applied to [tree_in]. *)
   Hypothesis mapping_app : forall prA prP,
@@ -818,23 +1052,29 @@ Section ErasureAppFO.
       EAst.tApp (Transform.transform M (imap, p) prP).2 tree_in /\
     extends (Transform.transform M (imap, p) prP).1 (Transform.transform M (imap, app_fo) prA).1.
 
-
+  (** The evaluation of the application, in the erasure of [app_fo], also takes place in the
+      erasure of [p]; there, the post-passes simulate the application *)
   Theorem erased_program_app_fo_proof : erased_program_app_fo_statement.
   Proof.
     rewrite /erased_program_app_fo_statement /a'.
-    move=> prA vM C s hevM hrel.
-    have [prA0 [prE _]] := erased_program_split app_fo Hwt.
-    have e : prA0 = prA := ProofIrrelevance.proof_irrelevance _ _ _. subst prA0.
+    move=> prA vM C s [hevM] hrel.
     have := Hsig_decl. have := Hwf.
     have [prP [prP' ->]] := erased_program_split p Hwt_p.
     move=> _ hdecl.
     have [heq hext] := mapping_app prA prP.
-    have hfob : bblock (Transform.transform M (imap, p) prP).1 tree_in.
+    set q0 := Transform.transform M (imap, p) prP in prP' heq hext hdecl |- *.
+    have hfob : bblock q0.1 tree_in.
     { refine (bblock_ext _ _ _ (fun i n => _) (sorted_gen_bblock _ _ _ _ hdecl tree_in_sorted)).
       exact: post_lcpa Hunsafe. }
-    have [hext' [v' [hev' hrel']]] := post_app_eval _ _ _ prE prP' _ _ _ _ Hunsafe heq hext hfob hevM hrel.
-    by exists (Transform.transform (certirocq_post_metarocq_pipeline (erasure_config o)
-      no_lbox_optimizations) _ prE).1, v'.
+    have [hwf0 _] := prP'.
+    have wapp := @wf_app_bblock post_efl q0 tree_in eq_refl eq_refl eq_refl eq_refl hwf0 hfob.
+    rewrite heq in hevM.
+    have hev0 := @eval_strengthen post_efl q0.1 _ _ _ eq_refl eq_refl eq_refl
+      (proj1 hwf0) hext (proj2 wapp) hevM.
+    have [v' [hev' hrel']] := post_app_eval _ _ q0 prP' _ _ _ _ Hunsafe hfob hev0 hrel.
+    exists (Transform.transform (certirocq_post_metarocq_pipeline (erasure_config o)
+      (lbox_optimizations o)) q0 prP').1, v'.
+    split; [by move=> ? ?|by split].
   Qed.
   End FromMapping.
 

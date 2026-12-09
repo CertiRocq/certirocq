@@ -137,13 +137,13 @@ Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
 
 (** Erasure on the untyped route without inductives mapping, failing otherwise *)
 Definition compile_LambdaBoxEAst_wt (econf : Erasure.erasure_configuration)
-  (imap : EProgram.inductives_mapping) (p : Ast.Env.program)
+  (opts : LboxOptimizations) (imap : EProgram.inductives_mapping) (p : Ast.Env.program)
   (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
   : pipelineM LambdaBoxEAstTerm :=
   debug_msg "Erasing to LambdaBox (EAst)" ;;
   if Erasure.enable_typed_erasure econf then failwith "Typed erasure is not supported"
   else match imap with
-  | [] => LiftCertiRocqTrans "LambdaBoxEAst" (fun _ => erase_program_wt econf p hwt) p
+  | [] => LiftCertiRocqTrans "LambdaBoxEAst" (fun _ => erase_program_wt econf opts p hwt) p
   | _ :: _ => failwith "Inductives mappings are not supported"
   end.
 
@@ -152,7 +152,7 @@ Definition CertiRocq_pipeline_fo (next_id : positive) (A B : Ast.term) (p : Ast.
   (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
   : pipelineM LambdaANF_FullTerm :=
   o <- get_options ;;
-  q <- compile_LambdaBoxEAst_wt o.(erasure_config) o.(inductives_mapping) p hwt ;;
+  q <- compile_LambdaBoxEAst_wt o.(erasure_config) o.(lbox_optimizations) o.(inductives_mapping) p hwt ;;
   check_wellformed (certirocq_check_flags false) q ;;
   match fo_table p A B with
   | Some sg =>

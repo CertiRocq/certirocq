@@ -74,20 +74,19 @@ Definition erased_tag_map (o : Options) (p : Ast.Env.program) hwt hmap : conId_m
 (** [erased_program] without inductives mapping, for any guard *)
 Section ErasedWt.
 Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
-(** Erasure without inductives mapping on the untyped route, from a typing proof [hwt], and
-    without the λ□ optimisations: this is the erasure of [CertiRocq_pipeline_fo]
-    ([CertiRocq CompileIO]), whose correctness relies on the post-erasure passes commuting with
-    the application of the compiled function to its input ([erasure_app_fo.post_app]). The
-    optimisations work on whole programs and do not commute with it (e.g. instance
-    specialisation, CSE or constant lifting may treat the input together with the function). *)
-Definition erase_program_wt (econf : Erasure.erasure_configuration) (p : Ast.Env.program)
+(** Erasure without inductives mapping on the untyped route, from a typing proof [hwt]: this is
+    the erasure of [CertiRocq_pipeline_fo] ([CertiRocq CompileIO]). Its correctness relies on the
+    post-erasure passes, λ□ optimisations included, simulating the application of the compiled
+    function to its input ([erasure_app_fo.post_app_eval]). *)
+Definition erase_program_wt (econf : Erasure.erasure_configuration) (opts : LboxOptimizations)
+  (p : Ast.Env.program)
   (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥) : eprogram :=
-  Transform.run (@certirocq_untyped_pipeline guard econf no_lbox_optimizations) ([], p)
+  Transform.run (@certirocq_untyped_pipeline guard econf opts) ([], p)
     (certirocq_untyped_pipeline_pre econf _ [] p (wf_template_inductives_mapping_nil _) hwt).
 
 Definition erased_wt (o : Options) (p : Ast.Env.program)
   (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥) : eprogram :=
-  erase_program_wt (erasure_config o) p hwt.
+  erase_program_wt (erasure_config o) (lbox_optimizations o) p hwt.
 End ErasedWt.
 
 (** ** The PCUIC translation of the source program *)

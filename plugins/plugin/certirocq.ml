@@ -1059,9 +1059,6 @@ let compile_io ~opaque_access (opts : options) (gr : Names.GlobRef.t) : unit =
   if opts.typed_erasure || opts.unverified_remappings then
     CErrors.user_err Pp.(str "CompileIO: typed erasure and the remappings of inductive types are " ++
       str "outside of the theorem certirocq_fo_io.");
-  if Certirocq_options.any_lbox_optimization opts.lbox_opts then
-    CErrors.user_err Pp.(str "CompileIO: the LambdaBox optimisations (--lbox-opt) are outside of the " ++
-      str "theorem certirocq_fo_io.");
   (* The global [CertiRocq Extract Inductives] registrations (e.g. bool of Loader.v) and
      [CertiRocq Unbox Constructors] registrations (e.g. IntLevels.Small of vochk.v) are
      ignored: the theorem needs an empty inductives mapping and no unboxed constructors. *)
