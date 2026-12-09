@@ -2,12 +2,99 @@
  * Author: Anonymized, 2016
  *)
 
-From Stdlib Require Import PArith.PArith MSets.MSetRBT Classes.Morphisms Sets.Ensembles
+From Stdlib Require Import PArith.PArith MSets.MSetInterface MSets.MSetPositive Classes.Morphisms Sets.Ensembles
      Relations.Relations Lists.List SetoidList Permutation micromega.Lia.
 Require Import compcert.lib.Coqlib LambdaANF.tactics.
 From CertiRocq.LambdaANF Require Import Ensembles_util List_util functions.
 
-Module PS := MSetRBT.Make POrderedType.Positive_as_OT.
+(** Sets of positives as binary tries, as [PTree]: membership and insertion follow the bits
+    of the element, without comparing positives (the red-black trees of [MSetRBT] compared
+    them bit by bit at each node). [MSetPositive.PositiveSet], whose specifications are
+    restated with [Logic.eq] in place of [E.eq], which [subst] and [inv] do not unfold. The
+    elements are sorted by [E.lt], which compares the bits from the least significant one. *)
+Module PS <: MSetInterface.S.
+  Module P := MSetPositive.PositiveSet.
+  Module E := P.E.
+  Definition elt := E.t.
+  Definition t := P.t.
+  Definition empty : t := P.empty.
+  Definition is_empty : t -> bool := P.is_empty.
+  Definition mem : elt -> t -> bool := P.mem.
+  Definition add : elt -> t -> t := P.add.
+  Definition singleton : elt -> t := P.singleton.
+  Definition remove : elt -> t -> t := P.remove.
+  Definition union : t -> t -> t := P.union.
+  Definition inter : t -> t -> t := P.inter.
+  Definition diff : t -> t -> t := P.diff.
+  Definition equal : t -> t -> bool := P.equal.
+  Definition subset : t -> t -> bool := P.subset.
+  Definition fold : forall B : Type, (elt -> B -> B) -> t -> B -> B := P.fold.
+  Arguments fold {B} _ _ _.
+  Definition for_all : (elt -> bool) -> t -> bool := P.for_all.
+  Definition exists_ : (elt -> bool) -> t -> bool := P.exists_.
+  Definition filter : (elt -> bool) -> t -> t := P.filter.
+  Definition partition : (elt -> bool) -> t -> t * t := P.partition.
+  Definition cardinal : t -> nat := P.cardinal.
+  Definition elements : t -> list elt := P.elements.
+  Definition choose : t -> option elt := P.choose.
+  Definition In : elt -> t -> Prop := P.In.
+  #[global] Instance In_compat : Proper (Logic.eq ==> Logic.eq ==> iff) In := P.In_compat.
+  Definition Equal s s' := forall a : elt, In a s <-> In a s'.
+  Definition Subset s s' := forall a : elt, In a s -> In a s'.
+  Definition Empty s := forall a : elt, ~ In a s.
+  Definition For_all (P : elt -> Prop) s := forall x, In x s -> P x.
+  Definition Exists (P : elt -> Prop) s := exists x, In x s /\ P x.
+  Definition eq := Equal.
+  #[global] Instance eq_equiv : Equivalence Equal := P.eq_equiv.
+  Definition eq_dec : forall x y : t, {Equal x y} + {~ Equal x y} := P.eq_dec.
+  Definition mem_spec : forall s x, mem x s = true <-> In x s := P.mem_spec.
+  Definition equal_spec : forall s s', equal s s' = true <-> Equal s s' := P.equal_spec.
+  Definition subset_spec : forall s s', subset s s' = true <-> Subset s s' := P.subset_spec.
+  Definition empty_spec : Empty empty := P.empty_spec.
+  Definition is_empty_spec : forall s, is_empty s = true <-> Empty s := P.is_empty_spec.
+  Definition add_spec : forall s x y, In y (add x s) <-> y = x \/ In y s := P.add_spec.
+  Definition remove_spec : forall s x y, In y (remove x s) <-> In y s /\ y <> x := P.remove_spec.
+  Definition singleton_spec : forall x y, In y (singleton x) <-> y = x := P.singleton_spec.
+  Definition union_spec : forall s s' x, In x (union s s') <-> In x s \/ In x s' := P.union_spec.
+  Definition inter_spec : forall s s' x, In x (inter s s') <-> In x s /\ In x s' := P.inter_spec.
+  Definition diff_spec : forall s s' x, In x (diff s s') <-> In x s /\ ~ In x s' := P.diff_spec.
+  Definition fold_spec : forall s (A : Type) (i : A) (f : elt -> A -> A),
+    fold f s i = fold_left (fun a e => f e a) (elements s) i := P.fold_spec.
+  Definition cardinal_spec : forall s, cardinal s = length (elements s) := P.cardinal_spec.
+  Definition filter_spec : forall s x f, Proper (Logic.eq ==> Logic.eq) f ->
+    (In x (filter f s) <-> In x s /\ f x = true) := P.filter_spec.
+  Definition for_all_spec : forall s f, Proper (Logic.eq ==> Logic.eq) f ->
+    (for_all f s = true <-> For_all (fun x => f x = true) s) := P.for_all_spec.
+  Definition exists_spec : forall s f, Proper (Logic.eq ==> Logic.eq) f ->
+    (exists_ f s = true <-> Exists (fun x => f x = true) s) := P.exists_spec.
+  Definition partition_spec1 : forall s f, Proper (Logic.eq ==> Logic.eq) f ->
+    Equal (fst (partition f s)) (filter f s) := P.partition_spec1.
+  Definition partition_spec2 : forall s f, Proper (Logic.eq ==> Logic.eq) f ->
+    Equal (snd (partition f s)) (filter (fun x => negb (f x)) s) := P.partition_spec2.
+  Definition elements_spec1 : forall s x, InA Logic.eq x (elements s) <-> In x s :=
+    P.elements_spec1.
+  Definition elements_spec2w : forall s, NoDupA Logic.eq (elements s) := P.elements_spec2w.
+  Definition choose_spec1 : forall s x, choose s = Some x -> In x s := P.choose_spec1.
+  Definition choose_spec2 : forall s, choose s = None -> Empty s := P.choose_spec2.
+  Definition compare : t -> t -> comparison := P.compare.
+  Definition min_elt : t -> option elt := P.min_elt.
+  Definition max_elt : t -> option elt := P.max_elt.
+  Definition lt : t -> t -> Prop := P.lt.
+  #[global] Instance lt_strorder : StrictOrder lt := P.lt_strorder.
+  #[global] Instance lt_compat : Proper (Equal ==> Equal ==> iff) lt := P.lt_compat.
+  Definition compare_spec : forall s s', CompSpec eq lt s s' (compare s s') := P.compare_spec.
+  Definition elements_spec2 : forall s, Sorted E.lt (elements s) := P.elements_spec2.
+  Definition min_elt_spec1 : forall s x, min_elt s = Some x -> In x s := P.min_elt_spec1.
+  Definition min_elt_spec2 : forall s x y, min_elt s = Some x -> In y s -> ~ E.lt y x :=
+    P.min_elt_spec2.
+  Definition min_elt_spec3 : forall s, min_elt s = None -> Empty s := P.min_elt_spec3.
+  Definition max_elt_spec1 : forall s x, max_elt s = Some x -> In x s := P.max_elt_spec1.
+  Definition max_elt_spec2 : forall s x y, max_elt s = Some x -> In y s -> ~ E.lt x y :=
+    P.max_elt_spec2.
+  Definition max_elt_spec3 : forall s, max_elt s = None -> Empty s := P.max_elt_spec3.
+  Definition choose_spec3 : forall s s' x y, choose s = Some x -> choose s' = Some y ->
+    Equal s s' -> x = y := P.choose_spec3.
+End PS.
 
 Import PS.
 
@@ -103,87 +190,20 @@ Proof.
 Qed.
 
 Lemma eq_lists (l1 l2 : list elt) :
-  Sorted.Sorted (fun x y : positive => (x ?= y)%positive = Lt) l1 ->
-  Sorted.Sorted (fun x y : positive => (x ?= y)%positive = Lt) l2 ->
+  Sorted.Sorted E.lt l1 ->
+  Sorted.Sorted E.lt l2 ->
   SetoidList.NoDupA Logic.eq l1 ->
   SetoidList.NoDupA Logic.eq l2 ->
   (forall x, SetoidList.InA Logic.eq x l1 <-> SetoidList.InA Logic.eq x l2) ->
   l1 = l2.
 Proof.
-  revert l2. induction l1; intros l2  Hs1 Hs2 Hd1 Hd2 Helem.
-  - destruct l2; eauto.
-    exfalso. specialize (Helem e).
-    assert (Hc : SetoidList.InA Logic.eq e nil)
-      by (eapply Helem; constructor; eauto).
-    inv Hc.
-  - destruct l2; eauto.
-    + exfalso. specialize (Helem a).
-      assert (Hc : SetoidList.InA Logic.eq a nil)
-        by (eapply Helem; constructor; eauto).
-      inv Hc.
-    + inv Hs1. inv Hs2. inv Hd1. inv Hd2.
-      assert (Helem' :
-                forall x, SetoidList.InA Logic.eq x l1 <->
-                          SetoidList.InA Logic.eq x l2).
-      { intros x. split; intros H.
-        - assert (HIn : SetoidList.InA Logic.eq x (e :: l2))
-            by (eapply Helem; constructor 2; eauto).
-          inv HIn; eauto.
-          assert (HIn' : SetoidList.InA Logic.eq a (e :: l2))
-            by (eapply Helem; constructor; eauto).
-          assert (Hlt : (a ?= e)%positive = Lt).
-          { eapply SetoidList.SortA_InfA_InA
-            with (ltA := fun x y : positive => (x ?= y)%positive = Lt).
-            apply eq_equivalence. eapply E.lt_strorder.
-            apply E.lt_compat.
-            apply H1. eauto. eauto. }
-          inv HIn'. exfalso. eapply E.lt_strorder; eauto.
-          assert (Hlt' : (e ?= a)%positive = Lt).
-          { eapply SetoidList.SortA_InfA_InA
-            with (ltA := fun x y : positive => (x ?= y)%positive = Lt).
-            apply eq_equivalence. eapply E.lt_strorder.
-            apply E.lt_compat.
-            apply H3. eauto. eauto. }
-          rewrite (@PositiveOrder.le_antisym e a); eauto; congruence.
-        - assert (HIn : SetoidList.InA Logic.eq x (a :: l1))
-            by (eapply Helem; constructor 2; eauto).
-          inv HIn; eauto.
-          assert (HIn' : SetoidList.InA Logic.eq e (a :: l1))
-            by (eapply Helem; constructor; eauto).
-          assert (Hlt : (e ?= a)%positive = Lt).
-          { eapply SetoidList.SortA_InfA_InA
-            with (ltA := fun x y : positive => (x ?= y)%positive = Lt).
-            apply eq_equivalence. eapply E.lt_strorder.
-            apply E.lt_compat.
-            apply H3. eauto. eauto. }
-          inv HIn'. exfalso. eapply E.lt_strorder; eauto.
-          assert (Hlt' : (a ?= e)%positive = Lt).
-          { eapply SetoidList.SortA_InfA_InA
-            with (ltA := fun x y : positive => (x ?= y)%positive = Lt).
-            apply eq_equivalence. eapply E.lt_strorder.
-            apply E.lt_compat.
-            apply H1. eauto. eauto. }
-          rewrite (@PositiveOrder.le_antisym a e); eauto; congruence. }
-      f_equal; eauto.
-      assert (HIn' : SetoidList.InA Logic.eq e (a :: l1)) by
-          (eapply Helem; constructor; eauto).
-      assert (HIn : SetoidList.InA Logic.eq a (e :: l2)) by
-          (eapply Helem; constructor; eauto).
-      inv HIn'; try now apply Heq. inv HIn; eauto.
-      assert (Hlt : (a ?= e)%positive = Lt).
-      { eapply SetoidList.SortA_InfA_InA
-        with (ltA := fun x y : positive => (x ?= y)%positive = Lt).
-        apply eq_equivalence. eapply E.lt_strorder.
-        apply E.lt_compat.
-        apply H1. eauto. eauto. }
-      inv HIn; eauto.
-      assert (Hlt' : (e ?= a)%positive = Lt).
-      { eapply SetoidList.SortA_InfA_InA
-        with (ltA := fun x y : positive => (x ?= y)%positive = Lt).
-        apply eq_equivalence. eapply E.lt_strorder.
-        apply E.lt_compat.
-        apply H3. eauto. eauto. }
-      rewrite (@PositiveOrder.le_antisym a e); eauto; congruence.
+  intros Hs1 Hs2 _ _ Helem.
+  assert (Heq : SetoidList.eqlistA Logic.eq l1 l2).
+  { eapply SetoidList.SortA_equivlistA_eqlistA; eauto.
+    - exact eq_equivalence.
+    - exact E.lt_strorder.
+    - exact E.lt_compat. }
+  clear -Heq. induction Heq; congruence.
 Qed.
 
 Lemma elements_eq s1 s2 :
@@ -326,7 +346,7 @@ Lemma PS_nonempty_add (S : PS.t) :
   PS.cardinal S > 0 ->
   exists x S', ~ PS.In x S' /\ PS.Equal S (PS.add x S').
 Proof.
-  intros Hsize. destruct (PS.elements S) eqn:Helem.
+  intros Hsize. destruct (PS.elements S) as [| e l] eqn:Helem.
   - rewrite PS.cardinal_spec, Helem in Hsize; eauto. simpl in *. lia.
   - eexists e, (PS.remove e S). split.
 

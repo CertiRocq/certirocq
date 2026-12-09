@@ -62,7 +62,7 @@
   merge_dup_funs Mergesort metarocq_pipeline Model Models Monad0
   monad_utils MonadExc MonadState MRClasses MRCompare MRInstances MRList
   MROption MRPrelude MRProd MRReflect MRString MSetAVL MSetDecide
-  MSetFacts MSetInterface MSetList MSetProperties MSetRBT Nat0 NatDef
+  MSetFacts MSetInterface MSetList MSetProperties MSetPositive Nat0 NatDef
   NeedDomain NeedOp NonEmptyLevelExprSet Number0 numerics Op
   Optimizations Optimize OptimizeCorrectness OptimizePropDiscr
   OptionMonad Ordered OrderedType0 OrderedTypeAlt OrderedTypeEx Orders
@@ -73,7 +73,7 @@
   PCUICPrimitive PCUICProgram PCUICSafeReduce PCUICSafeRetyping
   PCUICTransform PCUICTyping PCUICWfEnv PCUICWfEnvImpl PeanoNat pipeline
   pipeline_defs pipeline_fo pipeline_fo_plugin Pipeline_utils
-  POrderedType PosDef Postorder PrimFloat PrimInt63 Primitive PrimString
+  PosDef Postorder PrimFloat PrimInt63 Primitive PrimString
   PrimStringAxioms PushForce RebuildWfEnv recursor_inlining Reflect ReflectAst ReflectEq
   Registers remap_literals RemoveMatchOnBox RemoveParams Rename rename0 Renumber
   ReorderCstrs ResultMonad Round RTL RTLgen RTLtyping SelectDiv Selection
