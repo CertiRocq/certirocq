@@ -146,6 +146,17 @@ Section Corresp.
     exact Hfr.
   Qed.
 
+  Lemma name_let_value_spec :
+    forall (S0 : Ensemble var) (na : name) (b : EAst.term) (x : var),
+      {{ fun (_ : unit) (s : comp_data * unit) => fresh S0 (next_var (fst s)) }}
+        name_let_value na b x
+      {{ fun _ _ _ s' => fresh S0 (next_var (fst s')) }}.
+  Proof.
+    intros S0 na b x. unfold name_let_value.
+    destruct na; [| destruct b ];
+      first [ eapply set_var_name_spec | eapply return_triple; intros _ s Hfr; exact Hfr ].
+  Qed.
+
   Lemma names_lst_length ns m :
     List.length (names_lst_len ns m) = m.
   Proof.
@@ -311,8 +322,8 @@ Section Corresp.
           (Hblocks : cstr_as_blocks = true)
           (HnoArray : has_primarray = false).
 
-  Let convert_anf' (t : EAst.term) (vm : var_map) :=
-    convert_anf func_tag default_tag prim_map tgm prims cmap t vm None.
+  Let convert_anf' (pn : bytestring.string) (t : EAst.term) (vm : var_map) :=
+    convert_anf func_tag default_tag prim_map tgm prims cmap t vm None pn.
 
   (* For tConst: assume no primitive constants (find_prim always fails).
      Also assume every constant in Σ is in cmap. *)
@@ -323,12 +334,12 @@ Section Corresp.
   (* Helper: args correspondence from per-term IH.
      Given All (per-term correspondence) args, prove the args triple. *)
   Lemma anf_cvt_args_corresp :
-    forall args vn vm
-      (Hall : All (fun t => forall vn vm S0
+    forall pn args vn vm
+      (Hall : All (fun t => forall pn vn vm S0
         (Hwf : wellformed Σ (List.length vn) t = true)
         (Hvm : var_map_correct vm vn),
         {{ fun _ s => fresh S0 (next_var (fst s)) }}
-          convert_anf' t vm
+          convert_anf' pn t vm
         {{ fun _ s p s' => let '(r, C) := p in
            exists S', anf_cvt_rel func_tag default_tag tgm cmap S0 t vn S' C r /\
            fresh S' (next_var (fst s')) }}) args)
@@ -336,12 +347,12 @@ Section Corresp.
       (Hvm : var_map_correct vm vn)
       S0,
     {{ fun _ s => fresh S0 (next_var (fst s)) }}
-      convert_anf_args convert_anf' args vm
+      convert_anf_args (convert_anf' pn) args vm
     {{ fun _ s p s' => let '(xs, C) := p in
        exists S', anf_cvt_rel_args func_tag default_tag tgm cmap S0 args vn S' C xs /\
        fresh S' (next_var (fst s')) }}.
   Proof.
-    induction args as [| t args' IHargs]; intros vn vm Hall Hwf Hvm S0.
+    intros pn. induction args as [| t args' IHargs]; intros vn vm Hall Hwf Hvm S0.
     - simpl. eapply return_triple. intros _ s Hfr.
       eexists. split; [econstructor | exact Hfr].
     - simpl in Hwf. apply Bool.andb_true_iff in Hwf as [Hwf_hd Hwf_tl].
@@ -359,12 +370,12 @@ Section Corresp.
 
   (* Helper: branches correspondence from per-branch IH *)
   Lemma anf_cvt_branches_corresp :
-    forall ind brs n scrut vn vm
-      (Hall : All (fun br : list name * EAst.term => forall vn vm S0
+    forall pn ind brs n scrut vn vm
+      (Hall : All (fun br : list name * EAst.term => forall pn vn vm S0
         (Hwf : wellformed Σ (List.length vn) (snd br) = true)
         (Hvm : var_map_correct vm vn),
         {{ fun _ s => fresh S0 (next_var (fst s)) }}
-          convert_anf' (snd br) vm
+          convert_anf' pn (snd br) vm
         {{ fun _ s p s' => let '(r, C) := p in
            exists S', anf_cvt_rel func_tag default_tag tgm cmap S0 (snd br) vn S' C r /\
            fresh S' (next_var (fst s')) }}) brs)
@@ -374,12 +385,12 @@ Section Corresp.
       (Hvm : var_map_correct vm vn)
       S0,
     {{ fun _ s => fresh S0 (next_var (fst s)) }}
-      convert_anf_branches tgm convert_anf' ind brs n scrut vm
+      convert_anf_branches tgm (convert_anf' pn) ind brs n scrut vm
     {{ fun _ s pats s' =>
        exists S', anf_cvt_rel_branches func_tag default_tag tgm cmap S0 ind brs n vn scrut S' pats /\
        fresh S' (next_var (fst s')) }}.
   Proof.
-    induction brs as [| [lnames e_br] brs' IHbrs];
+    intros pn ind. induction brs as [| [lnames e_br] brs' IHbrs];
     intros n scrut vn vm Hall Hwf_brs Hwfn Hvm S0.
     - (* nil *)
       simpl. eapply return_triple. intros _ s Hfr.
@@ -411,7 +422,7 @@ Section Corresp.
       eapply pre_curry_l; intros Hvm'.
       (* Step 3: convert branch body with extended vm *)
       eapply bind_triple.
-      { eapply (IH_hd (List.app vars vn)); [| exact Hvm'].
+      { eapply (IH_hd pn (List.app vars vn)); [| exact Hvm'].
         rewrite length_app, Hlen. exact Hwf_hd. }
       intros [r1 C1] w3. eapply pre_existential; intros S3.
       eapply pre_curry_l; intros Hcvt_body.
@@ -426,15 +437,15 @@ Section Corresp.
      Hall gives P on the lambda BODY (not the whole lambda),
      matching term_ind_fix_body's tFix case. *)
   Lemma anf_cvt_mfix_corresp :
-    forall mfix fnames idx vn vm
+    forall pn mfix fnames idx vn vm
       (Hall : All (fun d : EAst.def EAst.term =>
         match EAst.dbody d with
         | EAst.tLambda _ e1 =>
-          forall vn vm S0
+          forall pn vn vm S0
             (Hwf : wellformed Σ (List.length vn) e1 = true)
             (Hvm : var_map_correct vm vn),
           {{ fun _ s => fresh S0 (next_var (fst s)) }}
-            convert_anf' e1 vm
+            convert_anf' pn e1 vm
           {{ fun _ s p s' => let '(r, C) := p in
              exists S', anf_cvt_rel func_tag default_tag tgm cmap S0 e1 vn S' C r /\
              fresh S' (next_var (fst s')) }}
@@ -446,7 +457,7 @@ Section Corresp.
       (Hvm : var_map_correct vm vn)
       S0,
     {{ fun _ s => fresh S0 (next_var (fst s)) }}
-      convert_anf_mfix func_tag convert_anf' mfix fnames idx vm
+      convert_anf_mfix func_tag (convert_anf' pn) mfix fnames idx vm
     {{ fun _ s (p : var * fundefs) s' =>
          let '(fi, B) := p in
          exists S',
@@ -454,7 +465,7 @@ Section Corresp.
            (forall f, nth_error fnames idx = Some f -> fi = f) /\
            fresh S' (next_var (fst s')) }}.
   Proof.
-    induction mfix as [| d mfix' IHmfix];
+    intros pn. induction mfix as [| d mfix' IHmfix];
     intros fnames idx vn vm Hall Hlen Hwf_mfix Hwf_bodies Hvm S0.
     - (* nil *)
       destruct fnames; [| simpl in Hlen; congruence].
@@ -482,7 +493,7 @@ Section Corresp.
       eapply pre_strenghtening. { intros ? ? [_ Hfr]. exact Hfr. }
       (* Step 2: convert body t with extended vm *)
       eapply bind_triple.
-      { eapply (IH_hd (x :: vn)).
+      { eapply (IH_hd pn (x :: vn)).
         - exact Hwf_t.
         - eapply var_map_correct_cons. exact Hvm. }
       intros [r1 C1] w'. eapply pre_existential; intros S2.
@@ -507,11 +518,11 @@ Section Corresp.
   
   (* Main correspondence *)
   Lemma anf_cvt_exp_corresp :
-    forall e vn vm S0
+    forall e pn vn vm S0
       (Hwf : wellformed Σ (List.length vn) e = true)
       (Hvm : var_map_correct vm vn),
     {{ fun _ s => fresh S0 (next_var (fst s)) }}
-      convert_anf' e vm
+      convert_anf' pn e vm
     {{ fun _ s (p : var * exp_ctx) s' =>
          let '(r, C) := p in
          exists S',
@@ -519,7 +530,7 @@ Section Corresp.
            fresh S' (next_var (fst s')) }}.
   Proof.
     intros e. induction e using term_ind_fix_body;
-    intros vn vm S0 Hwf Hvm; simpl in Hwf.
+    intros pn vn vm S0 Hwf Hvm; simpl in Hwf.
 
     - (* tBox *)
       simpl.
@@ -561,7 +572,7 @@ Section Corresp.
       intros f w'. eapply pre_curry_l; intros Hf.
       eapply pre_strenghtening. { intros ? ? [_ Hfr]. exact Hfr. }
       eapply bind_triple.
-      { eapply (IHe (x :: vn)); [exact Hwf_body | eapply var_map_correct_cons; exact Hvm]. }
+      { eapply (IHe pn (x :: vn)); [exact Hwf_body | eapply var_map_correct_cons; exact Hvm]. }
       intros [r C] w''.
       eapply pre_existential; intros S'.
       eapply pre_curry_l; intros Hcvt.
@@ -575,8 +586,10 @@ Section Corresp.
       eapply bind_triple. { eapply IHe1; eassumption. }
       intros [x1 C1] w. eapply pre_existential; intros S2.
       eapply pre_curry_l; intros Hcvt1.
+      eapply bind_triple. { eapply name_let_value_spec. }
+      intros [] w0.
       eapply bind_triple.
-      { eapply (IHe2 (x1 :: vn));
+      { eapply (IHe2 pn (x1 :: vn));
         [exact Hwf_t | eapply var_map_correct_cons; exact Hvm]. }
       intros [r C2] w'. eapply pre_existential; intros S3.
       eapply pre_curry_l; intros Hcvt2.
@@ -671,7 +684,7 @@ Section Corresp.
           eapply pre_curry_l; intros Hvm'.
           (* Step 3: convert the branch body *)
           eapply bind_triple.
-          { eapply (IH_br (List.app vars vn)); [| exact Hvm'].
+          { eapply (IH_br pn (List.app vars vn)); [| exact Hvm'].
             rewrite length_app, Hlen. exact Hwf_brs. }
           intros [r C2] w3. eapply pre_existential; intros S3.
           eapply pre_curry_l; intros Hcvt_body.
@@ -744,7 +757,7 @@ Section Corresp.
       eapply pre_curry_l; intros Hvm'.
       (* Step 2: convert_anf_mfix *)
       eapply bind_triple.
-      { eapply (anf_cvt_mfix_corresp _ _ _ (List.app (List.rev names) vn));
+      { eapply (anf_cvt_mfix_corresp pn _ _ _ (List.app (List.rev names) vn));
           [exact X | exact Hlen | exact Hwf_lam | |exact Hvm'].
         (* wellformed bodies: need forallb (test_def (wellformed Σ (length (rev names ++ vn)))) mfix *)
         (* Extract forallb test_def from Hwf_fix *)
@@ -860,12 +873,12 @@ Section Corresp.
     set (comp_d := pack_data m 1%positive 1%positive 1%positive
                              (M.empty _) (M.empty _) (M.empty _) (M.empty _) []).
 
-    destruct (runState (convert_anf' e vm) tt (comp_d, tt)) as [cvt_res cvt_st] eqn:Hrun.
+    destruct (runState (convert_anf' "" e vm) tt (comp_d, tt)) as [cvt_res cvt_st] eqn:Hrun.
 
     assert (Hf : fresh S0 m).
     { unfold S0, fresh, Ensembles.In. lia. }
 
-    pose proof (anf_cvt_exp_corresp e xs vm S0 Hwf Hvm) as Hcorresp.
+    pose proof (anf_cvt_exp_corresp e "" xs vm S0 Hwf Hvm) as Hcorresp.
     unfold triple in Hcorresp.
     specialize (Hcorresp tt (comp_d, tt) Hf).
     rewrite Hrun in Hcorresp.
@@ -896,11 +909,11 @@ Section Corresp.
     assert (Hall : All (fun d : EAst.def EAst.term =>
       match EAst.dbody d with
       | EAst.tLambda _ e1 =>
-        forall vn0 vm0 S1
+        forall pn vn0 vm0 S1
           (Hwf : wellformed Σ (List.length vn0) e1 = true)
           (Hvm0 : var_map_correct vm0 vn0),
         {{ fun _ s => fresh S1 (next_var (fst s)) }}
-          convert_anf' e1 vm0
+          convert_anf' pn e1 vm0
         {{ fun _ s p s' => let '(r, C) := p in
            exists S', anf_cvt_rel func_tag default_tag tgm cmap S1 e1 vn0 S' C r /\
                       fresh S' (next_var (fst s')) }}
@@ -911,17 +924,17 @@ Section Corresp.
       simpl in Hlam. apply Bool.andb_true_iff in Hlam as [Hlam_d Hlam_rest].
       constructor.
       - destruct (EAst.dbody d) eqn:Hbd; try exact I.
-        intros vn0 vm0 S1 Hwf0 Hvm0.
-        exact (anf_cvt_exp_corresp t vn0 vm0 S1 Hwf0 Hvm0).
+        intros pn vn0 vm0 S1 Hwf0 Hvm0.
+        exact (anf_cvt_exp_corresp t pn vn0 vm0 S1 Hwf0 Hvm0).
       - exact (IHm Hlam_rest). }
     (* Run the monadic computation *)
     set (comp_d := pack_data m 1%positive 1%positive 1%positive
                              (M.empty _) (M.empty _) (M.empty _) (M.empty _) []).
-    destruct (runState (convert_anf_mfix func_tag convert_anf' mfix fnames 0 vm)
+    destruct (runState (convert_anf_mfix func_tag (convert_anf' "") mfix fnames 0 vm)
                 tt (comp_d, tt)) as [cvt_res cvt_st] eqn:Hrun.
     assert (Hf : fresh S0 m).
     { unfold S0, fresh, Ensembles.In. lia. }
-    pose proof (anf_cvt_mfix_corresp mfix fnames 0 vn vm Hall Hlen Hlam Hwf_bodies Hvm S0)
+    pose proof (anf_cvt_mfix_corresp "" mfix fnames 0 vn vm Hall Hlen Hlam Hwf_bodies Hvm S0)
       as Hspec.
     unfold triple in Hspec.
     specialize (Hspec tt (comp_d, tt) Hf).
@@ -1018,7 +1031,7 @@ Section GlobalCorresp.
                       efl Σ_proc
                       HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
                       no_prims Hcm_complete_proc Hreg
-                      body [] new_var_map S0 Hwf_body var_map_correct_nil). }
+                      body (snd k) [] new_var_map S0 Hwf_body var_map_correct_nil). }
           intros [v C] w.
           eapply pre_existential; intros S1.
           eapply pre_curry_l; intros Hcvt_body.
@@ -1111,7 +1124,7 @@ Section TopLevelCorresp.
     compM.triple
       (fun _ s => fresh Sg (state.next_var (fst s)))
       ('(cm, C_env) <- convert_global_decls func_tag default_tag prim_map tgm prims (fun _ => None) (List.rev Σ) [] ;;
-       '(r, C) <- convert_anf func_tag default_tag prim_map tgm prims cm e new_var_map None ;;
+       '(r, C) <- convert_anf func_tag default_tag prim_map tgm prims cm e new_var_map None "main" ;;
        ret (C_env |[ C |[ Ehalt r ]| ]|))
       (fun _ _ e_tgt _ =>
          exists cm Sg' S' C_env C r,
@@ -1149,7 +1162,7 @@ Section TopLevelCorresp.
                 efl Σ
                 HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
                 no_prims Hcm_complete Htgm
-                e [] new_var_map Sg'
+                e "main" [] new_var_map Sg'
                 Hwf var_map_correct_nil). }
     intros [r C] w'.
     eapply pre_existential; intros S'.
@@ -1229,7 +1242,7 @@ Section TopLevelCorresp.
     set (Sg := fun x => (next_id <= x)%positive).
     set (prog :=
       '(cm, C_env) <- convert_global_decls func_tag default_tag prim_map tgm prims (fun _ => None) (List.rev Σ) [] ;;
-      '(r, C) <- convert_anf func_tag default_tag prim_map tgm prims cm e new_var_map None ;;
+      '(r, C) <- convert_anf func_tag default_tag prim_map tgm prims cm e new_var_map None "main" ;;
       ret (C_env |[ C |[ Ehalt r ]| ]|)).
     assert (Hprog_corresp :
       compM.triple

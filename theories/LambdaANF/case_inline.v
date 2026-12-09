@@ -54,6 +54,14 @@ Section State.
         (n, mkCompData (Pos.succ n) ct it ft cenv fenv (add_entry_str names n name) imap log)
       end.
 
+  (** A fresh variable named after [x], followed by [suff] *)
+  Definition fresh_from (x : var) (suff : string) : St var :=
+    fun c =>
+      match c with
+      | mkCompData n ct it ft cenv fenv names imap log =>
+        (n, mkCompData (Pos.succ n) ct it ft cenv fenv (add_entry names n x suff) imap log)
+      end.
+
 End State.
 
 Section CaseInline.

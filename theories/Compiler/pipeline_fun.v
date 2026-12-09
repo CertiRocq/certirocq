@@ -127,7 +127,7 @@ Section FunCorresp.
     cbn [wellformed] in Hwf. apply Bool.andb_true_iff in Hwf as [_ Hwf].
     pose proof (@anf_cvt_exp_corresp func_tag default_tag prim_map tgm prims cm efl Σ
                   HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray no_prims Hcm Htgm
-                  main [(next_id + 1)%positive] (add_var_name new_var_map (next_id + 1)%positive) Sg'
+                  main "main" [(next_id + 1)%positive] (add_var_name new_var_map (next_id + 1)%positive) Sg'
                   Hwf (var_map_correct_cons _ _ _ var_map_correct_nil) tt (s1, tt) Hfr) as He.
     destruct compM.runState as [[e1 | [r C]] [s2 u2]]; [discriminate|].
     destruct He as (S' & Hcvt & _).
