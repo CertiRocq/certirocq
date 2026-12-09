@@ -17,8 +17,9 @@ From MetaRocq.ErasurePlugin Require Import Erasure.
 From MetaRocq.ErasurePlugin Require ETransform ErasureCorrectness.
 From MetaRocq.Erasure.Optimizations Require ELboxOpts.
 From MetaRocq.ErasurePlugin.transforms Require Optimizations.
+From MetaRocq.Erasure Require EReorderCstrs.
 From CertiRocq Require Import metarocq_pipeline pipeline pipeline_correctness
-  erasure_inductives.
+  erasure_inductives template_reorder.
 
 Import ListNotations.
 Import Transform.
@@ -1727,6 +1728,170 @@ Proof.
         cbn in *; easy.
 Qed.
 
+(** ** The reordering of constructors *)
+
+(** An inductive mapping reorders the constructors of the erased program
+    ([EReorderCstrs.reorder]): the values that follow are related to the Rocq value reordered
+    in the same way ([reorder_term], [reorder_genv]). *)
+
+Lemma reorder_list_nil {A} tags : EReorderCstrs.reorder_list tags (@nil A) = [].
+Proof.
+  rewrite /EReorderCstrs.reorder_list /EReorderCstrs.reorder_list_opt. case: tags => [|t tags] //=.
+  by rewrite nth_error_nil.
+Qed.
+
+Lemma ind_arities_reorder m Σ ind :
+  ind_arities (reorder_genv m Σ) ind =
+  match EReorderCstrs.lookup_inductive_assoc m ind with
+  | Some (_, tags) => EReorderCstrs.reorder_list tags (ind_arities Σ ind)
+  | None => ind_arities Σ ind
+  end.
+Proof.
+  destruct ind as [kn i].
+  rewrite /ind_arities lookup_env_reorder /=.
+  destruct Ast.Env.lookup_env as [[|mib]|] => /=;
+    try by destruct EReorderCstrs.lookup_inductive_assoc as [[? ?]|]; rewrite ?reorder_list_nil.
+  rewrite nth_error_mapi. destruct nth_error as [oib|] => /=;
+    [|by destruct EReorderCstrs.lookup_inductive_assoc as [[? ?]|]; rewrite ?reorder_list_nil].
+  rewrite /reorder_one_ind. destruct EReorderCstrs.lookup_inductive_assoc as [[? tags]|] => //=.
+  by rewrite map_reorder_list.
+Qed.
+
+Lemma nth_ind_arities_reorder m Σ ind c :
+  Erasure.wf_template_inductives_mapping Σ m ->
+  nth_error (ind_arities (reorder_genv m Σ) ind) (EReorderCstrs.lookup_constructor_ordinal m ind c) =
+  nth_error (ind_arities Σ ind) c.
+Proof.
+  move=> hwf. rewrite ind_arities_reorder.
+  have -> : EReorderCstrs.lookup_constructor_ordinal m ind c =
+    match EReorderCstrs.lookup_inductive_assoc m ind with
+    | Some (_, tags) => match EReorderCstrs.new_tag tags c with Some c' => c' | None => c end
+    | None => c
+    end.
+  { rewrite /EReorderCstrs.lookup_constructor_ordinal /EReorderCstrs.lookup_constructor_mapping.
+    destruct EReorderCstrs.lookup_inductive_assoc as [[? tags]|] => //; cbn; by destruct EReorderCstrs.new_tag. }
+  destruct (EReorderCstrs.lookup_inductive_assoc m ind) as [[na tags]|] eqn:hl => //.
+  destruct (Ast.lookup_inductive Σ ind) as [[mib oib]|] eqn:hli.
+  - have hwt := lookup_inductive_assoc_wf_template _ _ _ _ _ _ _ hwf hl hli.
+    have -> : ind_arities Σ ind = map Ast.Env.cstr_arity (Ast.Env.ind_ctors oib).
+    { move: hli. rewrite /ind_arities /Ast.lookup_inductive /Ast.lookup_inductive_gen
+        /Ast.lookup_minductive_gen.
+      destruct Ast.Env.lookup_env as [[|mib']|] => //. destruct nth_error => //.
+      by move=> [= _ ->]. }
+    apply nth_error_reorder_ordinal. by rewrite length_map.
+  - have -> : ind_arities Σ ind = [].
+    { move: hli. rewrite /ind_arities /Ast.lookup_inductive /Ast.lookup_inductive_gen
+        /Ast.lookup_minductive_gen.
+      destruct Ast.Env.lookup_env as [[|mib']|] => //. by destruct nth_error. }
+    by rewrite reorder_list_nil !nth_error_nil.
+Qed.
+
+Lemma ind_univ_reorder m kn i oib :
+  Ast.Env.ind_univ (reorder_one_ind m kn i oib) = Ast.Env.ind_univ oib.
+Proof. rewrite /reorder_one_ind. by destruct EReorderCstrs.lookup_inductive_assoc as [[]|]. Qed.
+
+Lemma data_inductive_reorder m Σ ind n :
+  data_inductive (reorder_genv m Σ) ind n <-> data_inductive Σ ind n.
+Proof.
+  rewrite /data_inductive lookup_env_reorder.
+  destruct Ast.Env.lookup_env as [[|mib]|] => /=.
+  1,3: by split => -[? [? [h _]]].
+  split.
+  - move=> [mdecl [idecl [[= <-] [hn [hf [hu hp]]]]]].
+    move: hn => /=. rewrite nth_error_mapi.
+    destruct nth_error as [oib|] eqn:hn => //= [[= hi]].
+    subst idecl. exists mib, oib. rewrite ind_univ_reorder in hu. by repeat split.
+  - move=> [mdecl [idecl [[= <-] [hn [hf [hu hp]]]]]].
+    exists (reorder_mind m (inductive_mind ind) mib),
+      (reorder_one_ind m (inductive_mind ind) (inductive_ind ind) idecl).
+    rewrite /= nth_error_mapi hn ind_univ_reorder. by repeat split.
+Qed.
+
+Lemma template_prim_reorder m v : template_prim (reorder_term m v) = template_prim v.
+Proof. by destruct v. Qed.
+
+Lemma data_value_reorder m Σ v :
+  Erasure.wf_template_inductives_mapping Σ m ->
+  data_value (reorder_genv m Σ) (reorder_term m v) -> data_value Σ v.
+Proof.
+  move=> hwf [ind [c' [u [params' [args' [e [hd ha]]]]]]].
+  have [c [params [args [ev [ec [hp ha']]]]]] :
+    exists c params args, v = Ast.mkApps (Ast.tConstruct ind c u) (params ++ args) /\
+      c' = EReorderCstrs.lookup_constructor_ordinal m ind c /\
+      map (reorder_term m) params = params' /\ map (reorder_term m) args = args'.
+  { move: e. destruct (params' ++ args') as [|a l] eqn:hpa; destruct v => /= e;
+      try discriminate e.
+    - injection e as e1 e2 e3. subst. destruct (app_eq_nil _ _ hpa) as [-> ->].
+      by exists idx, [], [].
+    - injection e as ef el.
+      destruct (reorder_term_construct_inv _ _ _ _ _ ef) as [c [-> ->]].
+      rewrite -hpa in el.
+      destruct (map_eq_app _ _ _ _ el) as [ps [as_ [-> [hp ha']]]].
+      exists c, ps, as_. split; [|done].
+      destruct (ps ++ as_) as [|x xs] eqn:hx => //.
+      move: hpa. rewrite -hp -ha' -map_app hx /= => h. discriminate h. }
+  subst v c' params' args'.
+  exists ind, c, u, params, args. split => //.
+  rewrite !length_map in hd ha. split; [by apply data_inductive_reorder in hd|].
+  by rewrite -(nth_ind_arities_reorder m Σ ind c hwf).
+Qed.
+
+Lemma reorder_prim m p :
+  EReorderCstrs.reorder m (EAst.tPrim (prim_val_of_primitive_value p)) =
+  EAst.tPrim (prim_val_of_primitive_value p).
+Proof. by destruct p as [[] x]. Qed.
+
+Lemma headed_coind_reorder m Σe t :
+  headed (head_coind Σe) t ->
+  headed (head_coind (EReorderCstrs.reorder_env m Σe)) (EReorderCstrs.reorder m t).
+Proof.
+  move=> [h [args [-> hh]]].
+  exists (EReorderCstrs.reorder m h), (map (EReorderCstrs.reorder m) args).
+  split; [exact (EReorderCstrs.optimize_mkApps m h args)|].
+  destruct h => //=; cbn in hh |- *.
+  - by rewrite EReorderCstrs.is_coind_reorder.
+  - by destruct prim as [? []].
+Qed.
+
+(* The step of the reordering of constructors *)
+Lemma reorder_step m Σ0 (Σe : EAst.global_declarations) v0 v :
+  Erasure.wf_template_inductives_mapping Σ0 m ->
+  EReorderCstrs.wf_inductives_mapping Σe m ->
+  vrel Σ0 (form_pars Σ0 Σe) (headed (head_coind Σe)) v0 v ->
+  vrel (reorder_genv m Σ0) (form_pars (reorder_genv m Σ0) (EReorderCstrs.reorder_env m Σe))
+    (headed (head_coind (EReorderCstrs.reorder_env m Σe)))
+    (reorder_term m v0) (EReorderCstrs.reorder m v).
+Proof.
+  move=> hwt hwe.
+  apply (vrel_ind' Σ0 (form_pars Σ0 Σe) (headed (head_coind Σe)) (fun v0 v =>
+    vrel (reorder_genv m Σ0) (form_pars (reorder_genv m Σ0) (EReorderCstrs.reorder_env m Σe))
+      (headed (head_coind (EReorderCstrs.reorder_env m Σe)))
+      (reorder_term m v0) (EReorderCstrs.reorder m v))).
+  - intros ind c u params args ts t hd ha hargs IH [hok [pars [hlen ->]]].
+    rewrite reorder_term_mkApps /= map_app.
+    apply vrel_data with (ts := map (EReorderCstrs.reorder m) ts).
+    + rewrite length_map. by apply data_inductive_reorder.
+    + by rewrite length_map nth_ind_arities_reorder.
+    + clear -IH. induction IH; constructor; auto.
+    + split.
+      * destruct hok as [mdecl [idecl [cdecl [hl [hnp [hfin har]]]]]].
+        have := EReorderCstrs.lookup_constructor_reorder Σe m hwe ind c.
+        rewrite hl /= => hl'.
+        do 3 eexists. split; [exact (eq_sym hl')|].
+        split; [by rewrite length_map|]. split; [exact hfin|].
+        rewrite ind_arities_reorder -har /EReorderCstrs.reorder_one_ind.
+        destruct ind as [kn i].
+        destruct EReorderCstrs.lookup_inductive_assoc as [[? tags]|] => //=.
+        by rewrite map_reorder_list.
+      * exists (map (EReorderCstrs.reorder m) pars). split; [by rewrite !length_map|].
+        by rewrite EReorderCstrs.optimize_mkApps map_app.
+  - intros v' p hp. rewrite reorder_prim. apply vrel_prim. by rewrite template_prim_reorder.
+  - intros v' t hnd hnp ho. apply vrel_other.
+    + move=> h. exact (hnd (data_value_reorder _ _ _ hwt h)).
+    + by rewrite template_prim_reorder.
+    + exact (headed_coind_reorder m Σe t ho).
+Qed.
+
 (** ** The passes on programs *)
 
 From MetaRocq.ErasurePlugin.transforms Require RebuildWfEnv GuardedToUnguardedFix RemoveParams
@@ -1755,16 +1920,6 @@ Section Passes.
       (fun p v => S (EEnvMap.GlobalContextMap.global_decls p.1) v)
       (fun p v => S (EEnvMap.GlobalContextMap.global_decls p.1) v).
   Proof. apply sim_obseq. intros p pr v v' _ hP _ obs. cbn in obs |- *. subst v'. exact hP. Qed.
-
-  Lemma sim_reorder efl wca has_app wfl wcon :
-    sim (@ReorderCstrs.reorder_cstrs_transformation efl wca has_app wfl wcon)
-      (fun p v => p.1 = [] /\ st_pars (EEnvMap.GlobalContextMap.global_decls p.2.1) v)
-      (fun p v => st_pars p.1 v).
-  Proof.
-    apply sim_obseq. intros [m p] pr v v' _ [hm hP] _ obs. cbn in hm, obs |- *. subst m v'.
-    have he := ErasureFirstorder.reorder_env_nil (EEnvMap.GlobalContextMap.global_decls p.1).
-    rewrite /EReorderCstrs.reorder_env in he. rewrite he ErasureFirstorder.reorder_nil. exact hP.
-  Qed.
 
   Lemma sim_strip fl wcon efl has_app cstrs :
     sim (@RemoveParams.remove_params_optimization fl wcon efl has_app cstrs)
@@ -2025,17 +2180,6 @@ Section Passes.
     apply sim_unguarded.
   Qed.
 
-  Lemma sim_lambdabox_pipeline_mapping {guard : PCUICWfEnvImpl.abstract_guard_impl} econf :
-    sim (verified_lambdabox_pipeline_mapping econf)
-      (fun p v => p.1 = [] /\ st_pars (EEnvMap.GlobalContextMap.global_decls p.2.1) v)
-      (fun p v => st_lazy p.1 v).
-  Proof.
-    rewrite /verified_lambdabox_pipeline_mapping. cbv zeta.
-    eapply sim_compose; [|apply sim_lambdabox_pipeline].
-    eapply sim_compose; [|apply sim_rebuild].
-    apply sim_reorder.
-  Qed.
-
   Lemma sim_post econf opts :
     inductives_extraction (enable_unsafe econf) = false ->
     sim (certirocq_post_metarocq_pipeline econf opts)
@@ -2059,26 +2203,26 @@ Section Passes.
 
   (** The passes up to eta-expansion *)
 
-  Lemma sim_template_to_pcuic K :
+  Lemma sim_template_to_pcuic m K :
     sim (template_to_pcuic_noeta_mapping K)
-      (fun p v => p.1 = [] /\ p.2.1 = Σ0 /\ v = v0)
-      (fun p v => p.1 = [] /\ pcuic_env_ok Σ0 (PCUICProgram.trans_env_env p.2.1.1) /\
+      (fun p v => p.1 = m /\ p.2.1 = Σ0 /\ v = v0)
+      (fun p v => p.1 = m /\ pcuic_env_ok Σ0 (PCUICProgram.trans_env_env p.2.1.1) /\
          exists ΣT, v = TemplateToPCUIC.trans ΣT v0).
   Proof.
-    apply sim_obseq. intros [m [Σ t]] pr v v' _ (hm & hΣ & ->) _ obs.
-    cbn in hm, hΣ, obs |- *. subst m Σ v'.
+    apply sim_obseq. intros [m' [Σ t]] pr v v' _ (hm & hΣ & ->) _ obs.
+    cbn in hm, hΣ, obs |- *. subst m' Σ v'.
     split; [reflexivity|]. split; [apply pcuic_env_ok_trans|]. eexists; reflexivity.
   Qed.
 
-  Lemma sim_expand_lets cf K :
+  Lemma sim_expand_lets m cf K :
     sim (@pcuic_expand_lets_transform_noeta_mapping cf K)
-      (fun p v => p.1 = [] /\ pcuic_env_ok Σ0 (PCUICProgram.trans_env_env p.2.1.1) /\
+      (fun p v => p.1 = m /\ pcuic_env_ok Σ0 (PCUICProgram.trans_env_env p.2.1.1) /\
          exists ΣT, v = TemplateToPCUIC.trans ΣT v0)
-      (fun p v => p.1 = [] /\ pcuic_env_ok Σ0 (PCUICProgram.trans_env_env p.2.1.1) /\
+      (fun p v => p.1 = m /\ pcuic_env_ok Σ0 (PCUICProgram.trans_env_env p.2.1.1) /\
          exists ΣT, v = PCUICExpandLets.trans (TemplateToPCUIC.trans ΣT v0)).
   Proof.
-    apply sim_obseq. intros [m p] pr v v' _ (hm & hP & ΣT & ->) _ obs.
-    cbn in hm, hP, obs |- *. subst m v'.
+    apply sim_obseq. intros [m' p] pr v v' _ (hm & hP & ΣT & ->) _ obs.
+    cbn in hm, hP, obs |- *. subst m' v'.
     split; [reflexivity|]. split; [now apply pcuic_env_ok_expand_lets|]. exists ΣT. reflexivity.
   Qed.
 
@@ -2091,16 +2235,16 @@ Section Passes.
     destruct decl' as [cb|mP]; cbn in heq; [contradiction|]. exists mP. split; [exact hl'|exact heq].
   Qed.
 
-  Lemma sim_erase_mapping {guard : PCUICWfEnvImpl.abstract_guard_impl} :
+  Lemma sim_erase_mapping {guard : PCUICWfEnvImpl.abstract_guard_impl} m :
     ∥ WcbvEval.value Σ0 v0 ∥ ->
     sim (@erase_transform_noeta_mapping guard)
-      (fun p v => p.1 = [] /\ pcuic_env_ok Σ0 (PCUICProgram.trans_env_env p.2.1.1) /\
+      (fun p v => p.1 = m /\ pcuic_env_ok Σ0 (PCUICProgram.trans_env_env p.2.1.1) /\
          exists ΣT, v = PCUICExpandLets.trans (TemplateToPCUIC.trans ΣT v0))
-      (fun p v => p.1 = [] /\
+      (fun p v => p.1 = m /\
          vrel Σ0 (form_pars Σ0 (EEnvMap.GlobalContextMap.global_decls p.2.1))
            (other_erased (EEnvMap.GlobalContextMap.global_decls p.2.1)) v0 v).
   Proof.
-    intros [hv0]. apply sim_obseq. intros [m p] pr v v' _ (hm & hP & ΣT & ->) ev' obs.
+    intros [hv0]. apply sim_obseq. intros [m' p] pr v v' _ (hm & hP & ΣT & ->) ev' obs.
     split; [exact hm|].
     destruct (proj1 (proj2 pr)) as [wt].
     destruct ev' as [ev']. have hv := EWcbvEval.eval_to_value _ _ ev'.
@@ -2108,16 +2252,16 @@ Section Passes.
       (erased_from_erase p (proj2 pr)) v0 hv0 v' obs hv).
   Qed.
 
-  Lemma sim_eta_mapping :
+  Lemma sim_eta_mapping m :
     sim lambdabox_eta_expand_transform_mapping
-      (fun p v => p.1 = [] /\
+      (fun p v => p.1 = m /\
          vrel Σ0 (form_pars Σ0 (EEnvMap.GlobalContextMap.global_decls p.2.1))
            (other_erased (EEnvMap.GlobalContextMap.global_decls p.2.1)) v0 v)
-      (fun p v => p.1 = [] /\ st_pars (EEnvMap.GlobalContextMap.global_decls p.2.1) v).
+      (fun p v => p.1 = m /\ st_pars (EEnvMap.GlobalContextMap.global_decls p.2.1) v).
   Proof.
-    intros [m p] pr v ev [hm hP].
-    destruct (preservation _ (m, p) v pr ev) as (v' & ev' & obs).
-    have hpost := correctness _ (m, p) pr.
+    intros [m' p] pr v ev [hm hP].
+    destruct (preservation _ (m', p) v pr ev) as (v' & ev' & obs).
+    have hpost := correctness _ (m', p) pr.
     exists v'. split; [exact ev'|].
     cbn in hm, obs, hpost, ev' |- *. split; [exact hm|].
     move: hpost ev'. rewrite ETransform.lambdabox_eta_expand_program_spec.
@@ -2132,52 +2276,80 @@ Section Passes.
       (conj hR (conj (sq hv) heta))).
   Qed.
 
-  Lemma sim_lbox_eta_mapping {guard : PCUICWfEnvImpl.abstract_guard_impl} econf :
-    ∥ WcbvEval.value Σ0 v0 ∥ ->
-    sim (verified_lbox_eta_erasure_pipeline_mapping econf)
-      (fun p v => p.1 = [] /\ pcuic_env_ok Σ0 (PCUICProgram.trans_env_env p.2.1.1) /\
-         exists ΣT, v = TemplateToPCUIC.trans ΣT v0)
-      (fun p v => st_lazy p.1 v).
-  Proof.
-    intros hv0. rewrite /verified_lbox_eta_erasure_pipeline_mapping. cbv zeta.
-    eapply sim_compose; [|apply sim_lambdabox_pipeline_mapping].
-    eapply sim_compose; [|apply sim_eta_mapping].
-    eapply sim_compose; [|apply sim_erase_mapping; exact hv0].
-    apply sim_expand_lets.
-  Qed.
-
-  Lemma sim_erasure_pipeline econf opts :
-    ∥ WcbvEval.value Σ0 v0 ∥ ->
-    enable_typed_erasure econf = false -> inductives_extraction (enable_unsafe econf) = false ->
-    sim (erasure_pipeline econf opts)
-      (fun p v => p.1 = [] /\ p.2.1 = Σ0 /\ v = v0) (fun p v => st_fun v).
-  Proof.
-    intros hv0 ht hu. rewrite /certirocq_erasure_pipeline ht.
-    eapply sim_compose; [|apply sim_post; exact hu].
-    rewrite /Erasure.erasure_pipeline_mapping.
-    eapply sim_compose; [|apply sim_lbox_eta_mapping; exact hv0].
-    apply sim_template_to_pcuic.
-  Qed.
 End Passes.
+
+(** The reordering of constructors relates the values to the reordered Rocq value *)
+Lemma sim_reorder Σ0 v0 m efl wca has_app wfl wcon :
+  Erasure.wf_template_inductives_mapping Σ0 m ->
+  sim (@ReorderCstrs.reorder_cstrs_transformation efl wca has_app wfl wcon)
+    (fun p v => p.1 = m /\ st_pars Σ0 v0 (EEnvMap.GlobalContextMap.global_decls p.2.1) v)
+    (fun p v => st_pars (reorder_genv m Σ0) (reorder_term m v0) p.1 v).
+Proof.
+  intros hwt. apply sim_obseq. intros [m' p] pr v v' _ [hm hP] _ obs.
+  cbn in hm, obs |- *. subst m' v'.
+  case: pr => _ _ hwe.
+  exact (reorder_step m Σ0 _ v0 v hwt hwe hP).
+Qed.
+
+Lemma sim_lambdabox_pipeline_mapping {guard : PCUICWfEnvImpl.abstract_guard_impl} Σ0 v0 m econf :
+  Erasure.wf_template_inductives_mapping Σ0 m ->
+  sim (verified_lambdabox_pipeline_mapping econf)
+    (fun p v => p.1 = m /\ st_pars Σ0 v0 (EEnvMap.GlobalContextMap.global_decls p.2.1) v)
+    (fun p v => st_lazy (reorder_genv m Σ0) (reorder_term m v0) p.1 v).
+Proof.
+  intros hwt. rewrite /verified_lambdabox_pipeline_mapping. cbv zeta.
+  eapply sim_compose; [|apply sim_lambdabox_pipeline].
+  eapply sim_compose; [|apply sim_rebuild].
+  exact (sim_reorder Σ0 v0 m _ _ _ _ _ hwt).
+Qed.
+
+Lemma sim_lbox_eta_mapping {guard : PCUICWfEnvImpl.abstract_guard_impl} Σ0 v0 m econf :
+  ∥ WcbvEval.value Σ0 v0 ∥ -> Erasure.wf_template_inductives_mapping Σ0 m ->
+  sim (verified_lbox_eta_erasure_pipeline_mapping econf)
+    (fun p v => p.1 = m /\ pcuic_env_ok Σ0 (PCUICProgram.trans_env_env p.2.1.1) /\
+       exists ΣT, v = TemplateToPCUIC.trans ΣT v0)
+    (fun p v => st_lazy (reorder_genv m Σ0) (reorder_term m v0) p.1 v).
+Proof.
+  intros hv0 hwt. rewrite /verified_lbox_eta_erasure_pipeline_mapping. cbv zeta.
+  eapply sim_compose; [|exact (sim_lambdabox_pipeline_mapping Σ0 v0 m econf hwt)].
+  eapply sim_compose; [|apply sim_eta_mapping].
+  eapply sim_compose; [|apply sim_erase_mapping; exact hv0].
+  apply sim_expand_lets.
+Qed.
+
+Lemma sim_erasure_pipeline Σ0 v0 m econf opts :
+  ∥ WcbvEval.value Σ0 v0 ∥ -> Erasure.wf_template_inductives_mapping Σ0 m ->
+  enable_typed_erasure econf = false -> inductives_extraction (enable_unsafe econf) = false ->
+  sim (erasure_pipeline econf opts)
+    (fun p v => p.1 = m /\ p.2.1 = Σ0 /\ v = v0)
+    (fun p v => st_fun (reorder_genv m Σ0) (reorder_term m v0) v).
+Proof.
+  intros hv0 hwt ht hu. rewrite /certirocq_erasure_pipeline ht.
+  eapply sim_compose; [|apply sim_post; exact hu].
+  rewrite /Erasure.erasure_pipeline_mapping.
+  eapply sim_compose; [|exact (sim_lbox_eta_mapping Σ0 v0 m _ hv0 hwt)].
+  apply sim_template_to_pcuic.
+Qed.
 
 (** ** The value of the erased program *)
 
-(** With the untyped erasure, without the unsafe passes and without inductive mappings, the
-    erased program evaluates to a value that has the shape of the value of the Rocq program. *)
+(** With the untyped erasure and without the unsafe passes, the erased program evaluates to a
+    value that has the shape of the value of the Rocq program, with its constructors reordered by
+    the inductive mapping [m] of the options ([reorder_term], [reorder_genv]). *)
 Theorem erased_value (o : Options) (p : Ast.Env.program) hwt hmap v0 :
   enable_typed_erasure (erasure_config o) = false ->
   inductives_extraction (enable_unsafe (erasure_config o)) = false ->
-  Pipeline_utils.inductives_mapping o = [] ->
   eval_template_program_mapping (Pipeline_utils.inductives_mapping o, p) v0 ->
+  let m := Pipeline_utils.inductives_mapping o in
   exists v, eval_eprogram final_wcbv_flags (erased_program o p hwt hmap) v /\
-    vrel p.1 (form_unboxed p.1) (headed head_fun) v0 v.
+    vrel (reorder_genv m p.1) (form_unboxed (reorder_genv m p.1)) (headed head_fun)
+      (reorder_term m v0) v.
 Proof.
-  intros ht hu hm hev.
+  intros ht hu hev m.
   have pr := erasure_pipeline_pre (erasure_config o) (lbox_optimizations o) _ p hmap hwt.
   rewrite /erased_program (erase_program_run _ _ _ _ _ _ pr).
-  move: pr hev. rewrite hm => pr hev.
   have hv0 : ∥ WcbvEval.value p.1 v0 ∥.
   { destruct hev as [ev]. sq. exact (WcbvEval.eval_to_value _ _ _ ev). }
-  exact (sim_erasure_pipeline p.1 v0 _ _ hv0 ht hu ([], p) pr v0 hev
+  exact (sim_erasure_pipeline p.1 v0 m _ _ hv0 hmap ht hu (m, p) pr v0 hev
     (conj eq_refl (conj eq_refl eq_refl))).
 Qed.
