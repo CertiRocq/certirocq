@@ -219,15 +219,18 @@ Section ANF.
       repeat pres_step; auto; try apply pres_proj_ctx.
   Qed.
 
-  Lemma pres_convert_anf cmap t vm rname :
-    pres same_cenv (convert_anf func_tag default_tag prim_map tgm prims cmap t vm rname).
+  Lemma pres_name_let_value na b x : pres same_cenv (name_let_value na b x).
+  Proof. unfold name_let_value. destruct na; [| destruct b ]; repeat pres_step. Qed.
+
+  Lemma pres_convert_anf cmap t vm rname pn :
+    pres same_cenv (convert_anf func_tag default_tag prim_map tgm prims cmap t vm rname pn).
   Proof.
-    induction t using term_ind_fix_body in vm, rname |- *; cbn [convert_anf];
+    induction t using term_ind_fix_body in vm, rname, pn |- *; cbn [convert_anf];
       repeat (pres_step || apply pres_get_named_or_reserve || apply pres_convert_prim_anf
-        || apply pres_proj_ctx || apply pres_add_fix_names || auto).
+        || apply pres_proj_ctx || apply pres_add_fix_names || apply pres_name_let_value || auto).
     (* the body of a single-branch case *)
     all: try lazymatch goal with
-      | X : All _ [(_, ?b)] |- pres _ (convert_anf _ _ _ _ _ _ ?b _ _) =>
+      | X : All _ [(_, ?b)] |- pres _ (convert_anf _ _ _ _ _ _ ?b _ _ _) =>
           inversion X as [|? ? hb]; subst; apply hb
       end.
     (* the cases with zero or several branches *)

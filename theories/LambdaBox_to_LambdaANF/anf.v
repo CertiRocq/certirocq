@@ -92,6 +92,27 @@ Section ANF.
       | None => get_named na
       end.
 
+    (** The pretty names of the functions that have no name in the source. [pn] is the name
+        of where the term comes from: the top-level definition, or the let that binds it.
+        An anonymous function is named [pn_lam] and the function of a case [pn_case]. *)
+    Definition lam_name (pn : bytestring.string) : name := nNamed (pn ++ "_lam").
+
+    Definition case_name (pn : bytestring.string) : bytestring.string := pn ++ "_case".
+
+    (** The value bound by a named let comes from the let *)
+    Definition let_provenance (na : name) (pn : bytestring.string) : bytestring.string :=
+      match na with
+      | nNamed s => s
+      | nAnon => pn
+      end.
+
+    (** A function bound by a named let takes its name *)
+    Definition name_let_value (na : name) (b : EAst.term) (x : var) : anfM unit :=
+      match na, b with
+      | nNamed _, EAst.tLambda _ _ => set_var_name x na
+      | _, _ => ret tt
+      end.
+
     (** Bind projections for a match branch. [names] are the names of the
         branch's binders, the last argument first (as erasure gives them:
         [erase_context] of the branch context), like the variables: the
@@ -195,7 +216,7 @@ Section ANF.
          end) brs n.
 
     (** Main ANF conversion *)
-    Fixpoint convert_anf (t : EAst.term) (vm : var_map) (rname : result_name)
+    Fixpoint convert_anf (t : EAst.term) (vm : var_map) (rname : result_name) (pn : bytestring.string)
       {struct t} : anfM (var * exp_ctx) :=
       match t with
       | EAst.tRel n =>
@@ -210,18 +231,19 @@ Section ANF.
       
       | EAst.tLambda na body =>
         x <- get_named na ;;
-        f <- get_named_or_reserve rname def_name ;;
-        '(r, C) <- convert_anf body (add_var_name vm x) None ;;
+        f <- get_named_or_reserve rname (lam_name pn) ;;
+        '(r, C) <- convert_anf body (add_var_name vm x) None pn ;;
         ret (f, Efun1_c (Fcons f func_tag [x] (C |[ Ehalt r ]|) Fnil) Hole_c)
 
       | EAst.tLetIn na b t =>
-        '(x, C1) <- convert_anf b vm None ;;
-        '(r, C2) <- convert_anf t (add_var_name vm x) rname ;;
+        '(x, C1) <- convert_anf b vm None (let_provenance na pn) ;;
+        _ <- name_let_value na b x ;;
+        '(r, C2) <- convert_anf t (add_var_name vm x) rname pn ;;
         ret (r, comp_ctx_f C1 C2)
 
       | EAst.tApp u v =>
-        '(x1, C1) <- convert_anf u vm None ;;
-        '(x2, C2) <- convert_anf v vm None ;;
+        '(x1, C1) <- convert_anf u vm None pn ;;
+        '(x2, C2) <- convert_anf v vm None pn ;;
         r <- get_named_or_reserve rname def_name ;;
         ret (r, comp_ctx_f C1 (comp_ctx_f C2 (Eletapp_c r x1 func_tag [x2] Hole_c)))
 
@@ -243,7 +265,7 @@ Section ANF.
         match dcon_to_tag (dcon_of_con ind c) tgm with
         | Some c_tag => 
           x <- get_named_or_reserve rname def_name ;;
-          '(ys, C) <- convert_anf_args (fun t vm => convert_anf t vm None) args vm ;;
+          '(ys, C) <- convert_anf_args (fun t vm => convert_anf t vm None pn) args vm ;;
           ret (x, comp_ctx_f C (Econstr_c x c_tag ys Hole_c))
         | None => failwith ("Internal error: unregistered constructor tag")
         end
@@ -257,10 +279,10 @@ Section ANF.
         match dcon_to_tag (dcon_of_con ind 0) tgm with
         | None => failwith "Unregistered constructor"
         | Some ctag =>
-          '(x1, C1) <- convert_anf mch vm None ;;
+          '(x1, C1) <- convert_anf mch vm None pn ;;
           cm <- proj_ctx lnames (List.length lnames) x1 vm ctag ;;
           let (Cproj, vm') := cm in
-          '(r, C2) <- convert_anf e vm' rname ;;
+          '(r, C2) <- convert_anf e vm' rname pn ;;
           ret (r, comp_ctx_f C1 (comp_ctx_f Cproj C2))
         end
 
@@ -269,10 +291,10 @@ Section ANF.
           x <- get_named_or_reserve rname (nNamed "y"%bs) ;;
           ret (x, Econstr_c x default_tag [] Hole_c)
         else
-          f <- get_named_str "f_case"%bs ;;
+          f <- get_named_str (case_name pn) ;;
           y <- get_named_str "s"%bs ;;
-          '(x1, C1) <- convert_anf mch vm None ;;
-          pats <- convert_anf_branches (fun t vm => convert_anf t vm None) ind brs 0%N y vm ;;
+          '(x1, C1) <- convert_anf mch vm None pn ;;
+          pats <- convert_anf_branches (fun t vm => convert_anf t vm None pn) ind brs 0%N y vm ;;
           r <- get_named_or_reserve rname def_name ;;
           ret (r, Efun1_c (Fcons f func_tag [y] (Ecase y pats) Fnil)
                           (comp_ctx_f C1 (Eletapp_c r f func_tag [x1] Hole_c)))
@@ -280,7 +302,7 @@ Section ANF.
       | EAst.tFix mfix idx =>
         lvm <- add_fix_names mfix vm idx rname ;;
         let (names, vm') := lvm in
-        '(x, defs) <- convert_anf_mfix (fun t vm => convert_anf t vm None) mfix names idx vm' ;;
+        '(x, defs) <- convert_anf_mfix (fun t vm => convert_anf t vm None pn) mfix names idx vm' ;;
         ret (x, Efun1_c defs Hole_c)
 
       | EAst.tProj p c =>
@@ -290,10 +312,10 @@ Section ANF.
         match rname with
         | Some _ =>
           y <- get_named_or_reserve rname def_name ;;
-          '(x, C) <- convert_anf c vm None ;;
+          '(x, C) <- convert_anf c vm None pn ;;
           ret (y, comp_ctx_f C (Eproj_c y c_tag (N.of_nat p.(proj_arg)) x Hole_c))
         | None =>
-          '(x, C) <- convert_anf c vm None ;;
+          '(x, C) <- convert_anf c vm None pn ;;
           y <- get_named def_name ;;
           ret (y, comp_ctx_f C (Eproj_c y c_tag (N.of_nat p.(proj_arg)) x Hole_c))
         end
@@ -310,8 +332,8 @@ Section ANF.
           match p with
           | existT _ (EPrimitive.primArrayModel {| EPrimitive.array_default := d; EPrimitive.array_value := vs |}) =>
             x <- get_named_or_reserve rname (nNamed "arr"%bs) ;;
-            '(yd, Cd) <- convert_anf d vm None ;;
-            '(ys, Cs) <- convert_anf_args (fun t vm => convert_anf t vm None) vs vm ;;
+            '(yd, Cd) <- convert_anf d vm None pn ;;
+            '(ys, Cs) <- convert_anf_args (fun t vm => convert_anf t vm None pn) vs vm ;;
             ret (x, comp_ctx_f Cd (comp_ctx_f Cs (Econstr_c x array_ctor_tag (yd :: ys) Hole_c)))
           | _ => failwith "Unsupported primitive value"
           end
@@ -351,7 +373,7 @@ Section ANF.
       | [] => ret (cm_acc, Hole_c)
       | (k, EAst.ConstantDecl {| EAst.cst_body := Some body |}) :: gd' =>
         '(v, C) <- convert_anf prim_map tgm prims cm_acc body (M.empty var, 0%N)
-                                (preferred k) ;;
+                                (preferred k) (snd k) ;;
         _ <- set_var_name v (nNamed (string_of_kername k)) ;;
         '(cm', C_rest) <- convert_global_decls preferred gd' ((k, v) :: cm_acc) ;;
         ret (cm', comp_ctx_f C C_rest)
@@ -385,7 +407,7 @@ Section ANF.
       let comp_d := pack_data next_id ctag itag ftag cenv fenv (M.empty _) (M.empty nat) [] in
       let prog :=
         '(cm, C_env) <- convert_global_decls prim_map tgm prims preferred gd [] ;;
-        '(x, C_main) <- convert_anf prim_map tgm prims cm e (M.empty var, 0%N) None ;;
+        '(x, C_main) <- convert_anf prim_map tgm prims cm e (M.empty var, 0%N) None "main" ;;
         ret (C_env |[ C_main |[ Ehalt x ]| ]|)
       in
       let '(res_err, (comp_d', _)) := run_compM prog comp_d tt in

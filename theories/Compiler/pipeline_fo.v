@@ -53,7 +53,7 @@ Section ConvertFun.
     match main with
     | tLambda _ body =>
       '(r, C) <- convert_anf func_tag default_tag prim_map tgm prims cm body
-                   (add_var_name new_var_map y) None ;;
+                   (add_var_name new_var_map y) None "main" ;;
       ret (app_prog func_tag C_env C r y h f0 k z x)
     | _ => failwith "convert_fun_anf: the program is not a lambda"
     end.

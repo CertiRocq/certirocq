@@ -109,7 +109,7 @@ Section ApplyN.
       | [_; _], Some h =>
         match find_def h all with
         | Some (ht, [_; _], _) =>
-          g2 <- fresh "second" ;;
+          g2 <- fresh_from g "_second" ;;
           env2 <- fresh "env" ;;
           a2 <- fresh "a" ;;
           b2 <- fresh "b" ;;

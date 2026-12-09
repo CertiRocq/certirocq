@@ -26,11 +26,29 @@ Definition name_env := M.t BasicAst.name.
 Definition n_empty:name_env := M.empty _.
 
 
+(** Whether [s] ends with [suff] *)
+Fixpoint ends_with (suff s : string) : bool :=
+  String.eqb s suff ||
+  match s with
+  | String.EmptyString => false
+  | String.String _ s' => ends_with suff s'
+  end.
+
+(** [s] followed by [suff], unless [s] already ends with [suff]: a pass that runs
+    several times, or renames a variable it named before, does not stack its suffix
+    (no [f_uncurried_uncurried]). With the empty suffix, the name is shared instead of
+    copied. *)
+Definition append_suffix (s suff : string) : string :=
+  match suff with
+  | String.EmptyString => s
+  | _ => if ends_with suff s then s else String.append s suff
+  end.
+
 Definition add_entry (nenv:name_env) (x : var) (x_origin : var) (suff : string) : name_env :=
   match M.get x_origin nenv  with
-  | Some (BasicAst.nNamed s) => M.set x (BasicAst.nNamed (String.append s suff)) nenv
-  | Some BasicAst.nAnon => M.set x (BasicAst.nNamed (String.append "anon" suff)) nenv
-  | None => M.set x (BasicAst.nNamed (String.append "anon" suff)) nenv
+  | Some (BasicAst.nNamed s) => M.set x (BasicAst.nNamed (append_suffix s suff)) nenv
+  | Some BasicAst.nAnon => M.set x (BasicAst.nNamed (append_suffix "anon"%bs suff)) nenv
+  | None => M.set x (BasicAst.nNamed (append_suffix "anon"%bs suff)) nenv
   end.
 
 Definition add_entry_str (nenv:name_env) (x : var) (name : string) : name_env :=

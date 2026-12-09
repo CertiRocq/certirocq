@@ -3077,8 +3077,12 @@ Section Gen.
   Lemma keeps_fresh name : keeps (fresh name).
   Proof. intros c. destruct c. split; reflexivity. Qed.
 
+  Lemma keeps_fresh_from x suff : keeps (fresh_from x suff).
+  Proof. intros c. destruct c. split; reflexivity. Qed.
+
   Ltac keeps_tac :=
-    repeat first [ apply keeps_ret | apply keeps_fresh | apply keeps_bind; [| intros ? ] ].
+    repeat first [ apply keeps_ret | apply keeps_fresh | apply keeps_fresh_from
+                 | apply keeps_bind; [| intros ? ] ].
 
   Lemma keeps_fresh_list n : keeps (fresh_list n).
   Proof. induction n; simpl; [ apply keeps_ret |]. keeps_tac. exact IHn. Qed.
