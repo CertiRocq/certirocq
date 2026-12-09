@@ -1,3 +1,18 @@
+## The MetaRocq that CI builds for a CertiRocq PR: the "MetaRocq: <version>"
+## line of the PR's description, e.g. "MetaRocq: #1401" (a MetaRocq PR) or
+## "MetaRocq: lbox-value-shape" (a branch).  The workflow passes the
+## description in PR_BODY; without such a line (pushes to main, local
+## nix-shell) it is MetaRocq's 9.1 branch.  Edit the description, then rerun
+## the jobs: an edit alone does not start CI.
+let
+  prBody = builtins.getEnv "PR_BODY";
+  prLines = builtins.filter builtins.isString (builtins.split "\r?\n" prBody);
+  versionOf = line: builtins.match
+    "[[:space:]]*[Mm]eta[Rr]ocq:[[:space:]]*([^[:space:]]+)[[:space:]]*" line;
+  prVersions = builtins.concatMap
+    (line: let m = versionOf line; in if m == null then [ ] else m) prLines;
+  metarocqVersion = if prVersions == [ ] then "9.1" else builtins.head prVersions;
+in
 {
   ## DO NOT CHANGE THIS
   format = "1.0.0";
@@ -32,11 +47,11 @@
       # without them).
       equations.job = false;
       equations.override.version = "1.3.1+9.1";
-      # MetaRocq's lbox-value-shape branch (MetaRocq/metarocq#1401, on 9.1),
-      # built with dune by its overlay in .nix/coq-overlays/metarocq (a copy
-      # of that branch's). Back to "9.1" once #1401 is merged.
+      # MetaRocq's 9.1 branch, or the version a PR's description asks for (see
+      # metarocqVersion above), built with dune by its overlay in
+      # .nix/coq-overlays/metarocq (a copy of that branch's).
       metarocq.job = false;
-      metarocq.override.version = "lbox-value-shape";
+      metarocq.override.version = metarocqVersion;
       # One job per MetaRocq package that CertiRocq uses, which builds (and
       # caches) the packages they depend on.
       metarocq-erasure.job = true;
@@ -55,7 +70,9 @@
   ## .github/workflows/nix-action-default.yml, replace its pull_request and
   ## pull_request_target triggers by a plain, unfiltered pull_request one, as
   ## in MetaRocq, so that each PR runs the workflow of its own branch (fork
-  ## PRs then cannot push to the cachix caches, but are still built).
+  ## PRs then cannot push to the cachix caches, but are still built), and add
+  ## back its top-level env PR_BODY (the PR's description, which chooses the
+  ## MetaRocq version: see metarocqVersion above).
 
   ## Cachix caches to use in CI
   ## Below we list some standard ones
