@@ -2507,14 +2507,18 @@ Section Inline_correct.
   Lemma restart_var_above z fvs :
     z < restart_var z fvs /\ (forall x, x \in set_util.FromSet fvs -> x < restart_var z fvs).
   Proof.
-    unfold restart_var. split.
-    - destruct (set_util.PS.max_elt fvs); zify; lia.
-    - intros x Hx. destruct (set_util.PS.max_elt fvs) eqn:Hmax.
-      + eapply set_util.PS.max_elt_spec2 with (y := x) in Hmax. eapply Pos.compare_ge_iff in Hmax.
-        zify. lia.
-        eapply set_util.FromSet_sound. reflexivity. eassumption.
-      + eapply set_util.FromSet_sound in Hx; [| reflexivity ].
-        eapply set_util.PS.max_elt_spec3 in Hmax. exfalso. eapply Hmax. eassumption.
+    unfold restart_var. rewrite set_util.PS.fold_spec. change set_util.PS.elt with positive.
+    assert (Hmax : forall l a, (a <= fold_left (fun a e => Pos.max e a) l a)%positive /\
+                               (forall x, List.In x l -> x <= fold_left (fun a e => Pos.max e a) l a)%positive).
+    { induction l as [| y l IHl]; intros a; simpl; [ split; [ lia | tauto ] | ].
+      destruct (IHl (Pos.max y a)) as [H1 H2]. split; [ lia | ].
+      intros x [ <- | Hx ]; [ lia | now eauto ]. }
+    split.
+    - destruct (Hmax (set_util.PS.elements fvs) z). lia.
+    - intros x Hx. destruct (Hmax (set_util.PS.elements fvs) z) as [_ H2].
+      enough (x <= fold_left (fun a e => Pos.max e a) (set_util.PS.elements fvs) z)%positive by lia.
+      eapply H2. eapply set_util.FromSet_sound in Hx; [| reflexivity ].
+      eapply set_util.PS.elements_spec1 in Hx. eapply SetoidList.InA_alt in Hx as [y [<- Hy]]. exact Hy.
   Qed.
 
   Lemma inline_correct_top d (Hleq : (d <= G)%nat) P (e : exp) (st : St) (c:comp_data) (Hi : inclusion (P1 d) P) z :

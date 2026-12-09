@@ -232,10 +232,7 @@ Section Inline.
 
   (** The first name above the variables [fvs] and [max_var] *)
   Definition restart_var (fvs : set_util.PS.t) : var :=
-    match set_util.PS.max_elt fvs with
-    | Some v => (Pos.max v max_var + 1)%positive
-    | None => (max_var + 1)%positive
-    end.
+    (set_util.PS.fold Pos.max fvs max_var + 1)%positive.
 
   Definition restart_names_at (nv : var) (c : comp_data) : comp_data * name_env :=
     let (_, ct, it, ft, c, f, names, imap,  l) := c in

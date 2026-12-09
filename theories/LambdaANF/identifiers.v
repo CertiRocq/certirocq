@@ -5633,10 +5633,10 @@ Ltac normalize_occurs_free_ctx_in_ctx :=
   Qed.
 
   Ltac split_var_eq a b :=
-    destruct (PS.Raw.MX.eq_dec a b).
+    destruct (Pos.eq_dec a b).
 
   Ltac split_var_in_list a l :=
-    destruct (in_dec PS.Raw.MX.eq_dec a l).
+    destruct (in_dec Pos.eq_dec a l).
 
   Ltac split_var_in_fundefs a fds Hfds :=
     destruct (Decidable_name_in_fundefs fds) as [Hfds]; destruct (Hfds a).

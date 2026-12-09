@@ -997,7 +997,7 @@ Section CC_correct.
           by (intros x H1 H2; inv H2).
         replace fv with ([] ++ fv) at 1 3 6 by reflexivity.
         revert Hlen He Hb Hb' Hnin Hdis Hdup. generalize (Maps.PTree.empty VarInfo) as FVmap_i.
-        unfold PS.elt, map_util.M.elt in *.
+        unfold PS.elt, PS.E.t, map_util.M.elt in *.
         generalize (@nil positive). generalize 0%N.
         induction fv as [|v fv IHfv]; intros n vars FVmap_i Hlen Hinv Hb Hb' Hnin Hdis Hdup.
         * simpl. rewrite app_nil_r. eauto.
