@@ -478,7 +478,7 @@ Fixpoint print_lines (l : list string) : unit :=
 
 (* The library and the table of opaque proofs of a .vo file *)
 Definition read_library : string -> option (compiled_library * opaque_table) :=
-  Libraries.parse read_file.
+  Libraries.parse read_file true.
 
 (* The translation of the libraries of the files [paths], each in the environment of
    those before it: the hash of each declaration of the last one *)

@@ -1,8 +1,9 @@
 (* The reader of .vo files as a quoter (the plugin rocq-voreader.plugin, which the
-   certirocq command loads with --quoting verified): [quote prims lp dp r] is the
+   certirocq command loads with --quoting verified): [quote bypass prims lp dp r] is the
    MetaRocq program of the reference [r] of the library [dp], in the global environment
    of [dp] and of its dependencies, which it reads from the files of the load path [lp]
-   (Libraries.v), the constants [prims] that are implemented in C losing their bodies.
+   (Libraries.v), the constants [prims] that are implemented in C losing their bodies,
+   and the opaque constants theirs unless [bypass].
    The dune rule compiles it to C with certirocq emit; voreader_stubs.c calls it, and
    gives its result to the compiled compiler and checker as it is, in the heap of the
    compiled reader: it must not point to the arguments, which are OCaml values, so the
@@ -96,9 +97,11 @@ Definition reference_program (Σ : Env.global_env) (r : reference) : option Env.
              Env.retroknowledge := Env.retroknowledge Σ |}, t)
   end.
 
-Definition quote (prims : Pipeline_utils.primitives) (lp : Libraries.loadpath)
+(** With [bypass] (MetaRocq's bypass_qed), the opaque constants have their proofs as
+    bodies; without it, they have none, and the opaque proofs are not read *)
+Definition quote (bypass : bool) (prims : Pipeline_utils.primitives) (lp : Libraries.loadpath)
   (dp : Kernel.dirpath) (r : reference) : Env.program + error :=
-  match Libraries.load read_file lp dp with
+  match Libraries.load read_file bypass lp dp with
   | inr d => inr (Unreadable d)
   | inl e =>
     match reference_program (Library.global_env e) r with

@@ -17,7 +17,7 @@ type reference = Const of Kernames.kername | Ind of Kernames.kername * int
 type error = Unreadable of string list | Not_found
 type result = Program of Ast0.Env.program (* raw *) | Error of error
 
-external quote : Pipeline_utils.primitives -> (string list * string) list -> string list ->
+external quote : bool -> Pipeline_utils.primitives -> (string list * string) list -> string list ->
   reference -> result = "voreader_quote_stub"
 
 (* The copy of a raw program in the OCaml heap, in the representation of the compiled
@@ -35,7 +35,7 @@ let loadpath () =
    raw one, as before raw programs: to compare them *)
 let copy = Sys.getenv_opt "VOREADER_COPY" = Some "1"
 
-let quoter ~bypass:_ ~opaque_access:_ ~prims env sigma c : Ast0.Env.program =
+let quoter ~bypass ~opaque_access:_ ~prims env sigma c : Ast0.Env.program =
   (* The instance of a universe polymorphic reference is not passed: the reader gives it
      one of its own (Quote.v) *)
   let gr =
@@ -61,7 +61,7 @@ let quoter ~bypass:_ ~opaque_access:_ ~prims env sigma c : Ast0.Env.program =
     | _ -> assert false
   in
   let t0 = Unix.gettimeofday () in
-  let res = quote prims (loadpath ()) (dirpath lib) reference in
+  let res = quote bypass prims (loadpath ()) (dirpath lib) reference in
   Feedback.msg_debug
     Pp.(str "Read " ++ DirPath.print lib ++ str " and its dependencies in " ++
         str (Printf.sprintf "%.2fs" (Unix.gettimeofday () -. t0)) ++ str ".");
