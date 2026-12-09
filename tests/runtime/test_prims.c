@@ -1,5 +1,6 @@
-/* Unit tests of the C implementations of Rocq's primitive integers, floats
-   and strings (runtime/prim_int63.c, prim_floats.c, prim_string.c), called
+/* Unit tests of the C implementations of Rocq's primitive integers, floats,
+   strings and arrays (runtime/prim_int63.c, prim_floats.c, prim_string.c,
+   prim_array.c), called
    directly, without compiling a Rocq program. The expected values are those
    of Rocq's kernel (kernel/uint63_63.ml, float64_common.ml, pstring.ml) and
    of its test-suite (test-suite/primitive). tests/primitives checks the same
@@ -7,10 +8,14 @@
 
    The collector is gc_stack.c, included below, wrapped so that every
    collection, also through garbage_collect_with_roots (certirocq_gc.c),
-   poisons the part of the nursery it frees: a primitive that
-   uses its arguments (or a value it allocated) after a collection reads the
-   poison, instead of a stale copy that happens to be intact. force_gc()
+   poisons the part of the nursery it frees, and the older generations it
+   empties: a primitive that uses its arguments (or a value it allocated)
+   after a collection reads the poison, instead of a stale copy that happens
+   to be intact. force_gc()
    makes the next allocation of a primitive collect.
+
+   The malloc of gc_stack.c is test_malloc, which fails when fail_malloc is
+   set: the creation of a generation then fails.
 
    Prints the failed checks and exits with status 1 if there are any. */
 
@@ -19,14 +24,22 @@
 #include <string.h>
 #include <math.h>
 #include <float.h>
+#include <unistd.h>
+#include <sys/wait.h>
+
+static int fail_malloc = 0;
+static void *test_malloc(size_t n) { return fail_malloc ? NULL : malloc(n); }
 
 #define garbage_collect certirocq_real_garbage_collect
+#define malloc test_malloc
 #include "gc_stack.c"
+#undef malloc
 #undef garbage_collect
 
 #include "prim_int63.h"
 #include "prim_floats.h"
 #include "prim_string.h"
+#include "prim_array.h"
 
 extern primfloat mk_float(struct thread_info *tinfo, double x);
 
@@ -37,11 +50,24 @@ static void poison_nursery(struct thread_info *ti)
   memset(ti->alloc, 0xA5, (ti->limit - ti->alloc) * sizeof(value));
 }
 
+/* The generations that hold nothing, which a collection emptied, except for
+   their remembered sets (from limit to rem_limit) */
+static void poison_empty_generations(struct thread_info *ti)
+{
+  int i;
+  for (i = 1; i < MAX_SPACES; i++) {
+    struct space *s = ti->heap->spaces + i;
+    if (s->start != NULL && s->next == s->start)
+      memset(s->start, 0xA5, (s->limit - s->start) * sizeof(value));
+  }
+}
+
 void garbage_collect(struct thread_info *ti)
 {
   certirocq_real_garbage_collect(ti);
   collections++;
   poison_nursery(ti);
+  poison_empty_generations(ti);
 }
 
 /* Its garbage_collect_with_roots calls the wrapper above. */
@@ -672,6 +698,258 @@ static void test_gc(struct thread_info *ti)
   }
 }
 
+/* ------------------------------------------------------------------ */
+
+/* Primitive arrays whose store is allocated in the nursery if it fits there,
+   else in an older generation (certirocq_alloc): issue #234. */
+
+static int cmp_cells(const void *a, const void *b)
+{
+  value x = *(const value *) a, y = *(const value *) b;
+  return x < y ? -1 : x > y;
+}
+
+/* The remembered set of generation j, sorted. The nursery's grows down from
+   its end to tinfo->limit, an older generation's from rem_limit to limit. */
+static value *remembered_set(struct thread_info *ti, int j, size_t *len)
+{
+  struct space *s = ti->heap->spaces + j;
+  value *lo = j == 0 ? ti->limit : s->limit;
+  size_t n = s->rem_limit - lo;
+  value *set = malloc((n ? n : 1) * sizeof(value));
+  memcpy(set, lo, n * sizeof(value));
+  qsort(set, n, sizeof(value), cmp_cells);
+  *len = n;
+  return set;
+}
+
+/* The invariants of the heap that CertiGraph's proof of the collector
+   (CertiGC/GCGraph.v, gc_spec.v) assumes when the mutator calls it, as they
+   can be read from the heap. Prints the first that fails, with the line of
+   the check, and returns whether they all hold:
+   - the generations that exist are 0 to some m (graph_has_gen);
+   - generation i has NURSERY_SIZE * 2^i words (ti_size_spec);
+   - generation i + 1 has room for all of generation i (safe_to_copy_heap);
+   - a field of a block of generation g that points into a younger generation
+     j is in the remembered set of some generation k <= j
+     (no_unrecorded_backward_edge): a collection of j or of a younger
+     generation then forwards it. */
+static int invariants(struct thread_info *ti, int line)
+{
+  struct heap *h = ti->heap;
+  value *sets[MAX_SPACES];
+  size_t lens[MAX_SPACES];
+  int g, j, k, ok = 1;
+  for (g = 0; g < MAX_SPACES; g++) {
+    struct space *s = h->spaces + g;
+    if (s->start == NULL) continue;
+    if (g > 0 && h->spaces[g - 1].start == NULL) {
+      printf("line %d: generation %d exists, not generation %d\n", line, g, g - 1);
+      return 0;
+    }
+    if (s->rem_limit - s->start != ((uintnat) NURSERY_SIZE << g)) {
+      printf("line %d: generation %d has %ld words\n", line, g,
+             (long) (s->rem_limit - s->start));
+      return 0;
+    }
+    if (g > 0 && h->spaces[g - 1].rem_limit - h->spaces[g - 1].start
+                 > s->limit - s->next) {
+      printf("line %d: generation %d has no room for generation %d\n", line, g, g - 1);
+      return 0;
+    }
+  }
+  for (j = 0; j < MAX_SPACES; j++)
+    sets[j] = h->spaces[j].start ? remembered_set(ti, j, lens + j) : NULL;
+  for (g = 1; g < MAX_SPACES && ok; g++) {
+    struct space *s = h->spaces + g;
+    value *p;
+    if (s->start == NULL) continue;
+    for (p = s->start; p < s->next && ok; p += Wosize_hd(*p) + 1) {
+      mlsize_t i, sz = Wosize_hd(*p);
+      if (No_scan(Tag_hd(*p))) continue;
+      for (i = 1; i <= sz && ok; i++) {
+        value cell = (value) (p + i);
+        int found = 0;
+        j = certirocq_generation(ti, p[i]);
+        if (j < 0 || j >= g) continue;
+        for (k = 0; k <= j && !found; k++)
+          found = bsearch(&cell, sets[k], lens[k], sizeof(value), cmp_cells) != NULL;
+        if (!found) {
+          printf("line %d: a field of generation %d points into generation %d"
+                 " and is in no remembered set of generation <= %d\n", line, g, j, j);
+          ok = 0;
+        }
+      }
+    }
+  }
+  for (j = 0; j < MAX_SPACES; j++) free(sets[j]);
+  return ok;
+}
+
+#define INVARIANTS(ti) CHECK(invariants((ti), __LINE__))
+
+/* Whether no field of the block s points into a younger generation than s:
+   then it adds nothing to the remembered sets */
+static int no_younger_field(struct thread_info *ti, value s)
+{
+  int g = certirocq_generation(ti, s);
+  mlsize_t i;
+  for (i = 0; i < Wosize_val(s); i++) {
+    int j = certirocq_generation(ti, Field(s, i));
+    if (j >= 0 && j < g) return 0;
+  }
+  return 1;
+}
+
+/* Whether the default of the array a and its elements i, for i in is, are
+   strings of contents s */
+static int elements_are(struct thread_info *ti, value a, const char *s,
+                        const uintnat *is, int n)
+{
+  int k;
+  if (!is_string(prim_array_default(ti, 0, a), s)) return 0;
+  for (k = 0; k < n; k++)
+    if (!is_string(prim_array_get(ti, 0, a, I(is[k])), s)) return 0;
+  return 1;
+}
+
+/* Collects n times; the values to keep are in a frame */
+static void collect_times(struct thread_info *ti, int n)
+{
+  while (n-- > 0) {
+    ti->nalloc = 0;
+    garbage_collect(ti);
+  }
+}
+
+static void test_parray_pretenure(struct thread_info *ti)
+{
+  /* A store (the default value, then the elements) goes into the nursery if
+     it fits there, after a collection of it if needed, else into an older
+     generation. A store of [big] words fits neither in the nursery nor in
+     generation 1, which keeps room for all of the nursery. */
+  uintnat n = NURSERY_SIZE / 16, big = NURSERY_SIZE + 4096;
+  value roots[3];
+  struct stack_frame frame = { roots + 3, roots, ti->fp };
+  value s;
+  roots[0] = roots[1] = roots[2] = I(0);
+
+  /* Large arrays in a new heap, which has only the nursery: of integers, then
+     of a block */
+  {
+    struct thread_info *t1 = make_tinfo();
+    value a = prim_array_make(t1, 0, I(big), I(7));
+    INVARIANTS(t1);
+    CHECK(prim_array_get(t1, 0, a, I(big - 1)) == I(7));
+  }
+  {
+    struct thread_info *t2 = make_tinfo();
+    uintnat is[] = { 0, big - 1 };
+    struct stack_frame f2 = { roots + 3, roots, NULL };
+    t2->fp = &f2;
+    roots[0] = mk_ocaml_string(t2, "new");
+    roots[1] = prim_array_make(t2, 0, I(big), roots[0]);
+    INVARIANTS(t2);
+    CHECK(no_younger_field(t2, prim_array_contents(t2, roots[1])));
+    collect_times(t2, 3);
+    CHECK(elements_are(t2, roots[1], "new", is, 2));
+    INVARIANTS(t2);
+    roots[0] = roots[1] = I(0);
+  }
+
+  ti->fp = &frame;
+  INVARIANTS(ti);
+
+  /* A default value in the nursery, in arrays that fit there: when the
+     nursery has room, then when it is full, after a collection of it, which
+     moves the default value to generation 1 */
+  {
+    uintnat is[] = { 0, 1, n / 2, n - 1 };
+    roots[0] = Str(ti, "young");
+    roots[1] = prim_array_make(ti, 0, I(n), roots[0]);
+    s = prim_array_contents(ti, roots[1]);
+    CHECK(certirocq_generation(ti, s) == 0);
+    INVARIANTS(ti);
+    CHECK(elements_are(ti, roots[1], "young", is, 4));
+    roots[1] = I(0);
+    force_gc(ti);
+    roots[1] = prim_array_make(ti, 0, I(NURSERY_SIZE - 64), roots[0]);
+    s = prim_array_contents(ti, roots[1]);
+    CHECK(certirocq_generation(ti, s) == 0);
+    CHECK(certirocq_generation(ti, roots[0]) == 1);
+    INVARIANTS(ti);
+    collect_times(ti, 3);
+    CHECK(elements_are(ti, roots[1], "young", is, 4));
+    INVARIANTS(ti);
+  }
+
+  /* A default value in generation 1, in an array that does not fit there */
+  {
+    uintnat is[] = { 0, big / 2, big - 1 };
+    roots[1] = I(0);
+    roots[0] = Str(ti, "middle");
+    collect_times(ti, 1);
+    CHECK(certirocq_generation(ti, roots[0]) == 1);
+    roots[1] = prim_array_make(ti, 0, I(big), roots[0]);
+    s = prim_array_contents(ti, roots[1]);
+    CHECK(certirocq_generation(ti, s) >= 2);
+    CHECK(no_younger_field(ti, s));
+    INVARIANTS(ti);
+    /* Collections of generation 1 move the default value */
+    collect_times(ti, 4);
+    CHECK(elements_are(ti, roots[1], "middle", is, 3));
+    INVARIANTS(ti);
+  }
+
+  /* A copy of that array, with two elements in generation 1: few enough
+     that copying them does not collect. set records them in the nursery's
+     remembered set (k = 0). */
+  {
+    roots[2] = Str(ti, "fresh");
+    roots[1] = prim_array_set(ti, 0, roots[1], I(1), roots[2]);
+    roots[1] = prim_array_set(ti, 0, roots[1], I(big / 2 + 1), roots[2]);
+    INVARIANTS(ti);
+    collect_times(ti, 1);
+    CHECK(certirocq_generation(ti, roots[2]) == 1);
+    INVARIANTS(ti);
+    roots[2] = I(0);
+    roots[1] = prim_array_copy(ti, 0, roots[1]);
+    s = prim_array_contents(ti, roots[1]);
+    CHECK(certirocq_generation(ti, s) >= 1);
+    CHECK(no_younger_field(ti, s));
+    INVARIANTS(ti);
+    collect_times(ti, 4);
+    CHECK(is_string(prim_array_get(ti, 0, roots[1], I(0)), "middle"));
+    CHECK(is_string(prim_array_get(ti, 0, roots[1], I(1)), "fresh"));
+    CHECK(is_string(prim_array_get(ti, 0, roots[1], I(big / 2 + 1)), "fresh"));
+    CHECK(is_string(prim_array_get(ti, 0, roots[1], I(big - 1)), "middle"));
+    INVARIANTS(ti);
+  }
+
+  ti->fp = frame.prev;
+}
+
+/* When malloc fails to create the generation that a large store needs, the
+   program runs out of memory, as in garbage_collect: it exits with status 2
+   (certirocq_out_of_memory), not 1 (abort_with). In a child process, on a new
+   heap, which has only the nursery. */
+static void test_parray_oom(void)
+{
+  int status = 0;
+  pid_t pid;
+  fflush(stdout);
+  pid = fork();
+  if (pid == 0) {
+    struct thread_info *t = make_tinfo();
+    freopen("/dev/null", "w", stderr);
+    fail_malloc = 1;
+    prim_array_make(t, 0, I(NURSERY_SIZE + 4096), I(7));
+    _exit(0);
+  }
+  CHECK(pid > 0 && waitpid(pid, &status, 0) == pid);
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 2);
+}
+
 int main(void)
 {
   struct thread_info *ti = make_tinfo();
@@ -686,6 +964,9 @@ int main(void)
   test_string(ti);
   fresh_nursery(ti);
   test_gc(ti);
+  fresh_nursery(ti);
+  test_parray_pretenure(ti);
+  test_parray_oom();
   printf("%d/%d checks passed (%d collections)\n", checks - failures, checks,
          collections);
   return failures ? 1 : 0;

@@ -165,7 +165,8 @@ void certirocq_out_of_memory(void) {
   exit(2);
 }
 
-static void oom_with(char *s) {
+/* Also used by collect_from in certirocq_gc.c */
+void oom_with(char *s) {
   fprintf(stderr, "%s", s);
   certirocq_out_of_memory();
 }
@@ -331,7 +332,7 @@ uintnat gensize(uintnat words)
 }
 #endif
 
-static void create_space_with(struct space *s,  /* which generation to create */
+void create_space_with(struct space *s,  /* which generation to create */
 		  uintnat n, /* size of the generation */
 		  void (*fail)(char *)) /* what to do when malloc fails */
   /* malloc an array of words for generation "s", and
@@ -352,7 +353,8 @@ static void create_space_with(struct space *s,  /* which generation to create */
 
 /* At startup (create_heap) and in export_heap, outside the model of the harness,
    failing to create a generation aborts; in the collector, the program runs out of
-   memory (create_space_with ... oom_with in garbage_collect). */
+   memory (create_space_with ... oom_with in garbage_collect, and in collect_from of
+   certirocq_gc.c). */
 void create_space(struct space *s, uintnat n)
 {
   create_space_with(s, n, abort_with);

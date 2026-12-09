@@ -80,10 +80,10 @@ Fixpoint sum_firsts (n : nat) (i : int) (acc : int) (a : array (array int)) : in
   end.
 
 (* Pretenuring: arrays larger than the nursery (of 64K words) are allocated
-   in an older generation. [huge] holds integers; [huge_boxed] the young block
-   [make 1 7] in each of its 100001 words, written through the write barrier
-   in batches that collect; [huge_churned] sets 20000 young blocks in a
-   pretenured array, and [huge_copy] copies one. *)
+   in an older generation, after a collection of the younger ones (issue
+   #234). [huge] holds integers; [huge_boxed] the block [make 1 7], young
+   until that collection, in each of its 100001 words; [huge_churned] sets
+   20000 young blocks in a pretenured array, and [huge_copy] copies one. *)
 Definition huge := (make 100000 0).[99999 <- 5].
 Definition huge_boxed := make 100000 (make 1 7).
 Definition huge_churned := churn (20 * 1000) 0 (make 100000 (make 1 0)).

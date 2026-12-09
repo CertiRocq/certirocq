@@ -31,9 +31,9 @@
 
    A write that makes an older block point to a younger one goes through the
    collector's write barrier (mutable_update), so that its remembered set
-   records it; the others need not, and do not. Small arrays are allocated in
-   the nursery; large stores directly in an older generation (pretenured, see
-   certirocq_alloc_old in certirocq_gc.h).
+   records it; the others need not, and do not. A store is allocated in the
+   nursery if it fits there, else in an older generation (see certirocq_alloc
+   in certirocq_gc.h).
 
    Each operation takes first the type of the elements, erased: it is unused.
    All but max_length take the thread info, as rerooting may collect. */

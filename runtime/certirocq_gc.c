@@ -22,7 +22,10 @@ void garbage_collect_with_roots(struct thread_info *ti, value n, value nalloc)
 #endif
 
 /* Defined in gc_stack.c */
-void create_space(struct space *s, uintnat n);
+void create_space_with(struct space *s, uintnat n, void (*fail)(char *));
+void oom_with(char *s);
+void do_generation(struct space *from, struct space *to, struct stack_frame *fr);
+void resume(struct thread_info *ti);
 
 int certirocq_generation(struct thread_info *ti, value v)
 {
@@ -37,36 +40,80 @@ int certirocq_generation(struct thread_info *ti, value v)
   return -1;
 }
 
-/* The size of generation i: of the generation if it exists, else the one
-   the collector would give it */
+/* The size of generation i, which exists */
 static uintnat space_size(struct heap *h, int i)
 {
   struct space *s = h->spaces + i;
-  if (s->start != NULL) return (uintnat) (s->rem_limit - s->start);
-  return RATIO * space_size(h, i - 1);
+  return (uintnat) (s->rem_limit - s->start);
 }
 
-value *certirocq_alloc_old(struct thread_info *ti, uintnat n, int *gen)
+/* Collects generation k into generation k + 1, then, as the collector does,
+   each generation into the next, until one has room for all of the one below
+   it, with roots[0..nroots) as additional roots. Generations 0 to k - 1 are
+   empty. */
+static void collect_from(struct thread_info *ti, int k,
+                         value *roots, uintnat nroots)
 {
   struct heap *h = ti->heap;
-  int k;
-  for (k = 1; k < MAX_SPACES; k++) {
-    struct space *s = h->spaces + k;
-    uintnat below = space_size(h, k - 1);
-    if (s->start == NULL) {
-      uintnat size = space_size(h, k);
-      if (size < below || size - below < n) continue;
-      create_space(s, size);
-    }
-    if ((uintnat) (s->limit - s->next) >= below
-        && (uintnat) (s->limit - s->next) - below >= n) {
-      value *p = s->next;
-      s->next += n;
-      *gen = k;
-      return p;
-    }
+  struct stack_frame frame;
+  int i;
+  frame.root = roots;
+  frame.next = roots + nroots;
+  frame.prev = ti->fp;
+  ti->fp = &frame;
+  h->spaces[0].limit = ti->limit;
+  h->spaces[0].next = ti->alloc;
+  for (i = k; ; i++) {
+    struct space *to = h->spaces + i + 1;
+    /* As in garbage_collect, the program runs out of memory when the generations
+       run out, or when malloc fails to create the next one */
+    if (i + 1 == MAX_SPACES) oom_with("Ran out of generations\n");
+    if (to->start == NULL) create_space_with(to, RATIO * space_size(h, i), oom_with);
+    do_generation(h->spaces + i, to, ti->fp);
+    if (space_size(h, i) <= (uintnat) (to->limit - to->next)) break;
   }
-  return NULL;
+  ti->fp = frame.prev;
+  ti->nalloc = 0;
+  resume(ti);
+}
+
+/* Whether generation k (which exists) has room for n words, and then still
+   for m words in the nursery if k = 0, or for all of generation k - 1 if
+   k >= 1 */
+static int has_room(struct thread_info *ti, int k, uintnat n, uintnat m)
+{
+  struct heap *h = ti->heap;
+  uintnat room, below;
+  if (k == 0) {
+    room = (uintnat) (ti->limit - ti->alloc);
+    return room >= n && room - n >= m;
+  }
+  room = (uintnat) (h->spaces[k].limit - h->spaces[k].next);
+  below = space_size(h, k - 1);
+  return room >= below && room - below >= n;
+}
+
+value *certirocq_alloc(struct thread_info *ti, uintnat n, uintnat m, int *gen,
+                       value *roots, uintnat nroots)
+{
+  struct heap *h = ti->heap;
+  value *p;
+  int k;
+  for (k = 0; ; k++) {
+    /* Generations 0 to k - 1 are empty */
+    if (has_room(ti, k, n, m)) break;
+    collect_from(ti, k, roots, nroots);
+    if (has_room(ti, k, n, m)) break;
+  }
+  if (k == 0) {
+    p = ti->alloc;
+    ti->alloc += n;
+  } else {
+    p = h->spaces[k].next;
+    h->spaces[k].next += n;
+  }
+  *gen = k;
+  return p;
 }
 
 struct closure {
