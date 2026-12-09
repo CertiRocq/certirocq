@@ -86,14 +86,27 @@ Section Inline.
      split is the same as halving. *)
   Definition inline_body_fuel : nat := 8.
 
+  (* [Nat.min (Nat.div2 d) inline_body_fuel] ([body_fuel_eq]), in a constant number of
+     steps: the fuel is a unary number, and halving it would cost its size at every
+     inlined call *)
+  Definition body_fuel (d : nat) : nat :=
+    if Nat.leb 16 d then inline_body_fuel else Nat.div2 d.
+
+  Lemma body_fuel_eq d : body_fuel d = Nat.min (Nat.div2 d) inline_body_fuel.
+  Proof.
+    unfold body_fuel, inline_body_fuel.
+    assert (Hd := Nat.div2_odd d). destruct (Nat.odd d); simpl in Hd;
+    destruct (Nat.leb_spec 16 d); lia.
+  Qed.
+
   Definition split_fuel d : nat * nat :=
-    let d1 := Nat.min (Nat.div2 d) inline_body_fuel in
+    let d1 := body_fuel d in
     (d1, d - d1).
 
   Lemma split_fuel_add d :
     d = fst (split_fuel d) + snd (split_fuel d).
   Proof.
-    unfold split_fuel. simpl.
+    unfold split_fuel. simpl. rewrite body_fuel_eq.
     assert (Nat.div2 d <= d) by (rewrite (Nat.div2_odd d) at 2; lia).
     lia.
   Qed.
