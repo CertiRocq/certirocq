@@ -176,8 +176,9 @@ Qed.
 Lemma eta_expand_shapes : keeps_shapes ETransform.lambdabox_eta_expand_transform.
 Proof.
   intros p pr kn sh.
-  cbn [transform ETransform.lambdabox_eta_expand_transform ETransform.lambdabox_eta_expand_program
-    fst decls_of decls_map EEnvMap.GlobalContextMap.global_decls EEnvMap.GlobalContextMap.make].
+  cbn [transform ETransform.lambdabox_eta_expand_transform].
+  rewrite ETransform.lambdabox_eta_expand_program_spec.
+  cbn [fst decls_of decls_map EEnvMap.GlobalContextMap.global_decls EEnvMap.GlobalContextMap.make].
   rewrite /EEtaExpand.eta_expand_env erased_shape_map_snd; [exact id|].
   intros []; reflexivity.
 Qed.
@@ -300,9 +301,10 @@ Proof.
   all: first [ exact (keeps_shapes_optional_false _)
              | apply keeps_shapes_optional, keeps_shapes_minductive; intros p pr kn ].
   (* Specialisation of the instances *)
-  - exact (gstages_minductive _ _
+  - rewrite Optimizations.specialize_instances_rebuild_transformation_spec.
+    exact (gstages_minductive _ _
       (EInstanceSpecialize.specialize_instances_program_gstages
-        (efl := EExtraFlags.extra_env_flags) (hasapp := eq_refl) p pr) kn).
+        (efl := EExtraFlags.extra_env_flags) (hasapp := eq_refl) p (proj1 pr)) kn).
   (* Common subexpressions *)
   - apply ECommonSubexpr.lookup_minductive_cse.
   (* The simplifications of λ□ *)

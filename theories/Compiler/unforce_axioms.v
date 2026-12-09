@@ -6,6 +6,7 @@ From MetaRocq.Utils Require Import utils MRSquash.
 From MetaRocq.Common Require Import BasicAst Kernames.
 From MetaRocq.Erasure Require Import EPrimitive EAst EAstUtils EInduction ELiftSubst ECSubst
   EGlobalEnv EWellformed EWcbvEval.
+From MetaRocq.Erasure Require EProgram.
 From CertiRocq.Compiler Require Import metarocq_pipeline.
 Import ListNotations.
 
@@ -56,7 +57,7 @@ Section Unforce.
   Lemma closedn_unforce k t : closedn k t -> closedn k (uf t).
   Proof.
     induction t in k |- * using term_forall_list_ind => h; try rewrite unforce_axioms_tApp;
-      cbn [unforce_axioms closedn] in h |- *; rtoProp; rewrite ?length_map; intuition auto;
+      cbn [unforce_axioms_gen closedn] in h |- *; rtoProp; rewrite ?length_map; intuition auto;
       try solve_all.
     - case: ifP => _ /=; first by []. rtoProp; auto.
     - case: p H => tg m. depelim m => h; depelim h; constructor => //=.
@@ -70,7 +71,7 @@ Section Unforce.
     move=> ha.
     induction t in k |- * using term_forall_list_ind => hu; cbn [csubst];
       try (rewrite ucl_tApp in hu; rewrite !unforce_axioms_tApp unforced_csubst //);
-      cbn [ucl unforce_axioms csubst] in hu |- *; rtoProp; try solve [f_equal; eauto].
+      cbn [ucl unforce_axioms_gen csubst] in hu |- *; rtoProp; try solve [f_equal; eauto].
     - by case: Nat.compare.
     - f_equal. rewrite !map_map. solve_all.
     - case hf: (unforced t1).
@@ -233,7 +234,7 @@ Section Eval.
   Lemma unforce_bodiless kn decl :
     unforce extracted Σ kn -> declared_constant Σ kn decl -> cst_body decl = None.
   Proof.
-    rewrite /unforce /declared_constant /lookup_constant => /orP [h|h] hd.
+    rewrite /unforce_gen /declared_constant /lookup_constant => /orP [h|h] hd.
     - apply existsb_exists in h as [kn' [hin he]]. apply eqb_eq in he. subst kn'.
       exact: extracted_bodiless hin hd.
     - by rewrite hd /= in h; case: (cst_body decl) h.
@@ -349,17 +350,17 @@ Section Eval.
       have hok := eval_mkApps_construct_ok _ _ _ _ H H4.
       have hb : ucl br.2 by move/forallb_All: H2 => /(nth_error_all e2).
       have [hr hu'] := unforce_axioms_iota_red _ _ pars args br hok hb.
-      move: IHeval2 => /(_ hu') [? e5]. split => //. cbn [unforce_axioms] in e0 |- *.
+      move: IHeval2 => /(_ hu') [? e5]. split => //. cbn [unforce_axioms_gen] in e0 |- *.
       eapply eval_iota with (args := map uf args) (br := (br.1, uf br.2)); tea.
       + rewrite constructor_isprop_pars_decl_unforce; eassumption.
       + by rewrite nth_error_map; rw_hyp.
       + by rewrite length_map.
       + by rewrite -map_skipn length_map.
       + by rewrite -hr.
-    - cbn [ucl unforce_axioms] in u, e0. have hok := eval_construct_ok _ _ _ _ H u.
+    - cbn [ucl unforce_axioms_gen] in u, e0. have hok := eval_construct_ok _ _ _ _ H u.
       have hb : ucl br.2 by move/forallb_All: H2 => /(nth_error_all e2).
       have [hr hu'] := unforce_axioms_iota_red _ _ pars args br hok hb.
-      move: IHeval2 => /(_ hu') [? e5]. split => //. cbn [unforce_axioms].
+      move: IHeval2 => /(_ hu') [? e5]. split => //. cbn [unforce_axioms_gen].
       eapply eval_iota_block with (args := map uf args) (br := (br.1, uf br.2)); tea.
       + rewrite constructor_isprop_pars_decl_unforce; eassumption.
       + by rewrite nth_error_map; rw_hyp.
@@ -369,7 +370,7 @@ Section Eval.
     - subst brs. match goal with h : eval Σ (substl _ ?g) _ |- _ => rename g into fb end.
       have hf : ucl fb by move: H2 => /= /andP [].
       have [hr hu'] := unforce_axioms_substl _ _ _ fb (repeat_box_ok #|n|) hf.
-      move: IHeval2 => /(_ hu') [? e2]. split => //. cbn [unforce_axioms map].
+      move: IHeval2 => /(_ hu') [? e2]. split => //. cbn [unforce_axioms_gen map].
       eapply eval_iota_sing; tea.
       + rewrite inductive_isprop_and_pars_unforce; eassumption.
       + reflexivity.
@@ -425,7 +426,7 @@ Section Eval.
       + rewrite constructor_isprop_pars_decl_unforce; eassumption.
       + by rewrite length_map.
       + by rewrite nth_error_map; rw_hyp.
-    - cbn [ucl unforce_axioms] in u, e0.
+    - cbn [ucl unforce_axioms_gen] in u, e0.
       have ha : ucl a by move/forallb_All: u => /(nth_error_all e3).
       move: IHeval2 => /(_ ha) [? e4]. split => //.
       eapply eval_proj_block with (args := map uf args); tea.
@@ -441,20 +442,44 @@ Section Eval.
       + rewrite lookup_constructor_unforce; eassumption.
       + by rewrite length_map.
     - have [hl el] := all2_over_eval a iha hu. split; first by cbn [ucl].
-      cbn [unforce_axioms]. eapply eval_construct_block; tea.
+      cbn [unforce_axioms_gen]. eapply eval_construct_block; tea.
       + rewrite lookup_constructor_unforce; eassumption.
       + by rewrite length_map.
-    - depelim X; cbn [ucl unforce_axioms] in hu |- *.
+    - depelim X; cbn [ucl unforce_axioms_gen] in hu |- *.
       1-3: by split => //; constructor; constructor.
       move: hu => /= /andP [hd hv].
       have [hv' ev'] := all2_over_eval ev a hv. have [hd' ed'] := p hd.
       split; first by apply/andP.
       constructor. exact: (evalPrimArray _ (map uf v) (uf def) (map uf v') (uf def') ev' ed').
-    - cbn [ucl unforce_axioms] in u, e. move: IHeval2 => /(_ u) [? e2]. split => //.
-      cbn [unforce_axioms]. eapply eval_force; tea.
+    - cbn [ucl unforce_axioms_gen] in u, e. move: IHeval2 => /(_ u) [? e2]. split => //.
+      cbn [unforce_axioms_gen]. eapply eval_force; tea.
     - cbn [ucl] in u. have [hc hfn] := unforce_axioms_cunfold_fix _ _ _ _ _ _ u e.
       move: IHeval2 => /=; move: hfn => /= -> /(_ isT) [? e2]. split => //.
-      cbn [unforce_axioms]. eapply eval_force_fix; tea.
+      cbn [unforce_axioms_gen]. eapply eval_force_fix; tea.
     - split => //. apply: eval_atom. exact: unforce_axioms_atom.
   Qed.
 End Eval.
+
+(** [unforce_axioms_program] looks constants up in a map of the environment: it computes
+    [unforce_axioms] when the environment has no duplicate names. *)
+Lemma unforce_axioms_gen_ext extracted f g t :
+  (forall kn, f kn = g kn) -> unforce_axioms_gen extracted f t = unforce_axioms_gen extracted g t.
+Proof.
+  intros e. induction t using term_forall_list_ind; cbn [unforce_axioms_gen]; try reflexivity.
+  all: try solve [f_equal; solve_all; eauto].
+  - destruct t1; try solve [f_equal; eauto].
+    rewrite /unforce_gen e IHt2. reflexivity.
+Qed.
+
+Lemma unforce_axioms_program_spec extracted (p : EProgram.eprogram) :
+  EnvMap.EnvMap.fresh_globals p.1 ->
+  unforce_axioms_program extracted p = (unforce_axioms_env extracted p.1, unforce_axioms extracted p.1 p.2).
+Proof.
+  intros hf.
+  have e : forall kn, map_lookup_constant (EnvMap.EnvMap.of_global_env p.1) kn = lookup_constant p.1 kn.
+  { intros kn. rewrite /map_lookup_constant /lookup_constant
+      (EnvMap.EnvMap.lookup_spec p.1 _ hf (EnvMap.EnvMap.repr_global_env _)) //. }
+  rewrite /unforce_axioms_program /unforce_axioms_env_gen (unforce_axioms_gen_ext _ _ _ p.2 e).
+  f_equal. apply map_ext => -[kn []] //= cb. do 3 f_equal.
+  destruct cst_body => //=. now rewrite (unforce_axioms_gen_ext _ _ _ _ e).
+Qed.

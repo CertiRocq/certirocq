@@ -73,13 +73,19 @@ Proof.
   set P3 := transform lambdabox_eta_expand_transform P2 pr2 in pr3 *.
   have e3 : P3 = (P3.1, w).
   { have e3 : P3.2 = w.
-    { change (EEtaExpand.eta P2.1.(EEnvMap.GlobalContextMap.global_decls) [] 0 P2.2 = w). rewrite e2.
+    { rewrite /P3. cbn [transform lambdabox_eta_expand_transform].
+      rewrite lambdabox_eta_expand_program_spec; cbn [fst snd]; rewrite e2.
       eapply (EEtaExpandSim.ctor_tree_eta_id (efl := EWellformed.all_env_flags)); [reflexivity|reflexivity|exact wft2|exact ctor2]. }
     rewrite -e3. exact: surjective_pairing. }
   move: pr3. rewrite e3 => pr3.
-  have fo3 : firstorder_evalue P3.1 w := firstorder_evalue_eta_env_gen _ _ _ fo2.
-  have hpres3 : erase_preserves_inductives (PCUICExpandLets.trans_global_env Σ.1) P3.1
-    := erase_preserves_inductives_eta_env_gen _ _ _ hpres.
+  have fo3 : firstorder_evalue P3.1 w.
+  { rewrite /P3. cbn [transform lambdabox_eta_expand_transform].
+    rewrite lambdabox_eta_expand_program_spec; cbn [fst snd].
+    exact (firstorder_evalue_eta_env_gen _ _ _ fo2). }
+  have hpres3 : erase_preserves_inductives (PCUICExpandLets.trans_global_env Σ.1) P3.1.
+  { rewrite /P3. cbn [transform lambdabox_eta_expand_transform].
+    rewrite lambdabox_eta_expand_program_spec; cbn [fst snd].
+    exact (erase_preserves_inductives_eta_env_gen _ _ _ hpres). }
   have E : EConstructorsAsBlocks.compile_evalue_box (ERemoveParams.strip P3.1 w) [] =
     compile_value_box (PCUICExpandLets.trans_global_env Σ) v [].
   { rewrite compile_evalue_strip //. subst w.

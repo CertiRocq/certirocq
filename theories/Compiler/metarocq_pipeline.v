@@ -25,6 +25,7 @@ From MetaRocq.Erasure Require Import EImplementBox EImplementLazyForce.
 Import TemplateProgram.
 From MetaRocq.Utils Require Import MRSquash.
 From MetaRocq.Erasure Require EGlobalEnv EPrimitive EWcbvEval.
+From MetaRocq.Common Require EnvMap.
 Require Import Compiler.ERemapLiterals Compiler.remap_literals.
 
 (* Erasure applies every constant to [iBox]. Axioms and the constants implemented in C
@@ -41,45 +42,61 @@ Lemma is_iBox_iBox : is_iBox iBox = true.
 Proof. reflexivity. Qed.
 
 Section UnforceAxioms.
-  Context (extracted : list kername) (Σ : EAst.global_context).
+  (** [lkc] looks up constants: [EGlobalEnv.lookup_constant Σ] in the proofs, a map
+      built once in [unforce_axioms_program]. *)
+  Context (extracted : list kername) (lkc : kername -> option EAst.constant_body).
 
-  Definition unforce (kn : kername) : bool :=
+  Definition unforce_gen (kn : kername) : bool :=
     orb (existsb (fun kn' => ReflectEq.eqb kn kn') extracted)
-        (match EGlobalEnv.lookup_constant Σ kn with
+        (match lkc kn with
          | Some cb => match cb.(cst_body) with None => true | Some _ => false end
          | None => false
          end).
 
-  Fixpoint unforce_axioms (t : term) : term :=
+  Fixpoint unforce_axioms_gen (t : term) : term :=
     match t with
     | tApp (tConst kn) arg =>
-        if andb (unforce kn) (is_iBox arg) then tConst kn else tApp (tConst kn) (unforce_axioms arg)
-    | tLambda nm bod => tLambda nm (unforce_axioms bod)
-    | tLetIn nm dfn bod => tLetIn nm (unforce_axioms dfn) (unforce_axioms bod)
-    | tApp fn arg => tApp (unforce_axioms fn) (unforce_axioms arg)
-    | tConstruct i m args => tConstruct i m (map unforce_axioms args)
+        if andb (unforce_gen kn) (is_iBox arg) then tConst kn else tApp (tConst kn) (unforce_axioms_gen arg)
+    | tLambda nm bod => tLambda nm (unforce_axioms_gen bod)
+    | tLetIn nm dfn bod => tLetIn nm (unforce_axioms_gen dfn) (unforce_axioms_gen bod)
+    | tApp fn arg => tApp (unforce_axioms_gen fn) (unforce_axioms_gen arg)
+    | tConstruct i m args => tConstruct i m (map unforce_axioms_gen args)
     | tCase i mch brs =>
-        tCase i (unforce_axioms mch) (map (fun br => (fst br, unforce_axioms (snd br))) brs)
-    | tFix mfix idx => tFix (map (EAst.map_def unforce_axioms) mfix) idx
-    | tCoFix mfix idx => tCoFix (map (EAst.map_def unforce_axioms) mfix) idx
-    | tProj p bod => tProj p (unforce_axioms bod)
-    | tPrim p => tPrim (EPrimitive.map_prim unforce_axioms p)
-    | tLazy t => tLazy (unforce_axioms t)
-    | tForce t => tForce (unforce_axioms t)
-    | tEvar ev args => tEvar ev (map unforce_axioms args)
+        tCase i (unforce_axioms_gen mch) (map (fun br => (fst br, unforce_axioms_gen (snd br))) brs)
+    | tFix mfix idx => tFix (map (EAst.map_def unforce_axioms_gen) mfix) idx
+    | tCoFix mfix idx => tCoFix (map (EAst.map_def unforce_axioms_gen) mfix) idx
+    | tProj p bod => tProj p (unforce_axioms_gen bod)
+    | tPrim p => tPrim (EPrimitive.map_prim unforce_axioms_gen p)
+    | tLazy t => tLazy (unforce_axioms_gen t)
+    | tForce t => tForce (unforce_axioms_gen t)
+    | tEvar ev args => tEvar ev (map unforce_axioms_gen args)
     | tVar _ | tRel _ | tBox | tConst _ => t
     end.
+
+  Definition unforce_axioms_env_gen (Σ : EAst.global_context) : EAst.global_context :=
+    map (fun d => (fst d, match snd d with
+                          | ConstantDecl cb =>
+                              ConstantDecl {| cst_body := option_map unforce_axioms_gen cb.(cst_body) |}
+                          | InductiveDecl idecl => InductiveDecl idecl
+                          end)) Σ.
 End UnforceAxioms.
 
-Definition unforce_axioms_env extracted (Σ : EAst.global_context) : EAst.global_context :=
-  map (fun d => (fst d, match snd d with
-                        | ConstantDecl cb =>
-                            ConstantDecl {| cst_body := option_map (unforce_axioms extracted Σ) cb.(cst_body) |}
-                        | InductiveDecl idecl => InductiveDecl idecl
-                        end)) Σ.
+Notation unforce extracted Σ := (unforce_gen extracted (EGlobalEnv.lookup_constant Σ)).
+Notation unforce_axioms extracted Σ := (unforce_axioms_gen extracted (EGlobalEnv.lookup_constant Σ)).
+Notation unforce_axioms_env extracted Σ :=
+  (unforce_axioms_env_gen extracted (EGlobalEnv.lookup_constant Σ) Σ).
+
+(** The constants of [Σ], looked up in the map of the environment. *)
+Definition map_lookup_constant (m : EnvMap.EnvMap.t global_decl) (kn : kername) :
+  option EAst.constant_body :=
+  match EnvMap.EnvMap.lookup kn m with
+  | Some (ConstantDecl cb) => Some cb
+  | _ => None
+  end.
 
 Definition unforce_axioms_program extracted (p : eprogram) : eprogram :=
-  (unforce_axioms_env extracted (fst p), unforce_axioms extracted (fst p) (snd p)).
+  let lkc := map_lookup_constant (EnvMap.EnvMap.of_global_env (fst p)) in
+  (unforce_axioms_env_gen extracted lkc (fst p), unforce_axioms_gen extracted lkc (snd p)).
 
 (** The optional verified λ□ optimisations of MetaRocq ([Optimizations.optimize_transforms])
     run by CertiRocq: the ones selected in [o], without the implementation of boxes and of
@@ -175,7 +192,8 @@ Next Obligation.
 Proof.
   (* The input of the optimisations: [efl'] is [EExtraFlags.extra_env_flags] *)
   destruct (Optimizations.specialize_instances (metarocq_optimizations opts)); cbn in *;
-    first [exact H | exact (proj1 H) | tauto].
+    first [exact H | exact (proj1 H) | tauto |
+           (split; [first [exact H | exact (proj1 H)] | discriminate])].
 Qed.
 
 (** The full erasure pipeline used by CertiRocq: MetaRocq's (typed or untyped) erasure pipeline

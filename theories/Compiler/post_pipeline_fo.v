@@ -93,12 +93,20 @@ Section Passes.
   (** The optimisations (see [OptimizationsFirstorder], which forgets the inductive types) *)
 
   Lemma si_specialize_instances :
-    fo_triple specialize_instances_transformation (fo_si Σ0 w) (fo_si Σ0 w).
+    fo_triple specialize_instances_rebuild_transformation (fo_si Σ0 w) (fo_si Σ0 w).
   Proof.
-    apply fo_triple_si. cbn. intros p pr v v' _ [Hfo _] _ Hobs.
-    unfold spec_rel in Hobs. split.
-    - now eapply firstorder_gchain.
-    - now eapply same_inductives_gchain.
+    eapply (fo_triple_compose _ _ _ _
+      (fun p v => fo_si Σ0 w (EEnvMap.GlobalContextMap.global_decls p.1, p.2) v)).
+    - apply fo_triple_obseq. cbn. now intros [Σ t] pr v v' _ Hv _ <-.
+    - apply fo_triple_obseq. intros p pr v v' _ [-> [Hfo Hsi]] _ Hobs.
+      cbn in Hobs. unfold spec_rel in Hobs.
+      have [-> hsame] : v' = w /\ same_inductives (EEnvMap.GlobalContextMap.global_decls p.1)
+        (Transform.transform specialize_instances_env_transformation p pr).1.
+      { destruct Hfo as [Hfo' _]. split; [now eapply firstorder_gchain|].
+        exact (same_inductives_gchain _ _ _ _ Hobs). }
+      split; [reflexivity|split].
+      + now eapply fo_block_value_same_inductives.
+      + now eapply same_inductives_trans.
   Qed.
 
   Lemma si_cse efl wfl : fo_triple (cse_transformation efl wfl) (fo_si Σ0 w) (fo_si Σ0 w).
