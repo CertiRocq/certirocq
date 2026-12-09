@@ -516,18 +516,22 @@ Proof.
       | exact (Hg fds H s0) ] end ].
 Qed.
 
-Lemma inline_top'_R St IH max_var d s e c :
-  cenv_R c (snd (fst (inline.inline_top' St IH max_var d s e c))).
+Lemma inline_top_at_R St IH nv d s e c :
+  cenv_R c (snd (fst (inline.inline_top_at St IH nv d s e c))).
 Proof.
-  unfold inline.inline_top'.
-  destruct (inline.restart_names max_var e c) as [c1 nenv] eqn:hr.
+  unfold inline.inline_top_at.
+  destruct (inline.restart_names_at nv c) as [c1 nenv] eqn:hr.
   have h1 : cenv_R c c1.
-  { revert hr. unfold inline.restart_names. destruct c. intros [= <- _].
+  { revert hr. unfold inline.restart_names_at. destruct c. intros [= <- _].
     now apply cenv_R_stable. }
   have h := pres_inline_exp St IH d d e (M.empty _) (M.empty _) s c1 (false, nenv).
   unfold run_compM. destruct compM.runState as [r [c2 [? ?]]].
   cbn in h |- *. etransitivity; eassumption.
 Qed.
+
+Lemma inline_top'_R St IH max_var d s e c :
+  cenv_R c (snd (fst (inline.inline_top' St IH max_var d s e c))).
+Proof. apply inline_top_at_R. Qed.
 
 Lemma apres_inline_top St IH max_var d s e : apres (inline.inline_top St IH max_var d s e).
 Proof.
@@ -535,12 +539,12 @@ Proof.
   unfold inline.inline_top. now destruct inline.inline_top' as [[? ?] ?].
 Qed.
 
-Lemma apres_inline_loop_aux St IH max_var fuel d s e :
-  apres (inline.inline_loop_aux St IH max_var fuel d s e).
+Lemma apres_inline_loop_aux St IH fuel fvs nv d s e :
+  apres (inline.inline_loop_aux St IH fuel fvs nv d s e).
 Proof.
   induction fuel as [|fuel IHf] in e |- *; intros c; cbn [inline.inline_loop_aux]; [reflexivity|].
-  have h := inline_top'_R St IH max_var d s e c.
-  destruct inline.inline_top' as [[[|e'] c'] []]; cbn in h |- * => //.
+  have h := inline_top_at_R St IH nv d s e c.
+  destruct inline.inline_top_at as [[[|e'] c'] []]; cbn in h |- * => //.
   etransitivity; [exact h|]. apply IHf.
 Qed.
 
@@ -549,7 +553,7 @@ Proof. intros c. apply apres_inline_top. Qed.
 
 Lemma apres_inline_shrink_loop max_var bound d e :
   apres (inline.inline_shrink_loop max_var bound d e).
-Proof. apply apres_inline_loop_aux. Qed.
+Proof. unfold inline.inline_shrink_loop, inline.inline_loop. apply apres_inline_loop_aux. Qed.
 
 Lemma apres_inline_lifted max_var bound d e : apres (inline.inline_lifted max_var bound d e).
 Proof. apply apres_inline_top. Qed.

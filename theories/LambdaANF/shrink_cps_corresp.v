@@ -32,7 +32,21 @@ Ltac dec_vars :=
 Notation "A =mgd0= B" := (map_getd_r _ 0 A B) (at level 80).
 Notation "A =mg= B" := (map_get_r _ A B) (at level 81).
 
-Notation c_plus := (fun v c => get_c v c + 1)%nat.
+Notation c_plus := (fun v c => S (get_c v c))%nat.
+
+(* The number of steps of a rewrite and of the rest, as [gsr_clos_trans] composes them:
+   [contract] counts one step with [S] *)
+Local Ltac steps_comm :=
+  match goal with
+  | |- gsr_clos (S ?n) _ _ => change (S n) with (1 + n)
+  | |- gsr_clos (?a + ?b) _ _ => rewrite (Nat.add_comm a b)
+  end.
+
+(* The same, with the step after the rest *)
+Local Ltac steps_split :=
+  try match goal with
+  | |- gsr_clos (S ?n) _ _ => replace (S n) with (n + 1) by lia
+  end.
 Notation c_minus := (fun v c => get_c v c - 1)%nat.
 
 Section CENSUS.
@@ -50,7 +64,7 @@ Section CENSUS.
     fun fdc count => forall v, num_occur_fdc fdc v (get_c v count).
 
   Definition init_census_f (f:fundefs) :=
-    update_census_f (M.empty var) f (fun v c => get_c v c + 1)%nat (M.empty nat).
+    update_census_f (M.empty var) f (fun v c => S (get_c v c))%nat (M.empty nat).
 
   Definition f_opt_d {A} (d:A) f on om: option A :=
     match on with
@@ -286,24 +300,31 @@ Section CENSUS.
       rewrite gccombine'.
       destruct (var_dec v (apply_r sig a)).
       + subst. rewrite gdss. rewrite gdss.
-        lia.
+        rewrite gdempty. lia.
       + rewrite gdso by auto.
         rewrite gdso by auto.
         rewrite gdempty. simpl. reflexivity.
   Qed.
 
   Theorem get_c_up v v0 count :
-    get_c v0 (M.set v (get_c v count + 1) count) = get_c v0 count + get_c v0 (M.set v 1 (M.empty nat)).
+    get_c v0 (M.set v (S (get_c v count)) count) = get_c v0 count + get_c v0 (M.set v 1 (M.empty nat)).
   Proof.
     intros. destruct (var_dec v v0).
     - subst.
-      rewrite gdss. rewrite gdss. reflexivity.
+      rewrite gdss. rewrite gdss. lia.
     - rewrite gdso by auto.
       rewrite gdso by auto.
       rewrite gdempty.
       rewrite <- plus_n_O.
       auto.
   Qed.
+
+  (* The same, with the [getd] of maps_util that [simpl] can leave *)
+  Theorem get_c_up' v v0 count :
+    maps_util.getd 0 v0 (M.set v (S (get_c v count)) count) = get_c v0 count + get_c v0 (M.set v 1 (M.empty nat)).
+  Proof. exact (get_c_up v v0 count). Qed.
+
+  Local Ltac rw_up := repeat (first [ rewrite get_c_up | rewrite get_c_up' ]); rewrite ?gdempty.
 
   (** update_census sig on m with c_plus adds the occurences of variables in (sig m) to their respective tally in count  *)
   Theorem combine_plus_census_correct :
@@ -335,8 +356,7 @@ Section CENSUS.
       rewrite plus_n_O.
       rewrite apply_r_empty.
       simpl.
-      rewrite get_c_up.
-      lia.
+      rw_up. lia.
     - intro.
       rewrite gccombine'.
       unfold init_census.
@@ -357,7 +377,7 @@ Section CENSUS.
       rewrite <- H.
       rewrite gccombine'.
       rewrite apply_r_empty.
-      rewrite get_c_up. simpl.
+      rw_up. simpl.
       lia.
     - intro. rewrite gccombine'. rewrite <- H.
       rewrite gccombine'.
@@ -370,7 +390,7 @@ Section CENSUS.
       rewrite <- combine_plus_census_list.
       rewrite !gccombine'.
       rewrite !apply_r_empty.
-      rewrite !get_c_up, apply_r_list_empty. lia.
+      rw_up. rewrite apply_r_list_empty. lia.
     - intro.
       rewrite gccombine'.
       unfold init_census. simpl.
@@ -392,7 +412,7 @@ Section CENSUS.
       rewrite gccombine'.
       rewrite apply_r_empty.
       rewrite apply_r_list_empty.
-      rewrite get_c_up. lia.
+      rw_up. lia.
     - intro.
       rewrite gccombine'.
       unfold init_census. simpl.
@@ -416,7 +436,7 @@ Section CENSUS.
       lia.
     - intro.
       rewrite gccombine'.
-      rewrite get_c_up. unfold init_census. simpl. rewrite apply_r_empty. lia.
+      rw_up. unfold init_census. simpl. rewrite apply_r_empty. rw_up. lia.
     - intro; rewrite gccombine'.
       rewrite <- H0.
       rewrite gccombine'.
@@ -490,7 +510,7 @@ Section CENSUS.
       rewrite init_census_f_ar_l.
       rewrite <- combine_plus_census_list.
       rewrite gccombine'.
-      rewrite get_c_minus. lia.
+      rewrite get_c_minus. rewrite gdempty. lia.
   Qed.
 
 End CENSUS.
@@ -1503,7 +1523,7 @@ Section CONTRACT.
       rewrite apply_r_list_empty.
       rewrite <- (proj1 rename_all_ns_empty). rewrite !apply_r_empty.
       simpl. destruct (term_util.var_dec vv f).
-      + subst. unfold get_c at 2. rewrite M.gss. lia.
+      + subst. unfold get_c at 2. rewrite M.gss. rewrite gdempty. lia.
       + subst. unfold get_c at 2. rewrite M.gso, M.gempty; eauto.
     - unfold init_census; simpl.
       eapply num_occur_constr.
@@ -1586,7 +1606,7 @@ Section CONTRACT.
       rewrite <- H2.
       rewrite gccombine'.
       unfold init_census.
-      lia.
+      rewrite ?gdempty; lia.
     - intro.
       rewrite gccombine_sub.
       unfold init_census.
@@ -1611,7 +1631,7 @@ Section CONTRACT.
       destruct Hcc.
       rewrite <- H1.
       rewrite gccombine'.
-      lia.
+      rewrite ?gdempty; lia.
     - unfold init_census.
       simpl. intro. rewrite gccombine_sub.
       rewrite <- H.
@@ -1622,7 +1642,7 @@ Section CONTRACT.
       rewrite <- H0.
       rewrite gccombine'.
       rewrite apply_r_empty.
-      rewrite get_c_minus. lia.
+      rewrite get_c_minus. rewrite ?gdempty; lia.
     - intro. rewrite gccombine_sub.
       rewrite <- H.
       rewrite gccombine_sub.
@@ -1644,7 +1664,7 @@ Section CONTRACT.
       destruct (Hfr c_plus). 1:{ intros. simpl. rewrite H2. auto. }
       rewrite <- (proj1 (rename_all_ns_empty)).
       unfold init_census.
-      simpl. lia.
+      simpl. rewrite ?gdempty; lia.
     - intro.
       rewrite gccombine_sub.
       unfold init_census. simpl.
@@ -1663,7 +1683,7 @@ Section CONTRACT.
       rewrite gccombine_sub.
       unfold init_census.
       rewrite gdempty.
-      lia.
+      rewrite ?gdempty; lia.
     - intro.
       rewrite gccombine_sub.
       rewrite <- combine_minus_census_list.
@@ -1674,7 +1694,7 @@ Section CONTRACT.
       rewrite apply_r_empty.
       rewrite apply_r_list_empty.
       rewrite get_c_minus.
-      lia.
+      rewrite ?gdempty; lia.
     - intro.
       rewrite gccombine_sub.
       unfold init_census. simpl.
@@ -1686,7 +1706,7 @@ Section CONTRACT.
       rewrite gccombine'.
       symmetry.
       rewrite <- (proj1 rename_all_ns_empty).
-      simpl. lia.
+      simpl. rewrite ?gdempty; lia.
     - intro.
       rewrite gccombine_sub.
       unfold init_census. simpl.
@@ -1700,10 +1720,10 @@ Section CONTRACT.
       rewrite <- combine_minus_census_list.
       rewrite gccombine_sub.
       rewrite <- (proj1 rename_all_ns_empty).
-      lia.
+      rewrite ?gdempty; lia.
     - intro.
       rewrite gccombine_sub.
-      rewrite get_c_minus. unfold init_census. simpl. rewrite apply_r_empty. lia.
+      rewrite get_c_minus. unfold init_census. simpl. rewrite apply_r_empty. rewrite ?gdempty; lia.
     - intro; rewrite gccombine_sub.
       rewrite <- H0.
       rewrite gccombine_sub.
@@ -1713,7 +1733,7 @@ Section CONTRACT.
       rewrite <- H2.
       rewrite gccombine'.
       symmetry. rewrite <- H. rewrite gccombine_sub. unfold init_census.
-      lia.
+      rewrite ?gdempty; lia.
     - intro.
       rewrite gccombine_sub.
       rewrite gdempty.
@@ -7390,7 +7410,7 @@ Section CONTRACT.
         simpl in Heqs. eapply IHn in Heqs; eauto.
         * destructAll. unfold ce'.
           split.
-          -- rewrite Nat.add_comm. eapply gsr_clos_trans. eassumption. eassumption.
+          -- steps_comm. eapply gsr_clos_trans. eassumption. eassumption.
           -- now split; auto.
         * unfold term_sub_inl_size in *. simpl in *. lia.
         * intro. specialize (H2 v0). unfold ce in H2.
@@ -7424,7 +7444,7 @@ Section CONTRACT.
             simpl. now auto.
             destruct (get_c v c1) eqn:gvc1.
             - (* dead post *) inv H6. split; [| split; [| split ]].
-              + eapply gsr_clos_trans. eassumption.
+              + steps_split. eapply gsr_clos_trans. eassumption.
                 rewrite <- H12. unfold ce'. simpl. replace 1 with (1 + 0) by lia. eapply Trans_srw; [| eapply Refl_srw ].
                 constructor. constructor.
                 specialize (H10 v). rewrite gvc1 in H10. apply num_occur_app_ctx in H10; destructAll; pi0; auto.
@@ -7564,7 +7584,7 @@ Section CONTRACT.
              eapply in_map with (f := (fun p : var * exp => let (k, e0) := p in (k, rename_all_ns sig e0))) in ftlc0. auto. }
            unfold incr_steps in H6. remember (contract sig (dec_census_case sig l c0 (dec_census_list sig [v] count)) e sub inl) as s.
            symmetry in Heqs. destruct s as [[[[? ?] ?] ?] ?]. inv H6. eapply IHn in Heqs; eauto.
-           -- destructAll. split; eauto. rewrite Nat.add_comm. eapply gsr_clos_trans. eassumption. eassumption.
+           -- destructAll. split; eauto. steps_comm. eapply gsr_clos_trans. eassumption. eassumption.
            -- unfold term_sub_inl_size in *. simpl in *.
               assert ( term_size e < term_size (Ecase v l)).
               { eapply case_size. apply findtag_In. eauto. }
@@ -7658,7 +7678,7 @@ Section CONTRACT.
         assert (Hse := gsr_preserves_sig_dom _ _ _ _ H0 (closed_implies_Disjoint _ H1) H7 H5).
         unfold incr_steps in H6. remember (contract sig (dec_census_list sig [v0] count) e sub inl) as s. destruct s as [[[[? ?] ?] ?] ?].
         inv H6. symmetry in Heqs. apply IHn with (c := c) in Heqs; auto.
-        * destructAll. split; eauto. rewrite Nat.add_comm. eapply gsr_clos_trans. eassumption. eassumption.
+        * destructAll. split; eauto. steps_comm. eapply gsr_clos_trans. eassumption. eassumption.
         * unfold term_sub_inl_size in *. simpl. simpl in H. lia.
         * intro. specialize (H2 v1). apply num_occur_app_ctx in H2.
           destructAll. simpl in H6. inv H6. eapply num_occur_n.
@@ -7687,7 +7707,7 @@ Section CONTRACT.
                                  existT
                                    (fun esir : exp * nat * c_map * b_map =>
                                       b_map_le_i inl (snd esir))
-                                   (e', steps + 1, dec_census_list sig [v0] count', im') bp0
+                                   (e', S steps, dec_census_list sig [v0] count', im') bp0
                                | S _ =>
                                  existT
                                    (fun esir : exp * nat * c_map * b_map =>
@@ -7706,7 +7726,7 @@ Section CONTRACT.
             destruct (get_c v c1) eqn:gvc2.
             { (* dead v post *)
               inv H6. split; [| split; [| split ]].
-              - eapply gsr_clos_trans. eassumption.
+              - steps_split. eapply gsr_clos_trans. eassumption.
                 unfold ce'. repeat normalize_ctx. rewrite <- app_ctx_f_fuse.
                 replace 1 with (1 + 0) by lia. econstructor; [| now constructor ].
                 simpl. constructor. eapply Proj_dead_s.
@@ -7906,7 +7926,7 @@ Section CONTRACT.
                 rewrite H6 in *. destruct Heqs as (H6', H11).
                 destruct H11 as (H11, H12). destruct H12 as (H12, Hsigc). destructAll.
                 split; auto.
-                -- rewrite Nat.add_comm. eapply gsr_clos_trans. eassumption. eassumption.
+                -- steps_comm. eapply gsr_clos_trans. eassumption. eassumption.
                 -- split. now auto. split. now auto.
                    (* returned sig_inv_codom *)
                    intro. intros.
@@ -8486,7 +8506,7 @@ Section CONTRACT.
                     (e := inlined_ctx_f (comp_ctx_f x (Efun1_c (fundefs_append x1 (Fcons (apply_r sig v0) f l0 e0 x2)) x0)) im') (sub' := sig) in H6;
                   [| eassumption ].
                 split; [| split; [| split ]].
-                + rewrite Nat.add_comm. eapply gsr_clos_trans; [| eassumption ]. eassumption.
+                + steps_comm. eapply gsr_clos_trans; [| eassumption ]. eassumption.
                 + unfold ce'.
                   erewrite (proj1 eq_P_rename_all_ctx_ns) in H9; [| eassumption ].
                   eassumption.
@@ -9016,7 +9036,7 @@ Section CONTRACT.
                 simpl. apply name_in_fundefs_rename_all_ns in H24. auto.
           -- (* additional RW with Fun_dead_s on Fnil *)
              inv H6. split; [| split; [| split ] ]; eauto.
-             ++ rewrite Nat.sub_0_r in Heqs1. replace (n0 + n1 + 1) with (0 + ((n0 + n1) + 1)) by lia. eapply gsr_clos_trans. eassumption.
+             ++ rewrite Nat.sub_0_r in Heqs1. replace (S (n0 + n1)) with (0 + ((n0 + n1) + 1)) by lia. eapply gsr_clos_trans. eassumption.
                 eapply gsr_clos_trans. eapply gsr_clos_trans. eassumption. eassumption.
                 replace 1 with (1 + 0) by lia. eapply Trans_srw;[| now eapply Refl_srw  ]. constructor. constructor.
                 now apply Forall_nil.
@@ -9469,7 +9489,7 @@ Section CONTRACT.
                 apply eq_P_set_list_not_in. auto. }
 
               split; [| split; [| split ]].
-              + rewrite Nat.add_comm. eapply gsr_clos_trans. eassumption.
+              + steps_comm. eapply gsr_clos_trans. eassumption.
                 unfold ce'. rewrite <- H_rn_ctx'. now apply H6.
               + unfold ce'. rewrite <- H_rn_ctx'. auto.
               + unfold ce'. rewrite <- H_rn_ctx'. auto.

@@ -63,19 +63,24 @@ Section Srink_top_correct.
       constructor.
   Qed.
 
-  Theorem shrink_corresp_top e:
+  Theorem shrink_corresp_top_with fvs f e:
     unique_bindings e ->
     Disjoint var (bound_var e) (occurs_free e) ->
-    let (e', n) := shrink_top e in
+    List.NoDup fvs ->
+    occurs_free e \subset FromList fvs ->
+    Disjoint var (FromList fvs) (bound_var e) ->
+    ~ f \in FromList fvs ->
+    ~ f \in bound_var e ->
+    let (e', n) := shrink_top_with fvs f e in
     (exists m, m >= n /\ preord_exp_n cenv preserves_fv (post_prop cenv) m e e') /\
     unique_bindings e' /\
     Disjoint _ (occurs_free e') (bound_var e') /\
     occurs_free e' \subset occurs_free e /\
     bound_var e' \subset bound_var e.
   Proof.
-    intros Hun Hdis.
+    intros Hun Hdis Hnd Hfv Hfvb Hf Hfb.
 
-    unfold shrink_top.
+    unfold shrink_top_with.
 
     remember (contract (M.empty var) (init_census _) _ (M.empty svalue)
                        (M.empty bool)) as s.
@@ -90,7 +95,7 @@ Section Srink_top_correct.
 
     { destructAll.
       split; [| split; [| split; [| split ]]].
-      + clear H2 H1 H0 Hun Hdis. revert n H3. induction H5; intros n' H3.
+      + clear H2 H1 H0 Hun Hdis Hfv Hfvb Hfb. revert n H3. induction H5; intros n' H3.
         { edestruct IHrefl_trans_closure_n with (n := n).
           eassumption. eassumption. lia. destructAll.
           eexists. split.
@@ -115,27 +120,22 @@ Section Srink_top_correct.
       2:{ repeat normalize_bound_var. sets. }
 
       econstructor.
-      + intros Hc. eapply bound_var_leq_max_var with (y := 1%positive) in Hc.
-        zify. lia.
+      + exact Hfb.
       + intros Hc. inv Hc.
-      + rewrite <- FromSet_elements. rewrite <- exp_fv_correct. sets.
+      + sets.
       + normalize_bound_var. sets.
       + normalize_bound_var. sets.
-      + intros Hc. eapply FromSet_elements in Hc.
-        rewrite <- exp_fv_correct in Hc.
-        eapply occurs_free_leq_max_var with (y := 1%positive) in Hc.
-        zify. lia.
-      + eapply NoDupA_NoDup. eapply PS.elements_spec2w.
+      + exact Hf.
+      + exact Hnd.
       + eassumption.
       + now constructor.
     - unfold closed_exp. split; sets.
       repeat normalize_occurs_free.
       rewrite <- (proj1 rename_all_ns_empty) in *; auto.
       simpl. repeat normalize_sets.
-      rewrite <- image_Singleton at 1. rewrite apply_r_empty.
-      rewrite image_Singleton. rewrite Setminus_Same_set_Empty_set.
-      normalize_sets. rewrite <- FromSet_elements.
-      rewrite exp_fv_correct. sets.
+      rewrite <- image_Singleton at 1. rewrite image_apply_r_empty.
+      rewrite Setminus_Same_set_Empty_set. normalize_sets.
+      intros x Hx. inv Hx. exfalso. apply H0. now right; apply Hfv.
     - rewrite <- (proj1 rename_all_ns_empty), apply_r_empty in *; auto.
       eapply init_census_correct.
     - apply empty_view_hole.
@@ -145,6 +145,29 @@ Section Srink_top_correct.
        rewrite M.gempty in H. inv H.
     - intro. intros.
       rewrite M.gempty in H. inv H.
+  Qed.
+
+  Theorem shrink_corresp_top e:
+    unique_bindings e ->
+    Disjoint var (bound_var e) (occurs_free e) ->
+    let (e', n) := shrink_top e in
+    (exists m, m >= n /\ preord_exp_n cenv preserves_fv (post_prop cenv) m e e') /\
+    unique_bindings e' /\
+    Disjoint _ (occurs_free e') (bound_var e') /\
+    occurs_free e' \subset occurs_free e /\
+    bound_var e' \subset bound_var e.
+  Proof.
+    intros Hun Hdis. unfold shrink_top.
+    eapply shrink_corresp_top_with; try eassumption.
+    - eapply NoDupA_NoDup. eapply PS.elements_spec2w.
+    - rewrite <- FromSet_elements. rewrite <- exp_fv_correct. sets.
+    - rewrite <- FromSet_elements. rewrite <- exp_fv_correct. sets.
+    - intros Hc. eapply FromSet_elements in Hc.
+      rewrite <- exp_fv_correct in Hc.
+      eapply occurs_free_leq_max_var with (y := 1%positive) in Hc.
+      zify. lia.
+    - intros Hc. eapply bound_var_leq_max_var with (y := 1%positive) in Hc.
+      zify. lia.
   Qed.
 
 End Srink_top_correct.

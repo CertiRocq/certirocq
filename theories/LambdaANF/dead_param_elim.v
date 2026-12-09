@@ -163,9 +163,11 @@ match n with
   if diff then find_live_helper B curr_L n' else Ret curr_L (* should be equal to prevL *)
 end.
 
+(* The number of parameters of [B], plus [n]. [n] is added on the right: [Nat.add]
+   recurses on its left argument, which would make the count quadratic. *)
 Fixpoint num_vars (B : fundefs) (n : nat) : nat :=
 match B with
-| Fcons f ft xs e B' => num_vars B' (n + length(xs))
+| Fcons f ft xs e B' => num_vars B' (length xs + n)
 | Fnil => n
 end.
 

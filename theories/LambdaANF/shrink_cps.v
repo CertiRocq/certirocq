@@ -589,7 +589,7 @@ with update_census_f (sig:r_map) (fds:fundefs) (fun_delta: var -> c_map -> nat) 
        end
 .
 
-Definition init_census (e:exp) := update_census (M.empty var) e (fun v c => get_c v c + 1)%nat (M.empty nat).
+Definition init_census (e:exp) := update_census (M.empty var) e (fun v c => S (get_c v c))%nat (M.empty nat).
 Definition dec_census (sig:r_map) (e:exp) (count:c_map) := update_census sig e (fun v c => get_c v c - 1)%nat  count.
 Definition dec_census_list (sig:r_map) (ys:list var) (count:c_map) := update_census_list sig ys (fun v c => get_c v c - 1)%nat count.
 
@@ -872,7 +872,7 @@ Section CONTRACT.
   Definition incr_steps {im} (res : contractT im) : contractT im :=
     match res as k return (k = res -> contractT im) with
     | existT (e_body, steps, count, im') bp =>
-      fun Heq => existT _ (e_body, steps + 1, count, im') bp
+      fun Heq => existT _ (e_body, S steps, count, im') bp
     end (eq_refl).
 
   Program Fixpoint contract (sig:r_map) (count:c_map) (e:exp) (sub:ctx_map) (im:b_map) {measure (term_sub_inl_size (e,sub,im))}
@@ -891,7 +891,7 @@ Section CONTRACT.
           (match (get_c x count') return _ with
            | 0%nat =>
              let count'' := dec_census_list sig ys count'  in
-             existT _ (e'', steps' + 1, count'', im') bp
+             existT _ (e'', S steps', count'', im') bp
            | _ =>
              let ys' := apply_r_list sig ys in
              existT _ (Econstr x t ys' e'', steps', count', im') bp
@@ -919,7 +919,7 @@ Section CONTRACT.
                 (match (get_c v count') return _ with
                  | 0%nat =>
                    let count'' := dec_census_list sig [y] count'  in
-                   existT _ (e', steps' + 1, count'', im') bp
+                   existT _ (e', S steps', count'', im') bp
                  | _ =>
                    existT _ (Eproj v t n y' e', steps', count', im') bp
                  end)
@@ -931,7 +931,7 @@ Section CONTRACT.
               (match (get_c v count') return _ with
                | 0%nat =>
                  let count'' := dec_census_list sig [y] count'  in
-                 existT _ (e', steps' + 1, count'', im') bp
+                 existT _ (e', S steps', count'', im') bp
                | _ =>
                  existT _ (Eproj v t n y' e', steps', count', im') bp
                end)
@@ -969,7 +969,7 @@ Section CONTRACT.
                      (match contract sig' count' (C_inl |[ rename_all_ns (M.set x x' (M.empty _)) e ]|) sub im' as k
                             return (k =  contract sig' count' (C_inl |[ rename_all_ns (M.set x x' (M.empty _)) e ]|) sub im' -> contractT im) with
                       | existT (e', steps', c, i) bp =>
-                        fun Heql => existT _ (e', steps' + 1, c, i) (b_map_i_true _ _ _ bp)
+                        fun Heql => existT _ (e', S steps', c, i) (b_map_i_true _ _ _ bp)
                       end (eq_refl))
                  | None =>
                    (fun Heq5 =>
@@ -1037,7 +1037,7 @@ Section CONTRACT.
                                   im' sub fl' (subfds_refl fl') 0 (le_n _) return _ with
             | existT (fl'', steps'', count''', im'') bp' =>
               (match fl'' return _ with (* eliminate empty function defns. *)
-               | Fnil => existT _ ( e', steps' + steps'' + 1, count''', im'') (b_map_le_i_trans _ _ bp _ bp')
+               | Fnil => existT _ ( e', S (steps' + steps''), count''', im'') (b_map_le_i_trans _ _ bp _ bp')
                |  _  =>  existT _ (Efun fl'' e', steps' + steps'', count''', im'') (b_map_le_i_trans _ _ bp _ bp')
                end)
             end
@@ -1058,7 +1058,7 @@ Section CONTRACT.
                         (* update counts of ys' and xs after setting f' to 0 *)
                         let count' := update_count_inlined ys' xs (M.set f' 0 count) in
                         (match contract (set_list (combine xs ys') sig) count' m  sub im' return _ with
-                         | existT (e, steps', c, i) bp => existT _ (e, steps' + 1, c, i) (b_map_i_true _ _ _ bp)
+                         | existT (e, steps', c, i) bp => existT _ (e, S steps', c, i) (b_map_i_true _ _ _ bp)
                          end)
                       | false =>
                         existT _ (Eapp f' t ys', 0, count, im) (ble_refl im)
@@ -1154,7 +1154,7 @@ Section CONTRACT.
           (match (get_c x count') with
            | 0%nat =>
              let count'' := dec_census_list sig ys count'  in
-             existT _ (e'', steps + 1, count'', im') bp
+             existT _ (e'', S steps, count'', im') bp
            | _ =>
              let ys' := apply_r_list sig ys in
              existT _ (Econstr x t ys' e'', steps, count', im') bp
@@ -1182,7 +1182,7 @@ Section CONTRACT.
                 (match (get_c v count') with
                  | 0%nat =>
                    let count'' := dec_census_list sig [y] count'  in
-                   existT _ (e', steps + 1, count'', im') bp
+                   existT _ (e', S steps, count'', im') bp
                  | _ =>
                    existT _ (Eproj v t n y' e', steps, count', im') bp
                  end)
@@ -1194,7 +1194,7 @@ Section CONTRACT.
               (match (get_c v count') with
                | 0%nat =>
                  let count'' := dec_census_list sig [y] count'  in
-                 existT _ (e', steps + 1, count'', im') bp
+                 existT _ (e', S steps, count'', im') bp
                | _ =>
                  existT _ (Eproj v t n y' e', steps, count', im') bp
                end)
@@ -1227,7 +1227,7 @@ Section CONTRACT.
                      (match contract sig' count' (C_inl |[ rename_all_ns (M.set x x' (M.empty _)) e ]|) sub im' as k
                             return (k =  contract sig' count' (C_inl |[ rename_all_ns (M.set x x' (M.empty _)) e ]|) sub im' -> contractT im) with
                       | existT (e', steps', c, i) bp =>
-                        fun Heql => existT _ (e', steps' + 1, c, i) (b_map_i_true _ _ _ bp)
+                        fun Heql => existT _ (e', S steps', c, i) (b_map_i_true _ _ _ bp)
                       end (eq_refl))
                  | None =>
                    (fun Heq5 =>
@@ -1310,7 +1310,7 @@ Section CONTRACT.
                                     im' sub fl' (subfds_refl fl') 0 (le_n _) with
               | existT (fl'', steps2, count''', im'') bp' =>
                 (match fl'' return contractT im with (* eliminate empty function defns. *)
-                 | Fnil => existT _ (e', steps1 + steps2 + 1, count''', im'') (b_map_le_i_trans _ _ bp _ bp')
+                 | Fnil => existT _ (e', S (steps1 + steps2), count''', im'') (b_map_le_i_trans _ _ bp _ bp')
                  |  _  =>  existT _ (Efun fl'' e', steps1 + steps2, count''', im'') (b_map_le_i_trans _ _ bp _ bp')
                  end)
               end
@@ -1344,7 +1344,7 @@ Section CONTRACT.
                      (* update counts of ys' and xs after setting f' to 0 *)
                      let count' := update_count_inlined ys' xs (M.set f' 0 count) in
                      (match contract (set_list (combine xs ys') sig) count' m  sub im' with
-                      | existT (e, steps, c, i) bp => existT _ (e, steps + 1, c, i) (b_map_i_true _ _ _ bp)
+                      | existT (e, steps, c, i) bp => existT _ (e, S steps, c, i) (b_map_i_true _ _ _ bp)
                       end)
                  | false =>
                    fun Heqm =>
@@ -1392,10 +1392,10 @@ Section CONTRACT.
 End CONTRACT.
 
 
-(* Perform 1 pass of contract of e *)
-Definition shrink_top (e:exp) : exp * nat :=
-  let fvs := set_util.PS.elements (exp_fv e) in
-  let f := (max_var e 1 + 1)%positive in
+(* Perform 1 pass of contract of e, wrapped in a function [f] of the variables [fvs]:
+   [fvs] are distinct, include the free variables of [e] and are not bound in it, and
+   [f] is neither in [fvs] nor bound in [e] *)
+Definition shrink_top_with (fvs : list var) (f : var) (e:exp) : exp * nat :=
   let t := 1%positive in
   (* To hanlde open terms, wrapp e in a function with fvs as arguments *)
   (* This is only needed because the correspondence theorem assumes
@@ -1409,6 +1409,10 @@ Definition shrink_top (e:exp) : exp * nat :=
     | _ => (e', steps) (* should never happen *)
     end
   end.
+
+(* Perform 1 pass of contract of e *)
+Definition shrink_top (e:exp) : exp * nat :=
+  shrink_top_with (set_util.PS.elements (exp_fv e)) (max_var e 1 + 1)%positive e.
 
 (* Perform n passes of contract of e starting with count map c *)
 Fixpoint shrink_n_times' (e:exp) (c:c_map) (n:nat) {struct n} : (exp * c_map) :=

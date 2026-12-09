@@ -638,9 +638,7 @@ Lemma num_vars_acc B m n :
   num_vars B (n + m) = num_vars B n + m.
 Proof.
   revert m n. induction B; intros; simpl; eauto.
-
-  rewrite <- Nat.add_assoc. rewrite (Nat.add_comm m). rewrite Nat.add_assoc.
-  rewrite IHB. lia.
+  rewrite Nat.add_assoc. rewrite IHB. reflexivity.
 Qed.
 
 
@@ -653,7 +651,7 @@ Proof.
   revert L L' m; induction B; simpl; intros L L' m Hdis Hun Hinit.
   - eapply IHB in Hinit.
     + rewrite Hinit. rewrite set_fun_vars_max_size_None.
-      rewrite get_bool_false_length, num_vars_acc. lia.
+      rewrite get_bool_false_length, (Nat.add_comm (length l)), num_vars_acc. lia.
 
       destruct (L ! v) eqn:Heq; eauto. exfalso. eapply Hdis.
       constructor; eauto. eexists; eauto.
