@@ -110,7 +110,6 @@ let all_lbox_optimizations =
     lift_constants = true;
   }
 
-let any_lbox_optimization o = o <> no_lbox_optimizations
 
 (* The λ□ optimisations, by name *)
 let lbox_opt_passes =
@@ -213,10 +212,6 @@ let check_verified o =
   if o.unverified_remappings then
     refuse "the remapping of inductive types to constants (--allow-unverified-remappings)";
   if o.prims <> [] then refuse "extracting constants to C (Extract Constants)";
-  if { o.lbox_opts with common_subexpressions = false; inline_recursors = false }
-     <> no_lbox_optimizations then
-    refuse "a LambdaBox optimisation other than the common subexpression elimination and \
-            the inlining of the recursors (--lbox-opt, or -O 3)";
   { o with inductives_mapping = [] }
 
 let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : options =

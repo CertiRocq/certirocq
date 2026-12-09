@@ -91,9 +91,6 @@ type options =
 
 val no_lbox_optimizations : lbox_optimizations
 
-(** Whether some λ□ optimisation is enabled *)
-val any_lbox_optimization : lbox_optimizations -> bool
-
 (** The names accepted by [--lbox-opt]: each optimisation P, [all], and [noP] to turn P off
     (the options apply in order: [--lbox-opt all --lbox-opt nocse]) *)
 val lbox_opt_names : string list

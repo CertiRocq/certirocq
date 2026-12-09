@@ -1,0 +1,1 @@
+(Node (Node (Node Leaf true Leaf) false Leaf) true (Node Leaf false Leaf))

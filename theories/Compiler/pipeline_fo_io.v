@@ -62,7 +62,7 @@ Proof.
     Pipeline_utils.LiftErrorCertiRocqTrans, Pipeline_utils.LiftErrorLogCertiRocqTrans,
     Pipeline_utils.timePhase_opt, AstCommon.timePhase in heq.
   cbv zeta. rewrite /erased_wt.
-  set (p_er := erase_program_wt (erasure_config o) p hwt) in *.
+  set (p_er := erase_program_wt (erasure_config o) (lbox_optimizations o) p hwt) in *.
   destruct (fo_table p A B) as [sg|] eqn:htab; last first.
   { exfalso. cbv beta iota zeta delta [Monad.bind Monad.ret compM.MonadErrorT compM.MonadState
       compM.ask compM.get compM.put compM.failwith Pipeline_utils.ret compM.runState compM.compM
@@ -393,7 +393,7 @@ Proof.
   move/andP: hchk' => [/andP [/andP [/andP [/andP [/andP [hdecl hcl] herr] hnames] hA] hB] _].
   have hin := tree_in_sorted p a A hwt_in hty_in hfo_in hval_in sg hsound hcl hA.
   have hout := tree_outp_sorted p a B hwt hty hfo sg hsound hcl hB w hev.
-  have happ := erased_program_app_fo_proof o p a hwt_p A hwt hunsafe himap hwt_in hty_in
+  have happ := erased_program_app_fo_proof o p a hwt_p A hunsafe himap hwt_in hty_in
     hfo_in hval_in sg hsound hcl hA hdecl hwf
     (mapping_app_proof o p a A B hwt himap hax hty hfo hwt_in hty_in hfo_in hval_in sg hsound hcl hA hexp).
   destruct (erased_app_fo_evalp o p a hwt_p A B hwt himap hty hfo

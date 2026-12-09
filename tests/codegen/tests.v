@@ -220,6 +220,8 @@ CertiRocq Compile --lbox-opt iota --lbox-opt case_id --output-suffix "_lboxsome"
 CertiRocq Compile --lbox-opt all --lbox-opt nocse --cps --output-suffix "_lboxcps" calls.
 (* -O 3: -O 2 with all the λ□ optimisations but the common subexpression elimination *)
 CertiRocq Compile -O 3 --output-suffix "_O3" calls.
+(* All the λ□ optimisations are verified *)
+CertiRocq Compile --verified -O 3 --output-suffix "_O3verified" calls.
 
 CertiRocq Compile --output-suffix "_default" prims.
 CertiRocq Compile -O 0 --output-suffix "_O0" prims.
@@ -238,6 +240,7 @@ CertiRocq Compile --lbox-opt all --output-suffix "_lboxall" cse.
 CertiRocq Compile --lbox-opt all --cps --output-suffix "_lboxcps" cse.
 (* -O 3 keeps the setting of the common subexpression elimination given before it *)
 CertiRocq Compile --lbox-opt cse -O 3 --output-suffix "_O3cse" cse.
+CertiRocq Compile --verified --lbox-opt all --output-suffix "_lboxverified" cse.
 
 (* The inlining of the recursors ([--lbox-opt recursors]): [nat_rect], [nat_rec], [list_rect],
    [list_rec] and the recursor of a local inductive type become local fixpoints *)
@@ -265,6 +268,7 @@ CertiRocq Compile -O 2 --lbox-opt recursors --output-suffix "_recO2" recs.
 CertiRocq Compile --lbox-opt recursors --cps --output-suffix "_reccps" recs.
 CertiRocq Compile --lbox-opt all --lbox-opt nocse --output-suffix "_lbox" recs.
 CertiRocq Compile --verified --lbox-opt recursors --output-suffix "_recverified" recs.
+CertiRocq Compile --verified --lbox-opt all --lbox-opt nocse --output-suffix "_lboxverified" recs.
 
 (* Unboxed constructors: the argument of [Small], an integer, is its value, and so is the
    argument of [W] when it is [None]. [Some _] and the functions under [F] are pointers,

@@ -3,6 +3,10 @@ mirror
 srev
 vmirror
 lrev
+lrev_lbox
+mirror_lbox
+lrev_O2
+lrev_O2lbox
 swap
 last_opt
 rflip

@@ -7,6 +7,7 @@ calls_lbox
 calls_lboxsome
 calls_lboxcps
 calls_O3
+calls_O3verified
 prims_default
 prims_O0
 prims_cps
@@ -16,12 +17,14 @@ cse_lboxcse
 cse_lboxall
 cse_lboxcps
 cse_O3cse
+cse_lboxverified
 recs_default
 recs_rec
 recs_recO2
 recs_reccps
 recs_lbox
 recs_recverified
+recs_lboxverified
 unboxed_default
 unboxed_on
 unboxed_O0
