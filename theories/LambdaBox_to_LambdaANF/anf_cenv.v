@@ -496,13 +496,15 @@ Fixpoint fundefs_all (P : exp -> Prop) (fds : fundefs) : Prop :=
 Ltac pres_inline_step :=
   repeat (assumption || pres_R ||
     match goal with H : forall sig fm s, pres _ _ |- _ => apply H end ||
-    match goal with H : forall j e sig fm s, pres _ _ |- _ => apply H end).
+    match goal with H : forall j copy e sig fm s, pres _ _ |- _ => apply H end).
 
 Lemma pres_inline_exp St IH d :
-  forall j e sig fm s, pres cenv_R (inline.inline_exp St IH d j e sig fm s).
+  forall j copy e sig fm s, pres cenv_R (inline.inline_exp St IH d j copy e sig fm s).
 Proof.
-  induction d as [|d IHd]; intros j e sig fm s; cbn [inline.inline_exp];
-    rewrite /inline.click /inline.get_fresh_name /inline.get_fresh_names;
+  induction d as [|d IHd]; intros j copy e sig fm s; cbn [inline.inline_exp];
+    rewrite /inline.click /inline.rename_binder /inline.rename_binders
+      /inline.get_fresh_name /inline.get_fresh_names;
+    destruct copy;
     match goal with |- pres _ (?F e sig fm s) => revert e sig fm s;
       apply (exp_mut_alt (fun e => forall sig fm s, pres cenv_R (F e sig fm s))
         (fundefs_all (fun e => forall sig fm s, pres cenv_R (F e sig fm s)))) end;
@@ -527,7 +529,7 @@ Proof.
   have h1 : cenv_R c c1.
   { revert hr. unfold inline.restart_names_at. destruct c. intros [= <- _].
     now apply cenv_R_stable. }
-  have h := pres_inline_exp St IH d d e (M.empty _) (M.empty _) s c1 (false, nenv).
+  have h := pres_inline_exp St IH d d true e (M.empty _) (M.empty _) s c1 (false, nenv).
   unfold run_compM. destruct compM.runState as [r [c2 [? ?]]].
   cbn in h |- *. etransitivity; eassumption.
 Qed.
@@ -542,12 +544,21 @@ Proof.
   unfold inline.inline_top. now destruct inline.inline_top' as [[? ?] ?].
 Qed.
 
-Lemma apres_inline_loop_aux St IH fuel fvs nv d s e :
-  apres (inline.inline_loop_aux St IH fuel fvs nv d s e).
+Lemma inline_top_keep_R St IH d s e c :
+  cenv_R c (snd (fst (inline.inline_top_keep St IH d s e c))).
+Proof.
+  unfold inline.inline_top_keep.
+  have h := pres_inline_exp St IH d d false e (M.empty _) (M.empty _) s c (false, state.nenv c).
+  unfold run_compM. destruct compM.runState as [r [c2 [? ?]]].
+  cbn in h |- *. exact h.
+Qed.
+
+Lemma apres_inline_loop_aux St IH fuel fvs d s e :
+  apres (inline.inline_loop_aux St IH fuel fvs d s e).
 Proof.
   induction fuel as [|fuel IHf] in e |- *; intros c; cbn [inline.inline_loop_aux]; [reflexivity|].
-  have h := inline_top_at_R St IH nv d s e c.
-  destruct inline.inline_top_at as [[[|e'] c'] []]; cbn in h |- * => //.
+  have h := inline_top_keep_R St IH d s e c.
+  destruct inline.inline_top_keep as [[[|e'] c'] []]; cbn in h |- * => //.
   etransitivity; [exact h|]. apply IHf.
 Qed.
 

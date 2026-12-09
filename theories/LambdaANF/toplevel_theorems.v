@@ -150,6 +150,41 @@ Section Inline.
      split; eassumption.
  Qed.
 
+ (* A round that keeps the binders of [e] and takes the names of the copies of the inlined
+    bodies from the pool, which is above the variables of [e] *)
+ Lemma inline_correct_keep St IH e d st c :
+   well_scoped e ->
+   max_var e 1 < state.next_var c ->
+   exists (e' : exp) (c' : state.comp_data) click,
+     inline_top_keep St IH d st e c = (Ret e', c', click) /\
+     preserves_fv e e' /\
+     well_scoped e' /\
+     max_var e' 1 < state.next_var c' /\
+     (forall (k : nat) (rho1 rho2 : env),
+         preord_env_P cenv (inline_bound d d) (occurs_free e) k rho1 rho2 ->
+         preord_exp cenv (inline_bound d d) (inline_bound d d) k (e, rho1) (e', rho2)) /\
+     bound_var e' \subset bound_var e :|: Range (state.next_var c) (state.next_var c') /\
+     state.next_var c <= state.next_var c'.
+ Proof.
+   intros H Hmax.
+   edestruct inline_correct_top_keep with (P1 := fun L => inline_bound L d)
+                                          (PG := inline_bound d d).
+   - intros. eapply inline_bound_compat. eassumption.
+   - intros. eapply inline_bound_post_Eapp_l.
+   - intros. eapply inline_bound_remove_steps_letapp.
+   - intros. rewrite Nat.add_comm. eapply inline_bound_remove_steps_letapp_OOT.
+   - reflexivity.
+   - intro; intros. exact H0.
+   - eapply H.
+   - eapply H.
+   - exact Hmax.
+   - destructAll. do 3 eexists. split. eassumption.
+     split. eassumption. split.
+     split; eassumption. split. eassumption.
+     split. eassumption.
+     split; eassumption.
+ Qed.
+
  Corollary inline_correct_cor P St IH d st z :
    correct P (above z) (inline_top St IH z d st).
  Proof.
@@ -427,17 +462,16 @@ End Shrink.
 Section InlineLoop.
 
 
-  (* The free variables [fvs] of the first program, which every round keeps or removes,
-     and the first new name [nv] above them *)
-  Lemma inline_loop_aux_correct St IH z fvs nv n d st :
+  (* The free variables [fvs] of the first program, which every round keeps or removes;
+     they stay below the pool *)
+  Lemma inline_loop_aux_correct St IH z fvs n d st :
     List.NoDup fvs ->
-    (forall x, x \in FromList fvs -> x < nv) ->
-    z < nv ->
     correct (fun e c => above z e c /\ occurs_free e \subset FromList fvs /\
-                        Disjoint var (FromList fvs) (bound_var e))
-            (above z) (inline_loop_aux St IH n fvs nv d st).
+                        Disjoint var (FromList fvs) (bound_var e) /\
+                        (forall x, x \in FromList fvs -> x < state.next_var c))
+            (above z) (inline_loop_aux St IH n fvs d st).
   Proof.
-    intros Hnd Hfvs Hz. induction n; intros e c Hws Hmax [Habove [Hfv Hdisj]].
+    intros Hnd. induction n; intros e c Hws Hmax [Habove [Hfv [Hdisj Hfvs]]].
     - simpl. do 2 eexists.
       split. reflexivity.
       split. eassumption. split. eassumption.
@@ -446,13 +480,14 @@ Section InlineLoop.
       intros. unfold preserves_fv. sets.
       split. eapply simple_bound_compat. eapply post_upper_bound_div; eapply simple_bound_post_upper_bound.
     - simpl.
-      edestruct inline_correct_at with (e := e) (nv := nv) (c := c) (st := st) (d := d) (St := St) (IH := IH)
+      edestruct inline_correct_keep with (e := e) (c := c) (st := st) (d := d) (St := St) (IH := IH)
         as (e1 & c1 & click & Heq & Hpres & Hws1 & Hmax1 & Hrel1 & Hbv1 & Hnv1);
-        [ eassumption | intros x Hx; eapply Hfvs; eapply Hfv; eassumption |].
+        [ eassumption | eassumption |].
       rewrite Heq.
       destruct (shrink_top_with fvs (state.next_var c1) e1) as [e2 m] eqn:Hshrink.
       assert (Hdisj1 : Disjoint var (FromList fvs) (bound_var e1)).
-      { constructor. intros x Hx. inv Hx. eapply Hfvs in H. eapply Hbv1 in H0. zify. lia. }
+      { eapply Disjoint_Included_r. eassumption. eapply Union_Disjoint_r. eassumption.
+        constructor. intros x Hx. inv Hx. eapply Hfvs in H. unfold Ensembles.In, Range in H0. zify. lia. }
       edestruct shrink_top_with_correct with (e := e1) as (m' & Hws2 & Hfv2 & Hbv2 & Hrel2);
         [ eassumption | eassumption | | eassumption | | | exact Hshrink | ].
       { eapply Included_trans. eassumption. eassumption. }
@@ -461,9 +496,9 @@ Section InlineLoop.
       assert (Hmax2 : max_var e2 1 < state.next_var c1).
       { eapply Pos.le_lt_trans. eapply max_var_le. 2: eassumption. sets. }
       assert (Habove2 : above z e2 c1).
-      { split.
-        - intros x Hx. eapply Hbv2 in Hx. eapply Hbv1 in Hx. zify. lia.
-        - zify. lia. }
+      { eapply above_subset. eassumption. eapply above_fresh; [| eassumption | eassumption ].
+        eapply Included_trans. eassumption. eapply Included_Union_compat. reflexivity.
+        intros x Hx. unfold Ensembles.In, Range in *. zify. lia. }
       assert (Hstep : preord_exp_n cenv preserves_fv (post_prop cenv) 1 e e1).
       { econstructor 1. now eauto. eassumption.
         split. eapply inline_bound_compat. lia.
@@ -471,9 +506,10 @@ Section InlineLoop.
       destruct click.
       + edestruct (IHn e2 c1) as (e3 & c3 & Heq3 & Hws3 & Hmax3 & Habove3 & n3 & Hrel3);
           [ eassumption | eassumption | |].
-        { split. eassumption. split.
+        { split. eassumption. split; [| split ].
           - eapply Included_trans. eassumption. eapply Included_trans; eassumption.
-          - eapply Disjoint_Included_r. eassumption. eassumption. }
+          - eapply Disjoint_Included_r. eassumption. eassumption.
+          - intros x Hx. eapply Hfvs in Hx. zify. lia. }
         do 2 eexists. split. simpl. eassumption.
         split. eassumption. split. eassumption. split. eassumption.
         eexists. econstructor 2. eassumption. econstructor 2. eassumption. eassumption.
@@ -486,13 +522,13 @@ Section InlineLoop.
     correct (above z) (above z) (inline_shrink_loop z bound d).
   Proof.
     intros e c Hws Hmax Habove. unfold inline_shrink_loop, inline_loop.
-    destruct (restart_var_above z (exp_fv e)) as [Hz Hfvs].
-    eapply inline_loop_aux_correct; [ | | exact Hz | exact Hws | exact Hmax | ].
+    eapply inline_loop_aux_correct; [ | exact Hws | exact Hmax | ].
     - eapply NoDupA_NoDup. eapply PS.elements_spec2w.
-    - intros x Hx. eapply Hfvs. eapply FromSet_elements. eassumption.
-    - split. eassumption. split.
+    - split. eassumption. split; [| split ].
       + rewrite <- FromSet_elements. rewrite <- exp_fv_correct. sets.
       + rewrite <- FromSet_elements. rewrite <- exp_fv_correct. destruct Hws. sets.
+      + intros x Hx. eapply FromSet_elements in Hx. rewrite <- exp_fv_correct in Hx.
+        eapply occurs_free_leq_max_var with (y := 1%positive) in Hx. zify. lia.
   Qed.
 
 End InlineLoop.

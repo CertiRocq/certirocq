@@ -52,6 +52,14 @@ Section Inline.
     '(_, nenv_old) <- get_state () ;;
     get_names_lst' xs "" nenv_old.
 
+  (** The binders of the program keep their names ([copy = false]), the binders of a copy
+      of an inlined body get fresh ones ([copy = true]) *)
+  Definition rename_binder (copy : bool) (x : var) : inlineM var :=
+    if copy then get_fresh_name x else ret x.
+
+  Definition rename_binders (copy : bool) (xs : list var) : inlineM (list var) :=
+    if copy then get_fresh_names xs else ret xs.
+
 
   (* Construct known-functions map *)
   Fixpoint add_fundefs (fds:fundefs) (fm: fun_map) : fun_map :=
@@ -111,12 +119,12 @@ Section Inline.
     lia.
   Qed.
 
-  Fixpoint inline_exp (d : nat) (j : nat) {struct d} :=
+  Fixpoint inline_exp (d : nat) (j : nat) (copy : bool) {struct d} :=
     let fix inline_exp_aux (e : exp) (sig : r_map) (fm:fun_map) (s:St) {struct e} : inlineM exp :=
         match e with
         | Econstr x t ys e =>
           let ys' := apply_r_list sig ys in
-          x' <- get_fresh_name x ;;
+          x' <- rename_binder copy x ;;
           e' <- inline_exp_aux e (M.set x x' sig) fm s ;;
           ret (Econstr x' t ys' e')
         | Ecase v cl =>
@@ -132,7 +140,7 @@ Section Inline.
           ret (Ecase v' cl')
        | Eproj x t n y e =>
          let y' := apply_r sig y in
-         x' <- get_fresh_name x ;;
+         x' <- rename_binder copy x ;;
          e' <- inline_exp_aux e (M.set x x' sig) fm s ;;
          ret (Eproj x' t n y' e')
        | Eletapp x f t ys ec =>
@@ -145,25 +153,25 @@ Section Inline.
           | (true, Some  (ft, xs, e), S d', S j') =>
             if (Nat.eqb (List.length xs) (List.length ys)) then
               let sig' := set_list (combine xs ys') sig  in
-              x' <- get_fresh_name x ;;
+              x' <- rename_binder copy x ;;
               let '(j1, j2) := split_fuel j' in
-              e' <- inline_exp d' j1 e sig' (M.remove f fm) s' ;;
+              e' <- inline_exp d' j1 true e sig' (M.remove f fm) s' ;;
               match inline_letapp e' x' with
               | Some (C, x') =>
                 click ;;
-                ec' <- inline_exp d' j2 ec (M.set x x' sig) fm s'' ;;
+                ec' <- inline_exp d' j2 copy ec (M.set x x' sig) fm s'' ;;
                 ret (C |[ ec' ]|)
               | _ =>
-                x' <- get_fresh_name x ;;
+                x' <- rename_binder copy x ;;
                 ec' <- inline_exp_aux ec (M.set x x' sig) fm s' ;;
                 ret (Eletapp x' f' t ys' ec')
               end
             else
-              x' <- get_fresh_name x ;;
+              x' <- rename_binder copy x ;;
               ec' <- inline_exp_aux ec (M.set x x' sig) fm s' ;;
               ret (Eletapp x' f' t ys' ec')
           | _ =>
-            x' <- get_fresh_name x ;;
+            x' <- rename_binder copy x ;;
             ec' <- inline_exp_aux ec (M.set x x' sig) fm s' ;;
             ret (Eletapp x' f' t ys' ec')
           end)
@@ -171,14 +179,14 @@ Section Inline.
          let fm' := add_fundefs fds fm in
          let (s1, s2) := update_funDef _ IH fds sig s in
          let names := all_fun_name fds in
-         names' <- get_fresh_names names ;;
+         names' <- rename_binders copy names ;;
          let sig' := set_list (combine names names') sig in
          fds' <- (fix inline_exp_fds (fds:fundefs) (s:St) : inlineM fundefs :=
                    match fds with
                    | Fcons f t xs e fds' =>
                      let s' := update_inFun _ IH f t xs e sig s in
                      let f' := apply_r sig' f in
-                     xs' <- get_fresh_names xs ;;
+                     xs' <- rename_binders copy xs ;;
                      e' <- inline_exp_aux e (set_list (combine xs xs') sig') (M.remove f fm') s' ;;
                      fds'' <- inline_exp_fds fds' s ;;
                      ret (Fcons f' t xs' e' fds'')
@@ -197,19 +205,19 @@ Section Inline.
             if (Nat.eqb (List.length xs) (List.length ys))%bool then
               let sig' := set_list (combine xs ys') sig  in
               click ;;
-              inline_exp d' j' e sig' (M.remove f fm) s'
+              inline_exp d' j' true e sig' (M.remove f fm) s'
             else
               ret (Eapp f' t ys')
           | _ =>
             ret (Eapp f' t ys')
           end)
        | Eprim_val x p e =>
-         x' <- get_fresh_name x ;;
+         x' <- rename_binder copy x ;;
          e' <- inline_exp_aux e (M.set x x' sig) fm s ;;
          ret (Eprim_val x' p e')
        | Eprim x t ys e =>
          let ys' := apply_r_list sig ys in
-         x' <- get_fresh_name x ;;
+         x' <- rename_binder copy x ;;
          e' <- inline_exp_aux e (M.set x x' sig) fm s ;;
          ret (Eprim x' t ys' e')
        | Ehalt x =>
@@ -242,7 +250,15 @@ Section Inline.
       variables of [e] *)
   Definition inline_top_at (nv : var) (d:nat) (s:St) (e:exp) (c:comp_data) : error exp * comp_data * bool :=
     let (c, nenv) := restart_names_at nv c in
-    let '(e', (st', (click, _old_map))) := run_compM (inline_exp d d e (M.empty var) (M.empty _) s) c (false, nenv) in
+    let '(e', (st', (click, _old_map))) := run_compM (inline_exp d d true e (M.empty var) (M.empty _) s) c (false, nenv) in
+    (e', st', click).
+
+  (** A round of inlining that keeps the names of the binders of [e] and renames only the
+      copies of the inlined bodies, with new names from the pool of [c], which must be
+      above the variables of [e]. The pretty names of the copies are those of the
+      variables they copy, in the name environment of [c]. *)
+  Definition inline_top_keep (d:nat) (s:St) (e:exp) (c:comp_data) : error exp * comp_data * bool :=
+    let '(e', (st', (click, _))) := run_compM (inline_exp d d false e (M.empty var) (M.empty _) s) c (false, state.nenv c) in
     (e', st', click).
 
   Definition inline_top' (d:nat) (s:St) (e:exp) (c:comp_data) : error exp * comp_data * bool :=
@@ -256,28 +272,28 @@ Section Inline.
   (* Run until nothing changes and call shrink reducer after each pass.
 
      Inlining and shrinking keep the free variables of the program or remove some: the
-     free variables [fvs] of the first program, and the first name [nv] above them, hold
-     for all rounds, and are computed once. Every round renames all the bound variables
-     above [nv], so [fvs] are not bound in its result, and the pool's next name is above
-     its variables and [fvs]: it names the wrapper function of [shrink_top_with]. *)
-  Fixpoint inline_loop_aux (fuel : nat) (fvs : list var) (nv : var) (d:nat) (s:St) (e:exp) (c:comp_data)
+     free variables [fvs] of the first program hold for all rounds, and are computed
+     once. Every round keeps the bound variables of the program and gives new names,
+     from the pool, to the copies of the inlined bodies, so the pool stays above the
+     variables of the program and [fvs]: its next name names the wrapper function of
+     [shrink_top_with]. *)
+  Fixpoint inline_loop_aux (fuel : nat) (fvs : list var) (d:nat) (s:St) (e:exp) (c:comp_data)
     : error exp * comp_data :=
     match fuel with
     | 0 => (Ret e, c)
     | S fuel =>
-      let '(e', c', click) := inline_top_at nv d s e c in
+      let '(e', c', click) := inline_top_keep d s e c in
       match e' with
       | Ret e' =>
         let e'' := fst (shrink_cps.shrink_top_with fvs (state.next_var c') e') in
-        if click then inline_loop_aux fuel fvs nv d s e'' c'
+        if click then inline_loop_aux fuel fvs d s e'' c'
         else (Ret e'', c')
       | Err s => (Err s, c')
       end
     end.
 
   Definition inline_loop d s e c :=
-    let fvs := exp_fv e in
-    inline_loop_aux 1000 (set_util.PS.elements fvs) (restart_var fvs) d s e c.
+    inline_loop_aux 1000 (set_util.PS.elements (exp_fv e)) d s e c.
 
 End Inline.
 
@@ -549,9 +565,11 @@ Definition inline_uncurry (max_var : var) (bound:nat) (d:nat) (e:exp) (c : comp_
   let inline_map := inline_map c in
   inline_top _ (InlineSmallOrUncurried bound) max_var d (M.empty _, inline_map) e c.
 
-(* Run after hoisting to eliminate outermost lambdas (e.g, repeat) *)
+(* Run after hoisting to eliminate outermost lambdas (e.g, repeat). The rounds keep the
+   names of the program, so they need no [max_var]: it is the bound above which the
+   bound variables of the program stay (see [inline_loop_correct]). *)
 Definition inline_shrink_loop (max_var : var) (bound:nat) (d:nat) (e:exp) (c : comp_data) :=
-  inline_loop _ (InlineSmall bound) max_var d (M.empty _) e c.
+  inline_loop _ (InlineSmall bound) d (M.empty _) e c.
 
 
 (* Inline the calls to known functions from the escaping  wrappers *)
