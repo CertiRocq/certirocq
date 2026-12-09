@@ -32,10 +32,11 @@
       # without them).
       equations.job = false;
       equations.override.version = "1.3.1+9.1";
-      # MetaRocq's 9.1 branch, built with dune by its overlay in
-      # .nix/coq-overlays/metarocq (a copy of that branch's).
+      # MetaRocq's lbox-value-shape branch (MetaRocq/metarocq#1401, on 9.1),
+      # built with dune by its overlay in .nix/coq-overlays/metarocq (a copy
+      # of that branch's). Back to "9.1" once #1401 is merged.
       metarocq.job = false;
-      metarocq.override.version = "9.1";
+      metarocq.override.version = "lbox-value-shape";
       # One job per MetaRocq package that CertiRocq uses, which builds (and
       # caches) the packages they depend on.
       metarocq-erasure.job = true;
