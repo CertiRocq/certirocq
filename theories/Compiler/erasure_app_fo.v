@@ -435,12 +435,15 @@ Proof.
 Qed.
 
 Lemma app_pres_specialize : @app_pres EExtraFlags.extra_wcbv_flags
-  EInstanceSpecialize.specialize_instances_transformation.
+  Optimizations.specialize_instances_rebuild_transformation.
 Proof.
-  move=> p pr. split.
-  - move=> kn. exact: EOptimizationsApp.lookup_minductive_specialize p kn pr.
+  move=> p pr. rewrite Optimizations.specialize_instances_rebuild_transformation_spec.
+  have pr' : Transform.pre EInstanceSpecialize.specialize_instances_transformation p
+    by exact (proj1 pr).
+  split.
+  - move=> kn. exact: EOptimizationsApp.lookup_minductive_specialize p kn pr'.
   - move=> u v C s hu ev hrel.
-    have [v' [ev' hch]] := EOptimizationsApp.specialize_instances_program_app p u v pr
+    have [v' [ev' hch]] := EOptimizationsApp.specialize_instances_program_app p u v pr'
       (bblock_wf_extra _ _ hu) ev.
     exists v'. split; first exact: ev'.
     exact: fo_erel_block_gchain hch hrel.
