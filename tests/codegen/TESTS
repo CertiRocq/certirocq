@@ -6,6 +6,7 @@ calls_cargs2
 calls_lbox
 calls_lboxsome
 calls_lboxcps
+calls_O3
 prims_default
 prims_O0
 prims_cps
@@ -14,6 +15,7 @@ cse_default
 cse_lboxcse
 cse_lboxall
 cse_lboxcps
+cse_O3cse
 recs_default
 recs_rec
 recs_recO2

@@ -104,7 +104,8 @@ let common = [
 
 let compile_options = [
   "-O", Arg.Int (fun n -> add_compiler_arg (O.OPT n)),
-  "N  optimization level of CertiRocq (default: 2); --anf-opt adjusts its LambdaANF passes";
+  "N  optimization level of CertiRocq (default: 2); 3 adds the LambdaBox optimisations but\
+  \ the common subexpression elimination; --anf-opt adjusts its LambdaANF passes";
   "--anf-opt", Arg.String (fun s -> add_compiler_arg (O.ANF_OPT s)),
   "NAME  turn the setting NAME of the LambdaANF pipeline on, or off with noNAME, on top of\
   \ the defaults of -O (repeatable, applied in order): lambda_lift, inline_wrappers,\

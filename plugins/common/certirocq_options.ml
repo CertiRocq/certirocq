@@ -216,7 +216,7 @@ let check_verified o =
   if { o.lbox_opts with common_subexpressions = false; inline_recursors = false }
      <> no_lbox_optimizations then
     refuse "a LambdaBox optimisation other than the common subexpression elimination and \
-            the inlining of the recursors (--lbox-opt)";
+            the inlining of the recursors (--lbox-opt, or -O 3)";
   { o with inductives_mapping = [] }
 
 let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : options =
@@ -257,6 +257,13 @@ let make_options ~build_dir ~inductives_mapping ~extracted_inductives
     | CPS :: xs -> aux {o with cps = true} xs
     | TIME :: xs -> aux {o with time = true} xs
     | TIMEANF :: xs -> aux {o with time_anf = true} xs
+    (* -O 3: -O 2 for λANF, with the λ□ optimisations but the common subexpression
+       elimination (slow on large programs), whose setting is kept; [--lbox-opt]
+       options after it adjust them *)
+    | OPT n :: xs when n >= 3 ->
+      aux {o with olevel = n;
+                  lbox_opts = { all_lbox_optimizations with
+                                common_subexpressions = o.lbox_opts.common_subexpressions } } xs
     | OPT n :: xs -> aux {o with olevel = n} xs
     | DEBUG :: xs -> aux {o with debug = true} xs
     | CARGS n :: xs -> aux {o with args = n} xs
