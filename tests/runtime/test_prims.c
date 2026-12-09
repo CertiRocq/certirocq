@@ -14,6 +14,9 @@
    to be intact. force_gc()
    makes the next allocation of a primitive collect.
 
+   The malloc of gc_stack.c is test_malloc, which fails when fail_malloc is
+   set: the creation of a generation then fails.
+
    Prints the failed checks and exits with status 1 if there are any. */
 
 #include <stdio.h>
@@ -21,9 +24,16 @@
 #include <string.h>
 #include <math.h>
 #include <float.h>
+#include <unistd.h>
+#include <sys/wait.h>
+
+static int fail_malloc = 0;
+static void *test_malloc(size_t n) { return fail_malloc ? NULL : malloc(n); }
 
 #define garbage_collect certirocq_real_garbage_collect
+#define malloc test_malloc
 #include "gc_stack.c"
+#undef malloc
 #undef garbage_collect
 
 #include "prim_int63.h"
@@ -919,6 +929,27 @@ static void test_parray_pretenure(struct thread_info *ti)
   ti->fp = frame.prev;
 }
 
+/* When malloc fails to create the generation that a large store needs, the
+   program runs out of memory, as in garbage_collect: it exits with status 2
+   (certirocq_out_of_memory), not 1 (abort_with). In a child process, on a new
+   heap, which has only the nursery. */
+static void test_parray_oom(void)
+{
+  int status = 0;
+  pid_t pid;
+  fflush(stdout);
+  pid = fork();
+  if (pid == 0) {
+    struct thread_info *t = make_tinfo();
+    freopen("/dev/null", "w", stderr);
+    fail_malloc = 1;
+    prim_array_make(t, 0, I(NURSERY_SIZE + 4096), I(7));
+    _exit(0);
+  }
+  CHECK(pid > 0 && waitpid(pid, &status, 0) == pid);
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 2);
+}
+
 int main(void)
 {
   struct thread_info *ti = make_tinfo();
@@ -935,6 +966,7 @@ int main(void)
   test_gc(ti);
   fresh_nursery(ti);
   test_parray_pretenure(ti);
+  test_parray_oom();
   printf("%d/%d checks passed (%d collections)\n", checks - failures, checks,
          collections);
   return failures ? 1 : 0;

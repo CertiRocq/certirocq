@@ -22,10 +22,10 @@ void garbage_collect_with_roots(struct thread_info *ti, value n, value nalloc)
 #endif
 
 /* Defined in gc_stack.c */
-void create_space(struct space *s, uintnat n);
+void create_space_with(struct space *s, uintnat n, void (*fail)(char *));
+void oom_with(char *s);
 void do_generation(struct space *from, struct space *to, struct stack_frame *fr);
 void resume(struct thread_info *ti);
-void certirocq_out_of_memory(void);
 
 int certirocq_generation(struct thread_info *ti, value v)
 {
@@ -65,8 +65,10 @@ static void collect_from(struct thread_info *ti, int k,
   h->spaces[0].next = ti->alloc;
   for (i = k; ; i++) {
     struct space *to = h->spaces + i + 1;
-    if (i + 1 == MAX_SPACES) certirocq_out_of_memory();
-    if (to->start == NULL) create_space(to, RATIO * space_size(h, i));
+    /* As in garbage_collect, the program runs out of memory when the generations
+       run out, or when malloc fails to create the next one */
+    if (i + 1 == MAX_SPACES) oom_with("Ran out of generations\n");
+    if (to->start == NULL) create_space_with(to, RATIO * space_size(h, i), oom_with);
     do_generation(h->spaces + i, to, ti->fp);
     if (space_size(h, i) <= (uintnat) (to->limit - to->next)) break;
   }
