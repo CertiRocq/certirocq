@@ -289,8 +289,11 @@ let coqint_of_camlint64 (i : int64) : Integers.Int64.int =
 
 type atom = positive
 
-let atom_of_string = (Hashtbl.create 17 : (string, int) Hashtbl.t)
-let string_of_atom = (Hashtbl.create 17 : (int, string) Hashtbl.t)
+(* Presized: the self-compile of the compiler records about 180k names, and growing
+   from 17 buckets cost half of [PrintClight.add_name] in resizes (0.84 s of 1.59 s). *)
+let name_table_size = 1 lsl 18
+let atom_of_string = (Hashtbl.create name_table_size : (string, int) Hashtbl.t)
+let string_of_atom = (Hashtbl.create name_table_size : (int, string) Hashtbl.t)
 let next_atom = ref 1
 
 let extern_atom a =

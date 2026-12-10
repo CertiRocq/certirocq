@@ -43,9 +43,9 @@ let verified = ref false
 let keep = ref None             (* the directory to keep the generated files in *)
 let verified_quoting = ref false (* --quoting verified *)
 let quote_sharing = ref false   (* --quote-sharing *)
-(* --compiler: an extracted compiler, CertiRocq.Plugin (loaded dynamically) or the
-   vanilla plugin (which the command links), or the bootstrapped one, compiled by the
-   verified pipeline or with remapped numbers *)
+(* --compiler: an extracted compiler, CertiRocq.Plugin or the vanilla plugin, or the
+   bootstrapped one, compiled by the verified pipeline or with remapped numbers; each
+   is a plugin, which the command loads (see [compiler_loader]) *)
 type compiler_choice = Ocaml | Vanilla_ocaml | Bootstrapped_verified | Bootstrapped_remap
 let compiler_choice = ref Bootstrapped_verified
 let checker_remap = ref false   (* --checker unverified-remap *)
