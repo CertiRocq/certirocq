@@ -1171,8 +1171,9 @@ let compile_io ~opaque_access (opts : options) (gr : Names.GlobRef.t) : unit =
       | Some compile_asm when not opts.c_backend ->
         (* COMPCERT_BACKEND=1: extracted [transf_clight2_program], Asmexpand, PrintAsm; [cc] only assembles. *)
         let names = List.filter_map (fun an ->
-            match PrintClight.remove_primes an with
-            | (a, BasicAst.Coq_nNamed s) -> Some (a, Caml_bytestring.caml_string_of_bytestring s)
+            match an with
+            | (a, BasicAst.Coq_nNamed s) ->
+              Some (a, PrintClight.c_identifier (Caml_bytestring.caml_string_of_bytestring s))
             | (_, BasicAst.Coq_nAnon) -> None) (Term0.M.elements nenv) in
         (match compile_asm names prg (name ^ ".s") with
          | Ok () -> ()
