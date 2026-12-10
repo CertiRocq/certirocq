@@ -360,27 +360,39 @@ let camlint64_of_coqint : Integers.Int64.int -> int64 = fun x -> Z.to_int64 x
 
 (* Atoms (positive integers representing strings) *)
 type atom = positive
-(* Presized: the self-compile of the compiler records about 180k names, and growing
-   from 17 buckets cost half of [PrintClight.add_name] in resizes (0.84 s of 1.59 s). *)
-let name_table_size = 1 lsl 18
-let atom_of_string = (Hashtbl.create name_table_size : (string, int) Hashtbl.t)
-let string_of_atom = (Hashtbl.create name_table_size : (int, string) Hashtbl.t)
+(* The tables of the names of the program, refs so that [reserve_names] can create them
+   with its size: the compiler compiling itself has 1.2M names, and growing the tables
+   took half of the time of recording them in [PrintClight.add_name]. *)
+let atom_of_string = ref (Hashtbl.create 17 : (string, int) Hashtbl.t)
+let string_of_atom = ref (Hashtbl.create 17 : (int, string) Hashtbl.t)
+
+(* Makes room for [n] more bindings in the table [t] (which grows past 2 bindings per
+   bucket), keeping the most recent binding of each key *)
+let reserve t n =
+  let need = Hashtbl.length !t + n in
+  if 2 * (Hashtbl.stats !t).Hashtbl.num_buckets < need then begin
+    let t' = Hashtbl.create need in
+    Hashtbl.iter (fun k v -> if not (Hashtbl.mem t' k) then Hashtbl.add t' k v) !t;
+    t := t'
+  end
+
+let reserve_names n = reserve atom_of_string n; reserve string_of_atom n
 let next_atom = ref 1
 
 let intern_string s =
   try
-    Hashtbl.find atom_of_string s
+    Hashtbl.find !atom_of_string s
   with Not_found ->
     let a = !next_atom in
     next_atom := succ !next_atom;
-    Hashtbl.add atom_of_string s a;
-    Hashtbl.add string_of_atom a s;
+    Hashtbl.add !atom_of_string s a;
+    Hashtbl.add !string_of_atom a s;
     a
 
 let extern_atom a =
   let a = P.to_int a in
   try
-    Hashtbl.find string_of_atom a
+    Hashtbl.find !string_of_atom a
   with Not_found ->
     Printf.sprintf "x%d" ( a)
 

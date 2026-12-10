@@ -51,7 +51,7 @@ let c_ident_of_name s =
 
 let temp_name (id: AST.ident) =
   try
-    "$" ^ c_ident_of_name (Hashtbl.find string_of_atom (P.to_int id))
+    "$" ^ c_ident_of_name (Hashtbl.find !string_of_atom (P.to_int id))
   with Not_found ->
     Printf.sprintf "$%d" (P.to_int id)
 
@@ -365,15 +365,20 @@ let c_identifier (s : string) : string =
     String.map (function '\'' -> 'p' | '.' -> 'd' | c -> c) s
   else s
 
-(* Records a name of the program, as a C identifier, in the table of atoms *)
+(* Records a name of the program, as a C identifier, in the tables of atoms; the C file
+   and its header record the same names, which [replace] does not add twice *)
 let add_name (a, n) =
   match n with
   | BasicAst.Coq_nAnon -> ()
   | BasicAst.Coq_nNamed s ->
       let i = P.to_int a in
       let cs = c_identifier (Caml_bytestring.caml_string_of_bytestring s) in
-      Hashtbl.add atom_of_string cs i;
-      Hashtbl.add string_of_atom i cs
+      Hashtbl.replace !atom_of_string cs i;
+      Hashtbl.replace !string_of_atom i cs
+
+let add_names names =
+  reserve_names (List.length names);
+  List.iter add_name names
 
 let print_dest prog dest =
   let oc = open_out (implode dest) in
@@ -382,7 +387,7 @@ let print_dest prog dest =
 
 let print_dest_names prog names dest =
   let oc = open_out (Caml_bytestring.caml_string_of_bytestring dest) in
-  List.iter add_name names;
+  add_names names;
   print_program Clight2 (formatter_of_out_channel oc) prog;
   close_out oc
 
@@ -391,7 +396,7 @@ let guardify (s : string) : string =
 
 let print_dest_names_imports prog names (dest : string) (imports : string list) =
   let oc = open_out dest in
-  List.iter add_name names;
+  add_names names;
   let fm = formatter_of_out_channel oc in
   open_vbox 0;
   (* generating an include guard with C macros *)

@@ -289,19 +289,31 @@ let coqint_of_camlint64 (i : int64) : Integers.Int64.int =
 
 type atom = positive
 
-(* Presized: the self-compile of the compiler records about 180k names, and growing
-   from 17 buckets cost half of [PrintClight.add_name] in resizes (0.84 s of 1.59 s). *)
-let name_table_size = 1 lsl 18
-let atom_of_string = (Hashtbl.create name_table_size : (string, int) Hashtbl.t)
-let string_of_atom = (Hashtbl.create name_table_size : (int, string) Hashtbl.t)
+(* The tables of the names of the program, refs so that [reserve_names] can create them
+   with its size: the compiler compiling itself has 1.2M names, and growing the tables
+   took half of the time of recording them in [PrintClight.add_name]. *)
+let atom_of_string = ref (Hashtbl.create 17 : (string, int) Hashtbl.t)
+let string_of_atom = ref (Hashtbl.create 17 : (int, string) Hashtbl.t)
+
+(* Makes room for [n] more bindings in the table [t] (which grows past 2 bindings per
+   bucket), keeping the most recent binding of each key *)
+let reserve t n =
+  let need = Hashtbl.length !t + n in
+  if 2 * (Hashtbl.stats !t).Hashtbl.num_buckets < need then begin
+    let t' = Hashtbl.create need in
+    Hashtbl.iter (fun k v -> if not (Hashtbl.mem t' k) then Hashtbl.add t' k v) !t;
+    t := t'
+  end
+
+let reserve_names n = reserve atom_of_string n; reserve string_of_atom n
 let next_atom = ref 1
 
 let extern_atom a =
   try
-    Hashtbl.find string_of_atom (P.to_int a)
+    Hashtbl.find !string_of_atom (P.to_int a)
   with Not_found ->
-    (* Printf.printf "not_found, in %i bindings\n" (Hashtbl.length string_of_atom); *)
-    (* Hashtbl.iter (fun pos str -> Printf.printf "%i -> %s, %b, %b\n" pos str (Hashtbl.mem string_of_atom pos) (pos = P.to_int a)) string_of_atom; *)
+    (* Printf.printf "not_found, in %i bindings\n" (Hashtbl.length !string_of_atom); *)
+    (* Hashtbl.iter (fun pos str -> Printf.printf "%i -> %s, %b, %b\n" pos str (Hashtbl.mem !string_of_atom pos) (pos = P.to_int a)) !string_of_atom; *)
     Printf.sprintf "$%d" (P.to_int a)
 
 (* Ignoring the terminating "1" bit, canonical encodings of strings can
