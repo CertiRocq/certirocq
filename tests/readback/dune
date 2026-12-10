@@ -1,0 +1,28 @@
+; Tests of CertiRocq Eval (Readback.v), compiled with each plugin: the examples check
+; the values that it reads back, and the values that CertiRocq Eval prints must be
+; those of readback.expected. As in ../primitives, the rule uses the
+; plugins from the build directory, without installing them.
+(rule
+ (alias runtest)
+ (deps
+  (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  (glob_files %{workspace_root}/plugins/plugin/runtime/*)
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.toolchain:certirocq_toolchain.cmxs}
+  %{lib:rocq-certirocq.plugin:../META}
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmi}
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmx}
+  %{lib:rocq-certirocq.plugin:certirocq_plugin__Certirocq.cmi}
+  %{lib:rocq-certirocq.plugin:certirocq_plugin__Certirocq.cmx}
+  (glob_files %{workspace_root}/plugins/cplugin/*.vo)
+  %{lib:rocq-certirocq-vanilla.plugin:certirocq_vanilla_plugin.cmxs}
+  %{lib:rocq-certirocq-vanilla.plugin:certirocq_vanilla_plugin.cmi}
+  %{lib:rocq-certirocq-vanilla.plugin:certirocq_vanilla_plugin.cmx}
+  %{lib:rocq-certirocq-vanilla.plugin:certirocq_vanilla_plugin__Certirocq.cmi}
+  %{lib:rocq-certirocq-vanilla.plugin:certirocq_vanilla_plugin__Certirocq.cmx}
+  %{lib:rocq-certirocq-vanilla.plugin:../META}
+  Readback.v
+  readback.expected)
+ (action
+  (system
+   "mkdir -p _build && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -rifrom CertiRocq.Plugin CertiRocq Readback.v > plugin.log && grep '^ *=' plugin.log > plugin.out && diff readback.expected plugin.out && rocq c -Q %{workspace_root}/plugins/cplugin CertiRocq.VanillaPlugin -rifrom CertiRocq.VanillaPlugin CertiRocqVanilla Readback.v > vanilla.log && grep '^ *=' vanilla.log > vanilla.out && diff readback.expected vanilla.out")))

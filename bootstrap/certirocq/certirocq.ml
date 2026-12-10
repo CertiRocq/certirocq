@@ -481,9 +481,10 @@ let term_of_spec (s : O.option_spec) : (string * string) list Term.t =
 
 (* -O first, as the default -O 2, then the others, each in the order of its occurrences:
    Cmdliner does not keep the order of different options, and -O 3 sets the λ□
-   optimisations that --lbox-opt adjusts *)
-let compiler_args_t =
-  let specs = List.filter (fun s -> not (List.mem s.O.name cli_excluded)) O.compiler_options in
+   optimisations that --lbox-opt adjusts. Without the options [excluded] as well *)
+let compiler_args_t ?(excluded = []) () =
+  let excluded = excluded @ cli_excluded in
+  let specs = List.filter (fun s -> not (List.mem s.O.name excluded)) O.compiler_options in
   let args = List.fold_right (fun s acc -> Term.(const ( @ ) $ term_of_spec s $ acc))
       specs (Term.const []) in
   Term.(const (fun l ->
@@ -559,7 +560,7 @@ let command name ~doc options run =
 let compile_cmd =
   command "compile" ~doc:"Compile the definition NAME of LIB (default: main) to an \
                           executable, linked with the runtime of CertiRocq."
-    [common_t; compiler_choice_t; compiler_args_t; cc_t;
+    [common_t; compiler_choice_t; compiler_args_t (); cc_t;
      output_t "The executable (default: NAME)."]
     Term.(const (fun lib name () -> compile (library lib) name) $ lib_t $
           Arg.(value & pos 1 string "main" & info [] ~docv:"NAME"))
@@ -573,7 +574,9 @@ let check_cmd =
 let eval_cmd =
   command "eval" ~doc:"Evaluate the definition NAME of LIB and print its value (a \
                        first-order value)."
-    [common_t; compiler_choice_t; compiler_args_t; cc_t]
+    (* Eval names the files and the functions that it generates itself *)
+    [common_t; compiler_choice_t; compiler_args_t ~excluded:["output-suffix"; "entry-point"] ();
+     cc_t]
     Term.(const (fun lib def () -> eval (library lib) def) $ lib_t $
           Arg.(required & pos 1 (some string) None & info [] ~docv:"NAME"))
 
@@ -583,7 +586,7 @@ let emit_cmd =
                        module of LIB, the files M.NAME.c and M.NAME.h (e.g. \
                        Stdlib.Lists.List.map.c), or FILE.c and FILE.h with $(b,-o) FILE, \
                        in the directory of $(b,-d)."
-    [common_t; compiler_choice_t; compiler_args_t; emit_t;
+    [common_t; compiler_choice_t; compiler_args_t (); emit_t;
      output_t "Of one definition: the base name of the C files."]
     Term.(const (fun lib names () ->
         if !output <> None && List.length names > 1 then die "-o: only one definition";

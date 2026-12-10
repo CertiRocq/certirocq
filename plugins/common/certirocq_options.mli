@@ -107,6 +107,10 @@ val args_of_named : (string * string) list -> command_args list
 
 val check_build_dir : string -> string
 
+(** Fails on the options that name the generated files and functions ([--output],
+    [--output-suffix], [--entry-point]): [CertiRocq Eval] names them itself *)
+val check_eval_args : command_args list -> unit
+
 val default_options :
   build_dir:string ->
   inductives_mapping:inductives_mapping ->
