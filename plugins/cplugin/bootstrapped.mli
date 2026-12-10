@@ -1,10 +1,9 @@
 (** The functions of the bootstrapped compiler and checker (bootstrap/certirocqc and
     bootstrap/certirocqchk), for the certirocq command.
 
-    The command, a custom Rocq toplevel, links this plugin, but it cannot link
-    theirs: the C code of the compiler and of the checker defines the same symbols.
-    It requires the theory that loads one of them, whose plugin registers its
-    functions here when it is linked. *)
+    Their plugins register them here when they are loaded, on the options of this
+    plugin, and this module registers them in [Certirocq_registry] (the compiler as
+    [bootstrapped]), whose interface the command uses. *)
 
 type compiler = {
   compile_only : opaque_access:Global.indirect_accessor ->
@@ -24,15 +23,8 @@ type compiler = {
   (** Evaluates a definition of a first-order type, and returns its value *)
 }
 
-(** The declarations that the check of a library checks, in its environment:
-    - [Closure]: those of the library and of its dependencies that it needs (with the
-      verified quotation, whose environment is the whole of the library and of its
-      dependencies, as [All]);
-    - [Library]: those of the library, the others being trusted, as Rocq's kernel when
-      it compiles the library, and rocqchk -norec;
-    - [All]: those of the library and of all its dependencies, as rocqchk (only with
-      the verified quotation) *)
-type scope = Closure | Library | All
+(** As [Certirocq_registry.scope] *)
+type scope = Certirocq_registry.scope = Closure | Library | All
 
 type checker = {
   module_globals : Names.ModPath.t -> Names.GlobRef.t list;
@@ -54,9 +46,3 @@ type checker = {
 
 val register_compiler : compiler -> unit
 val register_checker : checker -> unit
-
-val compiler : unit -> compiler
-(** The registered compiler; fails if its plugin is not loaded *)
-
-val checker : unit -> checker
-(** The registered checker; fails if its plugin is not loaded *)

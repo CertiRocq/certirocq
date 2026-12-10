@@ -111,12 +111,8 @@ let all_lbox_optimizations =
   }
 
 
-(* The λ□ optimisations, by name *)
-let lbox_opt_passes =
-  ["recursors"; "specialize"; "cse"; "iota"; "case_id"; "fix_eta"; "case_fun"; "let_fun"; "lift_constants"]
-
-let lbox_opt_names =
-  lbox_opt_passes @ ["all"] @ List.map (fun n -> "no" ^ n) lbox_opt_passes
+(* The λ□ optimisations, by name (Certirocq_registry.lbox_opt_passes) *)
+let lbox_opt_names = Certirocq_registry.lbox_opt_names
 
 let set_lbox_pass (o : lbox_optimizations) (name : string) (b : bool) : lbox_optimizations option =
   match name with
@@ -162,10 +158,9 @@ let anf_opt_flags =
     "spec", Anf_spec;
     "apply", Anf_apply ]
 
-let anf_opt_passes = List.map fst anf_opt_flags
+let () = assert (List.map fst anf_opt_flags = Certirocq_registry.anf_opt_passes)
 
-let anf_opt_names =
-  anf_opt_passes @ ["all"; "noall"] @ List.map (fun n -> "no" ^ n) anf_opt_passes
+let anf_opt_names = Certirocq_registry.anf_opt_names
 
 (* [--anf-opt P] turns the λANF setting P on, [--anf-opt noP] off, [--anf-opt all] /
    [--anf-opt noall] all of them on / off, in the order of the options, after the
@@ -186,6 +181,35 @@ let add_anf_opt (l : (anf_flag * bool) list) (name : string) : (anf_flag * bool)
   | None ->
     CErrors.user_err Pp.(str "Unknown LambdaANF setting " ++ str name ++ str ", expected one of: " ++
       prlist_with_sep (fun () -> str ", ") str anf_opt_names ++ str ".")
+
+(* The options given by name ([Certirocq_registry.options]), as the certirocq command
+   gives them: [Certirocq_registry.compiler_options] has their names and arguments *)
+let args_of_named l =
+  let arg (n, v) =
+    ignore (Certirocq_registry.check_option (n, v));
+    match n with
+    | "output" -> OUTPUT v
+    | "output-suffix" -> OUTPUT_SUFFIX v
+    | "O" -> OPT (int_of_string v)
+    | "debug" -> DEBUG
+    | "c-args" -> CARGS (int_of_string v)
+    | "cps" -> CPS
+    | "time" -> TIME
+    | "time-anf" -> TIMEANF
+    | "anf-variant" -> ANFVARIANT (int_of_string v)
+    | "anf-opt" -> ANF_OPT v
+    | "allow-unverified-remappings" -> UNVERIFIED_REMAPPINGS
+    | "typed-erasure" -> TYPED_ERASURE
+    | "lbox-opt" -> LBOX_OPT v
+    | "bypass-qed" -> BYPASS_QED
+    | "quote-sharing" -> QUOTE_SHARING
+    | "build-dir" -> BUILD_DIR v
+    | "entry-point" -> ENTRY_POINT v
+    | "c-backend" -> C_BACKEND
+    | "verified" -> VERIFIED
+    | _ -> invalid_arg ("CertiRocq: option " ^ n)
+  in
+  List.map arg l
 
 let check_build_dir d =
   if d = "" then "." else

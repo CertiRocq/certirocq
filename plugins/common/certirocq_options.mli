@@ -100,6 +100,11 @@ val lbox_opt_names : string list
     (the options apply in order, after the defaults of [-O] and [--anf-variant]) *)
 val anf_opt_names : string list
 
+(** The options given by name, as [Certirocq_registry.options] (the certirocq command):
+    [(name, argument)], the argument empty for a flag. Fails on an unknown name, or an
+    argument that the option does not take. *)
+val args_of_named : (string * string) list -> command_args list
+
 val check_build_dir : string -> string
 
 val default_options :

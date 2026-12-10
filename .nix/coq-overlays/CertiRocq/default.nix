@@ -72,6 +72,8 @@ in
     ExtLib
     metarocq-erasure
     metarocq-safechecker
+    # The command line of the certirocq command (bootstrap/certirocq)
+    coq.ocamlPackages.cmdliner
   ];
 
   # The plugin invokes a C compiler to build the code it generates,

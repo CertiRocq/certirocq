@@ -117,6 +117,8 @@ let constructor_names_of_qualid ~loc (gr : Libnames.qualid) : string * string =
 
 }
 
+(* The options of Certirocq_registry.compiler_options, which documents them (the help, and
+   the options of the certirocq command): keep the two in step *)
 ARGUMENT EXTEND cargs
 | [ "--typed-erasure" ] -> { TYPED_ERASURE }
 | [ "--allow-unverified-remappings" ] -> { UNVERIFIED_REMAPPINGS }

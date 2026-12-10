@@ -1193,3 +1193,19 @@ let compile_io ~opaque_access (opts : options) (gr : Names.GlobRef.t) : unit =
   | (CompM.Err s, dbg) ->
     debug_msg debug (string_of_bytestring dbg);
     CErrors.user_err Pp.(str "Could not compile: " ++ pr_string s)
+
+(* The functions of the plugin for the certirocq command, which loads it dynamically
+   (--compiler ocaml). The options come by name, converted here with the table and the
+   registrations of this plugin: nothing of its extracted data goes to the command. *)
+let () =
+  Certirocq_registry.register_compiler "ocaml"
+    (Certirocq_registry.make_compiler
+       ~options:(fun args name -> make_options (Certirocq_options.args_of_named args) [] name)
+       ~c_file:(fun (o : options) ->
+           Filename.concat o.Certirocq_options.build_dir
+             (o.Certirocq_options.filename ^ o.Certirocq_options.ext ^ ".c"))
+       ~get_name
+       ~compile_only:(fun ~opaque_access o gr -> compile_only ~opaque_access o gr [])
+       ~glue:glue_command
+       ~build_C:(fun ~opaque_access o gr -> build_C ~opaque_access o gr [])
+       ~eval_gr:(fun ~opaque_access o gr -> eval_gr ~opaque_access o gr []))
