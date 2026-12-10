@@ -86,7 +86,8 @@ type options =
     quote_sharing : bool; (* MetaRocq's quotation shares the quoted values of shared subterms *)
     (** Only the verified passes of the pipeline (see [verified_options] in
         theories/Codegen/pipeline_correctness_C.v), without the registered constants
-        implemented in C and representations of inductive types. *)
+        implemented in C and unboxed constructors. The reorderings of constructors
+        ([CertiRocq Extract Inductives]) are kept. *)
   }
 
 val no_lbox_optimizations : lbox_optimizations

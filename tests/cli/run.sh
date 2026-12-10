@@ -142,21 +142,20 @@ expect_output eval_source_demo1 eval_source_demo1 eval source/Programs.v demo1
 # The values of first-order inductive types (Verified.v), which the verified readback of
 # eval --verified reads back too (below), except for the unboxed constructors of v_wrap
 # and v_boxed, which the unverified readback reads as blocks
-for d in v_color v_z v_tree v_shape; do
+for d in v_color v_z v_tree v_shape v_flags; do
     expect_output "eval_$d" "eval_verified_$d" eval Verified.vo "$d"
 done
 
 # eval --verified: the verified pipeline, with CompCert, which compiles the runtime too
 if command -v ccomp >/dev/null 2>&1; then
     expect_output eval_compcert eval_list_sum eval --cc compcert Programs.vo list_sum
-    # The verified pipeline, with its own representation of booleans, gives the same
-    # value, which the verified readback does not read: lists have a parameter of type
-    # Type
+    # The verified pipeline gives the same value, which the verified readback does not
+    # read: lists have a parameter of type Type
     expect_output eval_verified_demo2 eval_demo2 eval --verified Programs.vo demo2
     expect_message eval_verified_fallback "read back without proof" \
         eval --verified Programs.vo demo2
     # The verified readback reads back the values of first-order inductive types
-    for d in v_color v_z v_wrap v_tree v_shape v_boxed; do
+    for d in v_color v_z v_wrap v_tree v_shape v_boxed v_flags; do
         expect_output "eval_verified_$d" "eval_verified_$d" eval --verified Verified.vo "$d"
     done
     expect_message eval_verified_readback "Verified readback executed" \

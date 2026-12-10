@@ -199,10 +199,12 @@ let check_build_dir d =
   else d
 
 (* The options of the verified pipeline: [verified_options] of
-   theories/Codegen/pipeline_correctness_C.v. The constants implemented in C, the
-   representations of inductive types and the unboxed constructors that are registered
-   globally (the loaders of the plugins register the primitive operations and booleans)
-   are not used; given in the command, they are refused, as the unverified passes. *)
+   theories/Codegen/pipeline_correctness_C.v. The constants implemented in C and the
+   unboxed constructors that are registered globally (the loaders of the plugins register
+   the primitive operations) are not used; given in the command, they are refused, as the
+   unverified passes. The reorderings of constructors ([CertiRocq Extract Inductives], e.g.
+   of booleans in Loader.v) are kept: the theorems hold for any well-formed mapping, which
+   the command checks. *)
 let check_verified o =
   let refuse what =
     CErrors.user_err Pp.(str "Option --verified: " ++ str what ++ str " is not verified.")
@@ -212,7 +214,7 @@ let check_verified o =
   if o.unverified_remappings then
     refuse "the remapping of inductive types to constants (--allow-unverified-remappings)";
   if o.prims <> [] then refuse "extracting constants to C (Extract Constants)";
-  { o with inductives_mapping = [] }
+  o
 
 let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : options =
   { typed_erasure = false;

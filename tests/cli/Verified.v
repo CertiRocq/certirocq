@@ -24,3 +24,9 @@ Definition v_wrap := Wrap2 (Wrap (2 + 3)).
 Definition v_tree := Node (Node Leaf Red Leaf) Blue (Node Leaf Green (Node Leaf Red Leaf)).
 Definition v_shape := Segment {| px := 3; py := -4 |} {| px := 0; py := Z.pow 2 40 |}.
 Definition v_boxed := Boxed (Wrap2 (Wrap 7)) Green.
+
+(* Booleans: Loader.v reorders their constructors (CertiRocq Extract Inductives), which
+   the verified pipeline keeps and the verified readback puts back *)
+Record flags := { fa : bool; fb : bool; fc : color }.
+
+Definition v_flags := {| fa := negb false; fb := andb true false; fc := Green |}.

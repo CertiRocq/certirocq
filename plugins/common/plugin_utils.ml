@@ -85,7 +85,7 @@ Valid options:\n\
 --quote-sharing            : Quote a subterm that the kernel shares once, and share its quoted value (MetaRocq's option MetaRocq Quotation Sharing, which needs MetaRocq#1387): much faster on large proofs, a bit slower on small terms.\n\
 --build-dir DIR            : Write generated files under DIR.\n\
 --entry-point S            : Use S as the generated top-level function name.\n\
---verified                 : Use only the verified passes (direct style, untyped and safe erasure), without the constants implemented in C and the representations of inductives registered with the plugin. To compile and link, CompCert is required.\n\
+--verified                 : Use only the verified passes (direct style, untyped and safe erasure), without the constants implemented in C and the unboxed constructors registered with the plugin (the reorderings of constructors of CertiRocq Extract Inductives are verified, and kept). To compile and link, CompCert is required.\n\
 \n\n\
 To compile Gallina constants to specific C functions use:\n\
    CertiRocq Compile <options> <gid> Extract Constants [ constant1 => \"c_function1\", ... , constantN => \"c_functionN\" ] Include [ \"file1.h\" , Library \"runtime_header.h\", ... , Absolute \"fileM.h\" ].\n\
