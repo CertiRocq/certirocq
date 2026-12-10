@@ -1,0 +1,11 @@
+# The self-compiles: certirocqc compiled by `certirocq emit`, with the options of each
+# workload (bench.sh adds -v --time). One per line: NAME OPTIONS...
+ext_O1      --compiler ocaml -O 1
+ext_O1_anf  --compiler ocaml -O 1 --time-anf
+ext_O2      --compiler ocaml -O 2
+van_O1      --compiler vanilla-ocaml -O 1
+van_O2      --compiler vanilla-ocaml -O 2
+boot_O1     --compiler verified -O 1
+boot_O2     --compiler verified -O 2
+remap_O1    --compiler unverified-remap -O 1
+remap_O2    --compiler unverified-remap -O 2

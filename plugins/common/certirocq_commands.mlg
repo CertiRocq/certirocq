@@ -57,6 +57,22 @@ let inductive_of_qualid ~loc (gr : Libnames.qualid) : Kernames.inductive =
   | Kernames.IndRef(i) -> Obj.magic i
   | Kernames.ConstructRef(_, _) -> CErrors.user_err ~loc Pp.(str "Expected an inductive name but found a constructor.")
 
+(* The constructor tags of [CertiRocq Extract Inductives] for the inductive [gr] must be a
+   permutation of [0 .. n-1], [n] the number of its constructors: the
+   [wf_template_inductives_mapping] of MetaRocq (that is [EReorderCstrs.wf_tags_list]), which the
+   correctness theorems of the pipeline assume. *)
+let check_inductive_tags ~loc (gr : Libnames.qualid) (tags : int list) : unit =
+  match globref_of_qualid ~loc gr with
+  | Names.GlobRef.IndRef ind ->
+    let (_, oib) = Global.lookup_inductive ind in
+    let n = Array.length oib.Declarations.mind_consnames in
+    if List.sort compare tags <> List.init n Fun.id then
+      CErrors.user_err ~loc Pp.(str "The constructor tags of " ++ Libnames.pr_qualid gr ++
+        (if n = 0 then str " must be empty: it has no constructors."
+         else str " must be a permutation of 0 .. " ++ int (n - 1) ++
+           str ", one for each of its " ++ int n ++ str " constructors."))
+  | _ -> ()
+
 let constant_of_qualid ~loc (gr : Libnames.qualid) : Kernames.kername =
   let open Metarocq_template_plugin in
   match quoted_globref_of_qualid ~loc gr with
@@ -101,6 +117,8 @@ let constructor_names_of_qualid ~loc (gr : Libnames.qualid) : string * string =
 
 }
 
+(* The options of Certirocq_registry.compiler_options, which documents them (the help, and
+   the options of the certirocq command): keep the two in step *)
 ARGUMENT EXTEND cargs
 | [ "--typed-erasure" ] -> { TYPED_ERASURE }
 | [ "--allow-unverified-remappings" ] -> { UNVERIFIED_REMAPPINGS }
@@ -154,7 +172,7 @@ END
 
 VERNAC ARGUMENT EXTEND certirocq_register_extract_inductive
 | [ reference(gr) "=>" string(ty) "[" natural_list(cstrs) "]" ] ->
-  { ((inductive_of_qualid ~loc gr), (ty, cstrs)) }
+  { (loc, gr, (ty, cstrs)) }
 END
 
 VERNAC ARGUMENT EXTEND certirocq_register_extract_inductive_to_constants
@@ -173,7 +191,12 @@ VERNAC COMMAND EXTEND CertiRocq_Register CLASSIFIED AS SIDEFF
     Certirocq.register l imps
   }
 | [ "CertiRocq" "Extract" "Inductives" "[" certirocq_register_extract_inductive_list_sep(inds, ",") "]" ] -> {
-    Certirocq.register_inductives inds
+    (* Resolved and checked here rather than in the argument, which is parsed: an error is
+       then that of the command, which Fail catches *)
+    Certirocq.register_inductives (List.map (fun (loc, gr, (ty, cstrs)) ->
+        let ind = inductive_of_qualid ~loc gr in
+        check_inductive_tags ~loc gr cstrs;
+        (ind, (ty, cstrs))) inds)
 }
 | [ "CertiRocq" "Extract" "Inductive" "To" "Constants" "[" certirocq_register_extract_inductives_to_constants_list_sep(inds, ",") "]" ] -> {
     Certirocq.register_constant_inductives inds

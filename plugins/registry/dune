@@ -1,0 +1,7 @@
+; The compilers that the certirocq command can call and that it does not link: the plugin
+; CertiRocq.Plugin, which the command loads dynamically, registers its functions here.
+; Both link this library, so that they share its table.
+(library
+ (name certirocq_registry)
+ (public_name rocq-certirocq.registry)
+ (libraries rocq-runtime.library))

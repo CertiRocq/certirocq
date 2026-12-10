@@ -5,45 +5,33 @@
    a .vo file or a module of the load path, which it requires, or else the source
    file FILE.v, which it interprets (without writing a .vo). It also requires the
    theory that loads the plugin of the compiler or of the checker, and calls the
-   functions that the plugin registers in the vanilla plugin ([Bootstrapped]). It
-   links the vanilla plugin, but not the plugins of the compiler and of the
-   checker, whose C code defines the same symbols. *)
+   functions that the plugin registers in [Certirocq_registry]. It links no plugin:
+   CertiRocq.Plugin and the vanilla plugin (on which the bootstrapped compiler and
+   checker build) register the same commands of Rocq, and the C code of the
+   bootstrapped compiler and of the checker defines the same symbols, so that a
+   process loads one of them. *)
 
-open Certirocq_vanilla_plugin
 module T = Certirocq_toolchain
-module O = Certirocq_options
+module O = Certirocq_registry
 
 let prog = "certirocq"
 
-let usage = {|Usage:
-  certirocq compile [OPTIONS] LIB [NAME]  compile the definition NAME of LIB (default:
-                                          main) to an executable, linked with the
-                                          runtime of CertiRocq
-  certirocq check [OPTIONS] LIB           check the definitions of LIB, including the
-                                          bodies of the opaque ones (closed with Qed)
-  certirocq eval [OPTIONS] LIB NAME       evaluate the definition NAME of LIB and
-                                          print its value (a first-order value)
-  certirocq emit [OPTIONS] LIB NAME...    write the C code of the definitions NAME...
-                                          of LIB, without building an executable: for
-                                          the definition M.NAME, where M is the module
-                                          of LIB, the files M.NAME.c and M.NAME.h
-                                          (e.g. Stdlib.Lists.List.map.c), or FILE.c
-                                          and FILE.h with -o FILE, in the directory of
-                                          -d
-
-LIB is a compiled library, FILE.vo or a module of the load path (e.g.
-Stdlib.Lists.List), or a source file FILE.v: the command loads FILE.vo instead when
-it is not older, and else interprets FILE.v. The command requires and imports LIB:
-the registrations of the libraries that it imports (CertiRocq Register, Extract
-Inductive, Unbox Constructors) apply to the compilation.
-
-Load path (as rocq):
-  -Q DIR LIB       map DIR and its subdirectories to the logical path LIB
-  -R DIR LIB       as -Q, and allow partially qualified names
-  -I DIR           add DIR to the OCaml load path
-  -ri LIB          require and import the library LIB first, for its registrations
-
-Options:|}
+(* The manual: the libraries and the load path, which Cmdliner does not parse (see
+   [extract_rocq_flags]) *)
+let man_library = [
+  `S "LIBRARIES";
+  `P "LIB is a compiled library, FILE.vo or a module of the load path (e.g. \
+      Stdlib.Lists.List), or a source file FILE.v: the command loads FILE.vo instead when \
+      it is not older, and else interprets FILE.v. The command requires and imports LIB: \
+      the registrations of the libraries that it imports (CertiRocq Register, Extract \
+      Inductive, Unbox Constructors) apply to the compilation.";
+  `S "LOAD PATH";
+  `P "As rocq, before or among the other options:";
+  `I ("$(b,-Q) $(i,DIR) $(i,LIB)", "map DIR and its subdirectories to the logical path LIB");
+  `I ("$(b,-R) $(i,DIR) $(i,LIB)", "as -Q, and allow partially qualified names");
+  `I ("$(b,-I) $(i,DIR)", "add DIR to the OCaml load path");
+  `I ("$(b,-ri) $(i,LIB)", "require and import the library LIB first, for its registrations");
+]
 
 (* Options *)
 
@@ -55,19 +43,23 @@ let verified = ref false
 let keep = ref None             (* the directory to keep the generated files in *)
 let verified_quoting = ref false (* --quoting verified *)
 let quote_sharing = ref false   (* --quote-sharing *)
-let remap = ref false           (* --bootstrap unverified-remap *)
+(* --compiler: an extracted compiler, CertiRocq.Plugin or the vanilla plugin, or the
+   bootstrapped one, compiled by the verified pipeline or with remapped numbers; each
+   is a plugin, which the command loads (see [compiler_loader]) *)
+type compiler_choice = Ocaml | Vanilla_ocaml | Bootstrapped_verified | Bootstrapped_remap
+let compiler_choice = ref Bootstrapped_verified
+let checker_remap = ref false   (* --checker unverified-remap *)
 (* The flags of check, MetaRocq's checker_flags: Rocq's by default *)
 let check_univs = ref true
 let prop_sub_type = ref true
 let indices_matter = ref false
 let eta = ref false
-let scope = ref Bootstrapped.Closure (* --scope *)
+let scope = ref O.Closure (* --scope *)
 let build_dir = ref "."         (* the directory of the C code of emit *)
 let glue = ref None             (* the file name of the glue code of emit *)
-(* The options of the compiler, in order: a later one overrides an earlier one, as
-   -O N the default -O 2 *)
-let compiler_args = ref [O.OPT 2]
-let anon = ref []
+(* The options of the compiler, by name as in the table of the plugins
+   ([Certirocq_registry.options]): -O first, then the others ([compiler_args_t]) *)
+let compiler_args = ref ["O", "2"]
 
 let absolute d = if Filename.is_relative d then Filename.concat (Sys.getcwd ()) d else d
 
@@ -78,105 +70,13 @@ let canonical d = try Unix.realpath d with Unix.Unix_error _ -> absolute d
    link to the file itself (as dune makes, in its sandboxes) *)
 let canonical_file f = Filename.concat (canonical (Filename.dirname f)) (Filename.basename f)
 
-let add_compiler_arg a = compiler_args := !compiler_args @ [a]
-
-let common = [
-  "--keep", Arg.String (fun d -> keep := Some (absolute d)),
-  "DIR  keep the generated files (C code, objects) in DIR";
-  "-v", Arg.Set verbose, " print the commands run and the messages of Rocq";
-  "--quoting", Arg.Symbol (["metarocq"; "verified"], fun q -> verified_quoting := (q = "verified")),
-  " how the definitions are read: by MetaRocq's quotation of Rocq's environment\
-  \ (metarocq, the default), or by the verified reader of .vo files (verified), which\
-  \ reads the library LIB, compiled, and its dependencies from their files, and\
-  \ quotes only constants and inductive types (giving a universe polymorphic one an\
-  \ instance of its own); check then checks the whole environment of LIB and of its\
-  \ dependencies at once";
-  "--quote-sharing", Arg.Set quote_sharing,
-  " MetaRocq's quotation (--quoting metarocq) quotes a subterm that the kernel shares once,\
-  \ and shares its quoted value (the option MetaRocq Quotation Sharing, which needs\
-  \ MetaRocq#1387): much faster on large proofs, a bit slower on small terms";
-  "--bootstrap", Arg.Symbol (["verified"; "unverified-remap"], fun b -> remap := (b = "unverified-remap")),
-  " which bootstrapped compiler and checker run: the ones compiled by the verified\
-  \ pipeline of CertiRocq (verified, the default), or the ones whose numbers (nat,\
-  \ positive, N, Z) are integers of arbitrary size, with an arithmetic in C, on GMP,\
-  \ which is trusted (unverified-remap: CertiRocq.Plugin.RemapBig)";
-]
-
-let compile_options = [
-  "-O", Arg.Int (fun n -> add_compiler_arg (O.OPT n)),
-  "N  optimization level of CertiRocq (default: 2); 3 adds the LambdaBox optimisations but\
-  \ the common subexpression elimination; --anf-opt adjusts its LambdaANF passes";
-  "--anf-opt", Arg.String (fun s -> add_compiler_arg (O.ANF_OPT s)),
-  "NAME  turn the setting NAME of the LambdaANF pipeline on, or off with noNAME, on top of\
-  \ the defaults of -O (repeatable, applied in order): lambda_lift, inline_wrappers,\
-  \ inline_known, inline_before, inline_after, dpe, unthunk, literals, case, eta, spec,\
-  \ apply, all; to bisect the LambdaANF passes";
-  "--cps", Arg.Unit (fun () -> add_compiler_arg O.CPS), " compile through CPS";
-  "--typed-erasure", Arg.Unit (fun () -> add_compiler_arg O.TYPED_ERASURE),
-  " use typed erasure";
-  "--bypass-qed", Arg.Unit (fun () -> add_compiler_arg O.BYPASS_QED),
-  " also compile the bodies of opaque definitions (closed with Qed): by default they\
-  \ are axioms, which is enough for proofs, which erasure removes, but not for a\
-  \ computation (check always checks them, with their bodies)";
-  "--time", Arg.Unit (fun () -> add_compiler_arg O.TIME), " time the phases of CertiRocq";
-  "--allow-unverified-remappings", Arg.Unit (fun () -> add_compiler_arg O.UNVERIFIED_REMAPPINGS),
-  " allow remapping inductive types to constants (CertiRocq Extract Inductive To Constants):\
-  \ that the constants behave as the constructors and eliminators of the inductive type is not\
-  \ verified";
-]
-
-let cc_options = [
-  "--cc", Arg.String (fun s -> cc := Some s),
-  "CC  the C compiler: clang, gcc, compcert, or the path of one (default: clang, or gcc)";
-  "--verified", Arg.Unit (fun () -> verified := true; add_compiler_arg O.VERIFIED),
-  " use only the verified passes of CertiRocq (direct style, untyped and safe erasure),\
-  \ without the constants implemented in C, with CompCert, which compiles the\
-  \ runtime too (the default --cc)";
-]
-
-let only_compile = [
-  "-o", Arg.String (fun s -> output := Some s),
-  "EXE  the executable (default: NAME); with emit, of one definition: FILE, the base\
-  \ name of the C files";
-]
-
-let only_check = [
-  "--eta", Arg.Set eta,
-  " the eta rules for functions and primitive records, as MetaRocq UnsafeCheck: they\
-  \ are not verified, but Rocq's libraries need them";
-  "--indices-matter", Arg.Set indices_matter,
-  " the indices of inductive types count in their universes, as Rocq's -indices-matter";
-  "--type-in-type", Arg.Clear check_univs,
-  " do not check the universes, as Rocq's -type-in-type";
-  "--no-check-univs", Arg.Clear check_univs, " the same as --type-in-type";
-  "--no-prop-sub-type", Arg.Clear prop_sub_type, " Prop is not a subtype of Type";
-  "--scope", Arg.Symbol (["closure"; "library"; "all"], fun s ->
-      scope := (match s with
-          | "library" -> Bootstrapped.Library
-          | "all" -> Bootstrapped.All
-          | _ -> Bootstrapped.Closure)),
-  " the declarations checked: closure, those of the library and of its dependencies\
-  \ that it needs (the default; with --quoting verified, as all); library, only those\
-  \ of the library, the others being trusted, as Rocq when it compiles the library and\
-  \ rocqchk -norec; all, those of the library and of all its dependencies, as rocqchk\
-  \ (needs --quoting verified)";
-]
-
 let checker_flags () =
-  { Config0.check_univs = !check_univs;
-    prop_sub_type = !prop_sub_type; indices_matter = !indices_matter;
-    lets_in_constructor_types = true; with_eta = !eta }
+  { O.check_univs = !check_univs;
+    prop_sub_type = !prop_sub_type; indices_matter = !indices_matter; with_eta = !eta }
 
-let only_emit = [
-  "-d", Arg.String (fun d -> build_dir := d), "DIR  the directory of the C code (default: .)";
-  "--glue", Arg.String (fun f -> glue := Some f),
-  "FILE  also write the glue code that applies closures and reads values, to FILE.c\
-  \ and FILE.h of the directory of -d";
-]
-
-(* -Q, -R, -I and -ri (in the usage text) take two arguments or start with a single
-   dash, which Arg cannot express: they are taken out of the arguments before Arg
-   parses them *)
+(* -Q, -R, -I and -ri (in the manual) take two arguments or start with a single
+   dash, which Cmdliner cannot express: they are taken out of the arguments before
+   Cmdliner parses them *)
 let rec extract_rocq_flags = function
   | ("-Q" | "-R" as f) :: d :: lib :: rest ->
     rocq_flags := !rocq_flags @ [f, [canonical d; lib]]; extract_rocq_flags rest
@@ -277,6 +177,20 @@ let redirect_stdout () =
 
 let result s = output_string !results s; output_char !results '\n'; flush !results
 
+(* --time or --time-anf: the compiler prints the time of its phases, in messages *)
+let timing () = List.mem_assoc "time" !compiler_args || List.mem_assoc "time-anf" !compiler_args
+
+(* With --time, [f ()], whose wall-clock time, as Rocq's Time gives it, goes to the
+   standard error: the compilation without the loading of the library *)
+let timed what f =
+  if not (List.mem_assoc "time" !compiler_args) then f ()
+  else begin
+    let start = Unix.gettimeofday () in
+    let r = f () in
+    Printf.eprintf "certirocq: %s in %.3f s\n%!" what (Unix.gettimeofday () -. start);
+    r
+  end
+
 (* [pp], as Rocq prints it in a message, in a box *)
 let render pp =
   let b = Buffer.create 256 in
@@ -288,27 +202,48 @@ let render pp =
   Format.fprintf ft "%a@?" Pp.pp_with (Pp.hov 0 pp);
   Buffer.contents b
 
-(* The messages of Rocq: errors and warnings, and the others with -v *)
+(* The messages of Rocq: errors and warnings, and the others with -v or --time (the
+   compiler prints the times of its phases in debug messages) *)
 let feeder fb =
   match fb.Feedback.contents with
   | Feedback.Message (level, loc, qf, msg) ->
     let shown = match level with
       | Feedback.Error | Feedback.Warning -> true
-      | Feedback.Notice | Feedback.Info -> !verbose
-      | Feedback.Debug -> !verbose
+      | Feedback.Notice | Feedback.Info | Feedback.Debug -> !verbose || timing ()
     in
     if shown then begin
       let pre_hdr = Option.map (fun l -> Pp.(Loc.pr l ++ str ":" ++ fnl ())) loc in
-      Topfmt.std_logger ~qf ?pre_hdr level msg
+      match level with
+      | Feedback.Error | Feedback.Warning -> Topfmt.std_logger ~qf ?pre_hdr level msg
+      | _ ->
+        (* On the standard error: the standard output has only the results *)
+        let msg = match pre_hdr with Some hdr -> Pp.(hdr ++ msg) | None -> msg in
+        Format.fprintf !Topfmt.err_ft "@[%a@]@." Pp.pp_with msg
     end
   | _ -> ()
 
-(* The theories that load the plugins of the bootstrapped compiler and checker, of the
-   variant of --bootstrap *)
+(* The theories that load the plugins of the compiler (--compiler) and of the checker
+   (--checker) *)
 let compiler_loader () =
-  (if !remap then "CertiRocq.CertiRocqC.Remap" else "CertiRocq.CertiRocqC"), "Loader"
+  match !compiler_choice with
+  | Ocaml ->
+    (* The verified reader is a plugin on the vanilla plugin *)
+    if !verified_quoting then
+      die "--quoting verified goes with the compilers of the vanilla plugin, not with --compiler ocaml";
+    "CertiRocq.Plugin", "CertiRocq"
+  | Vanilla_ocaml -> "CertiRocq.VanillaPlugin", "CertiRocqVanilla"
+  | Bootstrapped_verified -> "CertiRocq.CertiRocqC", "Loader"
+  | Bootstrapped_remap -> "CertiRocq.CertiRocqC.Remap", "Loader"
 let checker_loader () =
-  (if !remap then "CertiRocq.CertiRocqCheck.Remap" else "CertiRocq.CertiRocqCheck"), "Loader"
+  (if !checker_remap then "CertiRocq.CertiRocqCheck.Remap" else "CertiRocq.CertiRocqCheck"), "Loader"
+
+(* The compiler of --compiler, which its plugin registers when its theory loads it *)
+let the_compiler () : O.compiler =
+  O.compiler (match !compiler_choice with
+      | Ocaml -> "ocaml"
+      | Vanilla_ocaml -> "vanilla-ocaml"
+      | Bootstrapped_verified | Bootstrapped_remap -> "bootstrapped")
+
 (* The plugin of the verified quoter (bootstrap/voreader/plugin) *)
 let reader_loader = "CertiRocq.VoReader.Plugin", "Loader"
 
@@ -347,8 +282,12 @@ let with_library ~loader lib f =
           (match lib with
            | Compiled _ -> ()
            | Source (file, _) -> ignore (Vernac.load_vernac ~echo:false ~check:true ~state file));
-          Plugin_utils.set_verified_quoting !verified_quoting;
-          Plugin_utils.set_quote_sharing !quote_sharing;
+          O.verified_quoting := !verified_quoting;
+          O.quote_sharing := !quote_sharing;
+          (* With --time, MetaRocq's timings too (its erasure) *)
+          if List.mem_assoc "time" !compiler_args then
+            (try Goptions.set_bool_option_value ["MetaRocq"; "Timing"] true
+             with e when CErrors.noncritical e -> ());
           f lib;
           Format.pp_print_flush !Topfmt.std_ft ();
           flush_all ()
@@ -413,8 +352,7 @@ let set_cc () =
 let use_cc compiler =
   Option.iter (fun c -> Goptions.set_string_option_value ["CertiRocq"; "CC"] c.T.path) compiler
 
-let options dir gr =
-  Certirocq.make_options (O.BUILD_DIR dir :: !compiler_args) [] (Certirocq.get_name gr)
+let options dir = ("build-dir", dir) :: !compiler_args
 
 let copy src dst =
   ignore (T.execute_exn ~log ("cp " ^ Filename.quote src ^ " " ^ Filename.quote dst))
@@ -438,8 +376,8 @@ let compile lib name =
       use_cc compiler;
       let gr = global lib name in
       with_work_dir (fun dir ->
-          let opts = options dir gr in
-          let built = (Bootstrapped.compiler ()).build_C ~opaque_access opts gr in
+          let built = timed ("built " ^ name) (fun () ->
+              (the_compiler ()).build_C ~opaque_access (options dir) gr) in
           copy built exe;
           result ("certirocq: wrote " ^ exe)))
 
@@ -450,12 +388,12 @@ let check lib =
         | Compiled name -> Names.ModPath.MPfile (Libnames.dirpath_of_string name)
         | Source _ -> Global.current_modpath ()
       in
-      let checker = Bootstrapped.checker () in
+      let checker = O.checker () in
       let globals = checker.module_globals mp in
       let lib_name = Names.ModPath.to_string mp in
       (* One check of the environment of the library: its declarations and those of its
          dependencies, each once *)
-      match Plugin_utils.with_quote_sharing !quote_sharing (fun () ->
+      match O.with_quote_sharing !quote_sharing (fun () ->
           checker.check_scope ~opaque_access ~flags:(checker_flags ()) ~scope:!scope mp globals) with
       | () -> result (Printf.sprintf "Checked %d definitions of %s." (List.length globals) lib_name)
       | exception e when CErrors.noncritical e ->
@@ -469,7 +407,8 @@ let eval lib def =
       use_cc compiler;
       let gr = global lib def in
       with_work_dir (fun dir ->
-          let value = (Bootstrapped.compiler ()).eval_gr ~opaque_access (options dir gr) gr in
+          let value = timed ("evaluated " ^ def) (fun () ->
+              (the_compiler ()).eval_gr ~opaque_access (options dir) gr) in
           (* As Rocq prints the value of Eval, without the leading space *)
           let pp = Pp.(str " = " ++ Printer.pr_constr_env (Global.env ()) Evd.empty value) in
           let s = render pp in
@@ -481,56 +420,180 @@ let emit lib names =
   let dir = absolute !build_dir in
   if not (Sys.file_exists dir) then Sys.mkdir dir 0o755;
   with_library ~loader:(compiler_loader ()) lib (fun lib ->
-      let compiler = Bootstrapped.compiler () in
+      let compiler = the_compiler () in
       List.iter (fun name ->
           let gr = global lib name in
-          let opts = options dir gr in
-          let opts = match !output with Some f -> { opts with O.filename = f } | None -> opts in
-          compiler.compile_only ~opaque_access opts gr;
-          result ("certirocq: wrote " ^ Filename.concat dir (opts.O.filename ^ opts.O.ext ^ ".c")))
+          let opts = options dir @ (match !output with Some f -> ["output", f] | None -> []) in
+          let file = timed ("compiled " ^ name) (fun () -> compiler.compile_only ~opaque_access opts gr) in
+          result ("certirocq: wrote " ^ file))
         names;
       Option.iter (fun file ->
-          let opts = Certirocq.make_options [O.BUILD_DIR dir; O.OUTPUT file] [] file in
-          compiler.glue ~opaque_access opts [];
+          compiler.glue ~opaque_access ["build-dir", dir; "output", file];
           result ("certirocq: wrote " ^ Filename.concat dir (file ^ ".c")))
         !glue)
 
+(* The command line, with Cmdliner. A term sets the references of its options; the
+   functions of the commands run after them. *)
+
+open Cmdliner
+
+let set r t = Term.(const (fun v -> r := v) $ t)
+let ( &&& ) t1 t2 = Term.(const (fun () () -> ()) $ t1 $ t2)
+let all ts = List.fold_left ( &&& ) (Term.const ()) ts
+
+let common_t = all [
+    Term.(const (fun d -> keep := Option.map absolute d) $
+          Arg.(value & opt (some string) None & info ["keep"] ~docv:"DIR"
+                 ~doc:"Keep the generated files (C code, objects) in $(docv)."));
+    set verbose Arg.(value & flag & info ["v"] ~doc:"Print the commands run and the messages of Rocq.");
+    set verified_quoting Arg.(value & opt (enum ["metarocq", false; "verified", true]) false &
+                              info ["quoting"] ~docv:"QUOTING" ~doc:
+      "How the definitions are read: by MetaRocq's quotation of Rocq's environment \
+       ($(b,metarocq), the default), or by the verified reader of .vo files \
+       ($(b,verified)), which reads the library LIB, compiled, and its dependencies from \
+       their files, and quotes only constants and inductive types (giving a universe \
+       polymorphic one an instance of its own); check then checks the whole environment \
+       of LIB and of its dependencies at once.");
+    set quote_sharing Arg.(value & flag & info ["quote-sharing"] ~doc:
+      "MetaRocq's quotation ($(b,--quoting metarocq)) quotes a subterm that the kernel \
+       shares once, and shares its quoted value (the option MetaRocq Quotation Sharing, \
+       which needs MetaRocq#1387): much faster on large proofs, a bit slower on small \
+       terms.");
+  ]
+
+(* The options of the compiler, from the table of the plugin, but those that the command
+   sets itself (the build directory, the file names), those among the common ones, and
+   c-backend, which only CompileIO reads *)
+let cli_excluded = ["output"; "build-dir"; "quote-sharing"; "c-backend"]
+
+(* An option of the table, by name with its argument, as the plugins take them *)
+let term_of_spec (s : O.option_spec) : (string * string) list Term.t =
+  let n = s.O.name in
+  let spec_info docv = Arg.info [n] ?docv ~doc:s.O.doc in
+  let named = List.map (fun v -> n, v) in
+  match s.O.kind with
+  | O.Flag -> Term.(const (fun l -> if List.mem true l then [n, ""] else []) $ Arg.(value & flag_all (spec_info None)))
+  | O.Nat v ->
+    Term.(const (List.map (fun i -> n, string_of_int i)) $ Arg.(value & opt_all int [] (spec_info (Some v))))
+  | O.String v -> Term.(const named $ Arg.(value & opt_all string [] (spec_info (Some v))))
+  | O.Name (v, names) ->
+    Term.(const named $ Arg.(value & opt_all (enum (List.map (fun n -> n, n) names)) [] (spec_info (Some v))))
+
+(* -O first, as the default -O 2, then the others, each in the order of its occurrences:
+   Cmdliner does not keep the order of different options, and -O 3 sets the λ□
+   optimisations that --lbox-opt adjusts *)
+let compiler_args_t =
+  let specs = List.filter (fun s -> not (List.mem s.O.name cli_excluded)) O.compiler_options in
+  let args = List.fold_right (fun s acc -> Term.(const ( @ ) $ term_of_spec s $ acc))
+      specs (Term.const []) in
+  Term.(const (fun l ->
+      let opt, rest = List.partition (fun (n, _) -> n = "O") l in
+      compiler_args := ("O", "2") :: opt @ rest;
+      verified := List.mem_assoc "verified" l) $ args)
+
+let compiler_choice_t =
+  set compiler_choice Arg.(value & opt (enum ["ocaml", Ocaml;
+                                             "vanilla-ocaml", Vanilla_ocaml;
+                                             "verified", Bootstrapped_verified;
+                                             "unverified-remap", Bootstrapped_remap])
+                             Bootstrapped_verified & info ["compiler"] ~docv:"COMPILER" ~doc:
+    "Which compiler runs: one extracted to OCaml, or one bootstrapped, compiled to C. \
+     $(b,ocaml) is the plugin CertiRocq.Plugin, as its $(b,CertiRocq \
+     Compile): its extraction maps strings, integers and floats to OCaml's own. \
+     $(b,vanilla-ocaml) is the plugin CertiRocq.VanillaPlugin, whose extraction keeps the data \
+     representation of CertiRocq's C code, which the bootstrapped compilers share. \
+     $(b,verified) (the default) is the bootstrapped compiler compiled by the verified \
+     pipeline of CertiRocq, and $(b,unverified-remap) the one compiled with its numbers (nat, \
+     positive, N, Z) as integers of arbitrary size, with an arithmetic in C, on GMP, \
+     which is trusted (CertiRocq.Plugin.RemapBig). The registrations of the libraries \
+     (CertiRocq Register, Extract Inductives...) are those made for the plugin of the \
+     compiler that runs.")
+
+let cc_t =
+  Term.(const (fun c -> cc := c) $ Arg.(value & opt (some string) None & info ["cc"] ~docv:"CC" ~doc:
+    "The C compiler: clang, gcc, compcert, or the path of one (default: clang, or gcc; \
+     compcert with $(b,--verified))."))
+
+let output_t doc = Term.(const (fun o -> output := o) $ Arg.(value & opt (some string) None & info ["o"] ~docv:"FILE" ~doc))
+
+let lib_t = Arg.(required & pos 0 (some string) None & info [] ~docv:"LIB" ~doc:"The library (see LIBRARIES).")
+
+let checker_t = all [
+    set checker_remap Arg.(value & opt (enum ["verified", false; "unverified-remap", true]) false &
+                           info ["checker"] ~docv:"CHECKER" ~doc:
+      "Which bootstrapped checker runs: the one compiled by the verified pipeline \
+       ($(b,verified), the default), or the one whose numbers are integers of arbitrary \
+       size, with an arithmetic in C, on GMP, which is trusted ($(b,unverified-remap)).");
+    set eta Arg.(value & flag & info ["eta"] ~doc:
+      "The eta rules for functions and primitive records, as MetaRocq UnsafeCheck: they \
+       are not verified, but Rocq's libraries need them.");
+    set indices_matter Arg.(value & flag & info ["indices-matter"] ~doc:
+      "The indices of inductive types count in their universes, as Rocq's -indices-matter.");
+    Term.(const (fun b -> check_univs := not b) $ Arg.(value & flag & info ["type-in-type"; "no-check-univs"] ~doc:
+      "Do not check the universes, as Rocq's -type-in-type."));
+    Term.(const (fun b -> prop_sub_type := not b) $ Arg.(value & flag & info ["no-prop-sub-type"] ~doc:
+      "Prop is not a subtype of Type."));
+    set scope Arg.(value & opt (enum ["closure", O.Closure; "library", O.Library;
+                                      "all", O.All]) O.Closure &
+                   info ["scope"] ~docv:"SCOPE" ~doc:
+      "The declarations checked: $(b,closure), those of the library and of its \
+       dependencies that it needs (the default; with $(b,--quoting verified), as all); \
+       $(b,library), only those of the library, the others being trusted, as Rocq when it \
+       compiles the library and rocqchk -norec; $(b,all), those of the library and of all \
+       its dependencies, as rocqchk (needs $(b,--quoting verified)).");
+  ]
+
+let emit_t = all [
+    Term.(const (fun d -> build_dir := d) $ Arg.(value & opt string "." & info ["d"] ~docv:"DIR" ~doc:
+      "The directory of the C code."));
+    Term.(const (fun g -> glue := g) $ Arg.(value & opt (some string) None & info ["glue"] ~docv:"FILE" ~doc:
+      "Also write the glue code that applies closures and reads values, to $(docv).c and \
+       $(docv).h of the directory of $(b,-d)."));
+  ]
+
+(* A command: its options set the references, then it runs *)
+let command name ~doc options run =
+  Cmd.v (Cmd.info name ~doc ~man:man_library)
+    Term.(const (fun () f -> ensure_large_stack (); f ()) $ all options $ run)
+
+let compile_cmd =
+  command "compile" ~doc:"Compile the definition NAME of LIB (default: main) to an \
+                          executable, linked with the runtime of CertiRocq."
+    [common_t; compiler_choice_t; compiler_args_t; cc_t;
+     output_t "The executable (default: NAME)."]
+    Term.(const (fun lib name () -> compile (library lib) name) $ lib_t $
+          Arg.(value & pos 1 string "main" & info [] ~docv:"NAME"))
+
+let check_cmd =
+  command "check" ~doc:"Check the definitions of LIB, including the bodies of the opaque \
+                        ones (closed with Qed)."
+    [common_t; checker_t]
+    Term.(const (fun lib () -> check (library lib)) $ lib_t)
+
+let eval_cmd =
+  command "eval" ~doc:"Evaluate the definition NAME of LIB and print its value (a \
+                       first-order value)."
+    [common_t; compiler_choice_t; compiler_args_t; cc_t]
+    Term.(const (fun lib def () -> eval (library lib) def) $ lib_t $
+          Arg.(required & pos 1 (some string) None & info [] ~docv:"NAME"))
+
+let emit_cmd =
+  command "emit" ~doc:"Write the C code of the definitions NAME... of LIB, without \
+                       building an executable: for the definition M.NAME, where M is the \
+                       module of LIB, the files M.NAME.c and M.NAME.h (e.g. \
+                       Stdlib.Lists.List.map.c), or FILE.c and FILE.h with $(b,-o) FILE, \
+                       in the directory of $(b,-d)."
+    [common_t; compiler_choice_t; compiler_args_t; emit_t;
+     output_t "Of one definition: the base name of the C files."]
+    Term.(const (fun lib names () ->
+        if !output <> None && List.length names > 1 then die "-o: only one definition";
+        emit (library lib) names) $ lib_t $
+          Arg.(non_empty & pos_right 0 string [] & info [] ~docv:"NAME"))
+
 let () =
-  let argv = Array.to_list Sys.argv in
-  let help () =
-    print_endline (Arg.usage_string
-                     (Arg.align (common @ compile_options @ cc_options @ only_compile @ only_emit @ only_check))
-                     usage);
-    exit 0
-  in
-  match argv with
-  | _ :: ("compile" | "check" | "eval" | "emit" as cmd) :: rest ->
-    let rest = extract_rocq_flags rest in
-    let specs =
-      Arg.align
-        (common @
-         (match cmd with
-          | "compile" -> compile_options @ cc_options @ only_compile
-          | "eval" -> compile_options @ cc_options
-          | "emit" -> compile_options @ only_compile @ only_emit
-          | _ -> only_check))
-    in
-    (try
-       Arg.parse_argv ~current:(ref 0) (Array.of_list (prog :: rest)) specs
-         (fun a -> anon := !anon @ [a]) usage
-     with
-     | Arg.Bad msg -> prerr_string msg; exit 2
-     | Arg.Help msg -> print_string msg; exit 0);
-    ensure_large_stack ();
-    (match cmd, !anon with
-     | "compile", [lib] -> compile (library lib) "main"
-     | "compile", [lib; name] -> compile (library lib) name
-     | "check", [lib] -> check (library lib)
-     | "eval", [lib; def] -> eval (library lib) def
-     | "emit", lib :: (_ :: _ as names) ->
-       if !output <> None && List.length names > 1 then die "-o: only one definition";
-       emit (library lib) names
-     | _ -> die "wrong arguments; see %s --help" prog)
-  | _ :: ("-h" | "-help" | "--help") :: _ | [_] -> help ()
-  | _ :: cmd :: _ -> die "unknown command %s; see %s --help" cmd prog
-  | [] -> help ()
+  let argv = Array.of_list (prog :: extract_rocq_flags (List.tl (Array.to_list Sys.argv))) in
+  let info = Cmd.info prog ~man:man_library
+      ~doc:"Compile, check and evaluate the definitions of a Rocq library with the \
+            extracted or bootstrapped compiler (certirocqc) and checker (certirocqchk)" in
+  exit (Cmd.eval ~argv (Cmd.group ~default:Term.(ret (const (`Help (`Auto, None)))) info
+                          [compile_cmd; check_cmd; eval_cmd; emit_cmd]))

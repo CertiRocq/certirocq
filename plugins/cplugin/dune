@@ -102,6 +102,7 @@
   rocq-runtime.plugins.ltac
   rocq-metarocq-template.extractable
   rocq-certirocq.toolchain
+  rocq-certirocq.registry
   stdlib-shims
   unix
   zarith)

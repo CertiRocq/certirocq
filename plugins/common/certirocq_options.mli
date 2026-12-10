@@ -86,7 +86,8 @@ type options =
     quote_sharing : bool; (* MetaRocq's quotation shares the quoted values of shared subterms *)
     (** Only the verified passes of the pipeline (see [verified_options] in
         theories/Codegen/pipeline_correctness_C.v), without the registered constants
-        implemented in C and representations of inductive types. *)
+        implemented in C and unboxed constructors. The reorderings of constructors
+        ([CertiRocq Extract Inductives]) are kept. *)
   }
 
 val no_lbox_optimizations : lbox_optimizations
@@ -98,6 +99,11 @@ val lbox_opt_names : string list
 (** The names accepted by [--anf-opt]: each λANF setting P, [all], and [noP] to turn P off
     (the options apply in order, after the defaults of [-O] and [--anf-variant]) *)
 val anf_opt_names : string list
+
+(** The options given by name, as [Certirocq_registry.options] (the certirocq command):
+    [(name, argument)], the argument empty for a flag. Fails on an unknown name, or an
+    argument that the option does not take. *)
+val args_of_named : (string * string) list -> command_args list
 
 val check_build_dir : string -> string
 

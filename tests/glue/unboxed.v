@@ -8,6 +8,10 @@ CertiRocq Compile --cps --output "tree_cps" t.
 CertiRocq Generate Glue --output "tree_glue_anf" [ nat, tree ].
 CertiRocq Generate Glue --cps --output "tree_glue_cps" [ nat, tree ].
 
+(* The tags must be a permutation of 0 .. n-1, n the number of constructors *)
+Fail CertiRocq Extract Inductives [ tree => "tree" [ 0 0 ] ].
+Fail CertiRocq Extract Inductives [ tree => "tree" [ 1 ] ].
+Fail CertiRocq Extract Inductives [ tree => "tree" [ 2 0 ] ].
 CertiRocq Extract Inductives [ tree => "tree" [ 1 0 ] ].
 CertiRocq Compile --output "tree_remap_anf" t.
 CertiRocq Compile --cps --output "tree_remap_cps" t.

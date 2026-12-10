@@ -24,6 +24,7 @@ build: [
 ]
 depends: [
   "dune" {>= "3.23"}
+  "cmdliner" {>= "1.1"}
   "rocq-certirocq" {= version}
   "rocq-certirocq-vanilla" {= version}
   "rocq-certirocqc" {= version}

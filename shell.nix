@@ -160,6 +160,8 @@ let
       rocqPackages.metarocq-safechecker
       ocamlPackages.zarith
       ocamlPackages.stdlib-shims
+      # The command line of the certirocq command (bootstrap/certirocq)
+      ocamlPackages.cmdliner
       pkgs.gmp
     ];
     # The build of this checkout, once `dune build @install` has run: its

@@ -11,6 +11,9 @@
 #   (optimization levels, CPS, CompCert, --verified), which must run;
 # - the options that it refuses.
 #
+# The compiler is the bootstrapped one of the verified pipeline by default; the other
+# bootstrapped one and the extracted ones (--compiler) give the same results.
+#
 # The dune rule sets CERTIROCQ, the command, and FLAGS, the -Q options mapping the
 # theories of the plugins, which the command passes to Rocq. With UPDATE=1, the
 # script writes the expected outputs instead of comparing with them. The tests of
@@ -142,21 +145,20 @@ expect_output eval_source_demo1 eval_source_demo1 eval source/Programs.v demo1
 # The values of first-order inductive types (Verified.v), which the verified readback of
 # eval --verified reads back too (below), except for the unboxed constructors of v_wrap
 # and v_boxed, which the unverified readback reads as blocks
-for d in v_color v_z v_tree v_shape; do
+for d in v_color v_z v_tree v_shape v_flags; do
     expect_output "eval_$d" "eval_verified_$d" eval Verified.vo "$d"
 done
 
 # eval --verified: the verified pipeline, with CompCert, which compiles the runtime too
 if command -v ccomp >/dev/null 2>&1; then
     expect_output eval_compcert eval_list_sum eval --cc compcert Programs.vo list_sum
-    # The verified pipeline, with its own representation of booleans, gives the same
-    # value, which the verified readback does not read: lists have a parameter of type
-    # Type
+    # The verified pipeline gives the same value, which the verified readback does not
+    # read: lists have a parameter of type Type
     expect_output eval_verified_demo2 eval_demo2 eval --verified Programs.vo demo2
     expect_message eval_verified_fallback "read back without proof" \
         eval --verified Programs.vo demo2
     # The verified readback reads back the values of first-order inductive types
-    for d in v_color v_z v_wrap v_tree v_shape v_boxed; do
+    for d in v_color v_z v_wrap v_tree v_shape v_boxed v_flags; do
         expect_output "eval_verified_$d" "eval_verified_$d" eval --verified Verified.vo "$d"
     done
     expect_message eval_verified_readback "Verified readback executed" \
@@ -211,10 +213,10 @@ expect_same_emit() {
     name=$1
     TOTAL=$((TOTAL + 1))
     mkdir -p "$TMP/$name.verified" "$TMP/$name.remap"
-    if ! certirocq emit -d "$TMP/$name.verified" "$2" "$3"; then
+    if ! certirocq emit --compiler verified -d "$TMP/$name.verified" "$2" "$3"; then
         fail "$name: certirocq emit failed" "$TMP/$name.out" "$TMP/$name.err"
-    elif ! certirocq emit --bootstrap unverified-remap -d "$TMP/$name.remap" "$2" "$3"; then
-        fail "$name: certirocq emit --bootstrap unverified-remap failed" "$TMP/$name.out" "$TMP/$name.err"
+    elif ! certirocq emit --compiler unverified-remap -d "$TMP/$name.remap" "$2" "$3"; then
+        fail "$name: certirocq emit --compiler unverified-remap failed" "$TMP/$name.out" "$TMP/$name.err"
     elif ! diff -r "$TMP/$name.verified" "$TMP/$name.remap" >"$TMP/$name.diff" 2>&1; then
         fail "$name: the C code differs" "$TMP/$name.diff" /dev/null
     else
@@ -222,20 +224,39 @@ expect_same_emit() {
     fi
 }
 
-expect_output eval_remap_demo1 eval_demo1 eval --bootstrap unverified-remap Programs.vo demo1
+expect_output eval_remap_demo1 eval_demo1 eval --compiler unverified-remap Programs.vo demo1
 for d in binom color; do
-    expect_output "eval_remap_$d" "eval_$d" eval --bootstrap unverified-remap CertiRocq.Tests.cli.Benchmarks "$d"
+    expect_output "eval_remap_$d" "eval_$d" eval --compiler unverified-remap CertiRocq.Tests.cli.Benchmarks "$d"
 done
-expect_program compile_remap_binom CertiRocq.Tests.cli.Benchmarks binom --bootstrap unverified-remap
+expect_program compile_remap_binom CertiRocq.Tests.cli.Benchmarks binom --compiler unverified-remap
 expect_same_emit emit_remap_binom CertiRocq.Tests.cli.Benchmarks binom
 expect_same_emit emit_remap_color CertiRocq.Tests.cli.Benchmarks color
-expect_output check_remap_Programs check_Programs check --bootstrap unverified-remap Programs.vo
+expect_output check_remap_Programs check_Programs check --checker unverified-remap Programs.vo
 expect_output check_remap_Flags_flags check_Flags_flags \
-    check --bootstrap unverified-remap --eta --type-in-type Flags.vo
+    check --checker unverified-remap --eta --type-in-type Flags.vo
 expect_error check_remap_Flags_indices_matter "CertiRocq.Tests.cli.Flags.index_type" \
-    check --bootstrap unverified-remap --eta --indices-matter Flags.vo
+    check --checker unverified-remap --eta --indices-matter Flags.vo
+
+# The extracted compilers, CertiRocq.Plugin (which the command loads) and the vanilla
+# plugin (which it links), give the same results as the default
+for c in ocaml vanilla-ocaml; do
+    expect_output "eval_${c}_demo1" eval_demo1 eval --compiler "$c" Programs.vo demo1
+    expect_output "eval_${c}_binom" eval_binom eval --compiler "$c" CertiRocq.Tests.cli.Benchmarks binom
+    expect_program "compile_${c}_binom" CertiRocq.Tests.cli.Benchmarks binom --compiler "$c"
+done
+if command -v ccomp >/dev/null 2>&1; then
+    expect_output eval_verified_ocaml_v_shape eval_verified_v_shape \
+        eval --compiler ocaml --verified Verified.vo v_shape
+fi
+
+# The options of the compiler, from its table of options (-O first, then --lbox-opt and
+# --anf-opt in order)
+expect_output eval_options_demo1 eval_demo1 \
+    eval -O 3 --lbox-opt nocse --anf-opt nospec --anf-opt noapply --time-anf Programs.vo demo1
 
 # Errors
+
+expect_error lbox_opt_unknown "--lbox-opt" eval --lbox-opt nonsense Programs.vo demo1
 
 expect_error verified_cps "the CPS translation (--cps) is not verified" \
     compile --verified --cps Programs.vo demo1

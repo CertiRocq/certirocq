@@ -358,23 +358,22 @@ let print_if prog = print_if_gen Clight1 prog
    SimplLocals pass.  It receives Clight2 syntax. *)
 let print_if_2 prog = print_if_gen Clight2 prog
 
+(* A name as a C identifier: primes become p and dots d. String.map always allocates, so
+   only names with such characters are copied. *)
+let c_identifier (s : string) : string =
+  if String.exists (fun c -> c = '\'' || c = '.') s then
+    String.map (function '\'' -> 'p' | '.' -> 'd' | c -> c) s
+  else s
+
+(* Records a name of the program, as a C identifier, in the table of atoms *)
 let add_name (a, n) =
-  let i = P.to_int a in
   match n with
   | BasicAst.Coq_nAnon -> ()
   | BasicAst.Coq_nNamed s ->
-      let cs = Caml_bytestring.caml_string_of_bytestring s in
+      let i = P.to_int a in
+      let cs = c_identifier (Caml_bytestring.caml_string_of_bytestring s) in
       Hashtbl.add atom_of_string cs i;
-      Hashtbl.add string_of_atom i cs;
-      ()
-
-let remove_primes (a, n) =
-  match n with
-  | BasicAst.Coq_nAnon -> (a,n)
-  | BasicAst.Coq_nNamed s ->
-    let s' = Str.global_replace (Str.regexp "'") "p" (Caml_bytestring.caml_string_of_bytestring s)  in
-    let s'' = Str.global_replace (Str.regexp "\\.") "d" s' in
-    (a, BasicAst.Coq_nNamed (Caml_bytestring.bytestring_of_caml_string s''))
+      Hashtbl.add string_of_atom i cs
 
 let print_dest prog dest =
   let oc = open_out (implode dest) in
@@ -383,7 +382,7 @@ let print_dest prog dest =
 
 let print_dest_names prog names dest =
   let oc = open_out (Caml_bytestring.caml_string_of_bytestring dest) in
-  List.iter (fun n -> add_name (remove_primes n))  names;
+  List.iter add_name names;
   print_program Clight2 (formatter_of_out_channel oc) prog;
   close_out oc
 
@@ -392,7 +391,7 @@ let guardify (s : string) : string =
 
 let print_dest_names_imports prog names (dest : string) (imports : string list) =
   let oc = open_out dest in
-  List.iter (fun n -> add_name (remove_primes n))  names;
+  List.iter add_name names;
   let fm = formatter_of_out_channel oc in
   open_vbox 0;
   (* generating an include guard with C macros *)

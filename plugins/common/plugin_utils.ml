@@ -67,26 +67,11 @@ To show this help message type:\n\
    CertiRocq --help.\n\n\
 To produce an .ir file with the last IR (lambda-anf) of the compiler type:\n\
    CertiRocq Show IR <options> <gid>.\n\n\
-Valid options:\n\
---output S                 : Use S as the output name stem. Default: the fully qualified name of <gid>.\n\
---output-suffix S          : Append S to generated output names.\n\
--O N                       : Control closure-allocation optimization. N=0 disables lambda lifting; N=1 optimizes closures with lambda lifting. N=2 also runs the passes that reduce allocation (unthunk, literals, case, eta, spec, apply of --anf-opt). N=3 is N=2 with all the LambdaBox optimisations but cse (see --lbox-opt; --lbox-opt options after it adjust them).\n\
---debug                    : Show debugging information.\n\
---c-args N                 : Set the C-argument threshold used by lambda lifting and C translation.\n\
---cps                      : Compile through continuation-passing style (default: direct style).\n\
---time                     : Time the main compilation phases.\n\
---time-anf                 : Time LambdaANF optimization subphases.\n\
---anf-variant N            : Select an experimental LambdaANF pipeline variant.\n\
---anf-opt NAME             : Turn a setting of the LambdaANF pipeline on, or off with noNAME, on top of the defaults of -O and --anf-variant (repeatable, applied in order, the last one wins): lambda_lift (lambda lifting, on from -O 1), inline_wrappers (inline the wrappers of lambda lifted functions at known calls), inline_known (inline known calls inside wrappers), inline_before / inline_after (the inline/shrink loop before / after closure conversion), dpe (dead parameter elimination), unthunk (evaluate constants once), literals (lift literal data), case (inline case functions, tail calls), eta (sink recursive calls, eta expansion), spec (specialize recursive functions), apply (unknown calls with two arguments), or all / noall. The last six are on from -O 2. For bisecting the LambdaANF passes; all settings are verified.\n\
---allow-unverified-remappings : Allow remapping inductive types to constants (CertiRocq Extract Inductive To Constants). That the constants behave as the constructors and eliminators of the inductive type is not verified.\n\
---typed-erasure            : Use MetaRocq typed erasure and dearging.\n\
---lbox-opt NAME            : Enable a verified LambdaBox optimisation after erasure (repeatable): recursors (inlining of the recursors I_rect/I_rec of the program), specialize (instance specialisation), cse (common subexpression elimination), iota (generalised iota), case_id (identity cases), fix_eta, case_fun, let_fun (LambdaBox simplifications), lift_constants (lifting closed constructor values to constants), or all; noNAME turns NAME off. All are allowed with --verified. cse is slow on large terms (e.g. unary numbers).\n\
---bypass-qed               : Allow quotation to inspect Qed-opaque constants.\n\
---quote-sharing            : Quote a subterm that the kernel shares once, and share its quoted value (MetaRocq's option MetaRocq Quotation Sharing, which needs MetaRocq#1387): much faster on large proofs, a bit slower on small terms.\n\
---build-dir DIR            : Write generated files under DIR.\n\
---entry-point S            : Use S as the generated top-level function name.\n\
---verified                 : Use only the verified passes (direct style, untyped and safe erasure), without the constants implemented in C and the representations of inductives registered with the plugin. To compile and link, CompCert is required.\n\
-\n\n\
+Valid options:\n"
+  ^ String.concat "" (List.map (fun o ->
+      Printf.sprintf "%-26s : %s\n" (Certirocq_registry.option_usage o) o.Certirocq_registry.doc)
+      Certirocq_registry.compiler_options)
+  ^ "\n\n\
 To compile Gallina constants to specific C functions use:\n\
    CertiRocq Compile <options> <gid> Extract Constants [ constant1 => \"c_function1\", ... , constantN => \"c_functionN\" ] Include [ \"file1.h\" , Library \"runtime_header.h\", ... , Absolute \"fileM.h\" ].\n\
 \n\
@@ -148,31 +133,17 @@ type quoter = bypass:bool -> opaque_access:Global.indirect_accessor ->
   Environ.env -> Evd.evar_map -> Constr.t -> Metarocq_template_plugin.Ast0.Env.program
 
 let verified_quoter : quoter option ref = ref None
-let verified_quoting = ref false
-
 let register_verified_quoter q = verified_quoter := Some q
-let set_verified_quoting b = verified_quoting := b
-let verified_quoting () = !verified_quoting
+
+(* --quoting verified and --quote-sharing of the certirocq command: settings of the
+   process, in the library that the plugins and the command share *)
+let set_verified_quoting b = Certirocq_registry.verified_quoting := b
+let verified_quoting () = !Certirocq_registry.verified_quoting
+let set_quote_sharing b = Certirocq_registry.quote_sharing := b
 
 (* MetaRocq's option [MetaRocq Quotation Sharing] (MetaRocq#1387), set locally around
    the quotations of the commands given [--quote-sharing] *)
-let quote_sharing_option = ["MetaRocq"; "Quotation"; "Sharing"]
-let quote_sharing = ref false
-let set_quote_sharing b = quote_sharing := b
-
-let with_quote_sharing sharing f =
-  if not (sharing || !quote_sharing) then f () else
-  match Goptions.get_option_value quote_sharing_option with
-  | None ->
-    CErrors.user_err
-      Pp.(str "Option --quote-sharing: this MetaRocq does not share the quoted values of\
-              \ shared subterms (the option MetaRocq Quotation Sharing, from MetaRocq#1387).")
-  | Some get ->
-    let was = match get () with Goptions.BoolValue b -> b | _ -> false in
-    let set b =
-      Goptions.set_bool_option_value_gen ~locality:Goptions.OptLocal quote_sharing_option b in
-    set true;
-    Fun.protect ~finally:(fun () -> set was) f
+let with_quote_sharing = Certirocq_registry.with_quote_sharing
 
 let quote_term_rec ~bypass ~opaque_access ~prims env sigma c =
   if not (verified_quoting ()) then
