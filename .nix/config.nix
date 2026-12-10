@@ -56,6 +56,10 @@ in
       # caches) the packages they depend on.
       metarocq-erasure.job = true;
       metarocq-safechecker.job = true;
+      # theories/ alone, into dune's shared cache, from which the CertiRocq and
+      # CertiRocq-bootstrap jobs start: a PR that does not change theories/ reuses the
+      # cached build (see the CertiRocq overlay).
+      CertiRocq-theories.job = true;
       # CertiRocq with bootstrap = true, see its overlay.
       CertiRocq-bootstrap.job = true;
     }; rocqPackages = {
