@@ -6,7 +6,7 @@
 # - copies the build tree (cp -cR _build OUT/build-LABEL), unless BUILD is given, so that
 #   the checkout can be rebuilt meanwhile;
 # - ROUNDS rounds (default 3) of: certirocqc compiling itself (the workloads of SELF) and
-#   the checkers on Stdlib.ZArith.BinInt (the --bootstrap variants of CHECKS), on its
+#   the checkers on Stdlib.ZArith.BinInt (the --checker variants of CHECKS), on its
 #   closure and, with --quoting verified, on all its dependencies;
 # - samply profiles (unless PROFILE=0) of the remap compiler compiling itself at -O 2 and
 #   of the remap checker, with their categories;
@@ -35,8 +35,8 @@ cat "$info"
 for i in $(seq "$ROUNDS"); do
   for w in $SELF; do $B self "$LABEL-$w-$i" "$w"; done
   for b in $CHECKS; do
-    $B check "$LABEL-chk-$b-$i" --bootstrap "$b" Stdlib.ZArith.BinInt
-    $B check "$LABEL-chkall-$b-$i" --bootstrap "$b" --quoting verified Stdlib.ZArith.BinInt
+    $B check "$LABEL-chk-$b-$i" --checker "$b" Stdlib.ZArith.BinInt
+    $B check "$LABEL-chkall-$b-$i" --checker "$b" --quoting verified Stdlib.ZArith.BinInt
   done
 done
 echo "end of the runs $(date '+%F %T') load $(sysctl -n vm.loadavg)" | tee -a "$info"
@@ -44,8 +44,8 @@ echo "end of the runs $(date '+%F %T') load $(sysctl -n vm.loadavg)" | tee -a "$
 if [ "${PROFILE:-1}" = 1 ]; then
   P=$OUT/profiles; C=$BUILD/default/bootstrap
   $B prof "$LABEL-prof-remap_O2" remap_O2
-  $B chkprof "$LABEL-chkprof-remap" --bootstrap unverified-remap Stdlib.ZArith.BinInt
-  $B chkprof "$LABEL-chkprof-remap-all" --bootstrap unverified-remap --quoting verified Stdlib.ZArith.BinInt
+  $B chkprof "$LABEL-chkprof-remap" --checker unverified-remap Stdlib.ZArith.BinInt
+  $B chkprof "$LABEL-chkprof-remap-all" --checker unverified-remap --quoting verified Stdlib.ZArith.BinInt
   {
     python3 "$HERE/profile.py" "$P/$LABEL-prof-remap_O2.json.gz" "$C"/certirocqc/remap/*.c \
       --categories compiler --csv c "certirocqc (remap) compiling itself at -O 2"

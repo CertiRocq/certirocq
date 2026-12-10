@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One benchmark run of the compilers and checkers of a build tree (see README.md).
 #
-#   bench.sh self    TAG WORKLOAD   certirocqc compiling itself: rocq c workloads/WORKLOAD.v
+#   bench.sh self    TAG WORKLOAD   certirocqc compiling itself: certirocq emit, with the
+#                                   options of WORKLOAD in workloads.txt
 #   bench.sh check   TAG ARGS...    certirocq check -v --eta ARGS...
 #   bench.sh prof    TAG WORKLOAD   as self, recorded with samply
 #   bench.sh chkprof TAG ARGS...    as check, recorded with samply
@@ -13,9 +14,9 @@
 #          the build directories of the workloads (OUT/work/TAG) go (default: _bench)
 #
 # The runs use the nix environment of the checkout (.nix/env-exec, through cachix
-# watch-exec metarocq when cachix is installed), from a clean environment, with the
-# MetaRocq and CertiRocq installed in BUILD (the composed build) as the only ones on the
-# load paths, and a 64 MB stack.
+# watch-exec metarocq when cachix is installed), with its MetaRocq, from a clean
+# environment, with the CertiRocq installed in BUILD as the only one on the load paths,
+# and a 64 MB stack.
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 HERE=$ROOT/tests/benchmarks
@@ -40,7 +41,7 @@ in_env() {
   /usr/bin/env -i HOME="$HOME" USER="$USER" LC_ALL=C PATH="$nix_dir:/usr/bin:/bin" \
     ${OCAMLRUNPARAM:+OCAMLRUNPARAM=$OCAMLRUNPARAM} \
     "${watch[@]}" "$ROOT/.nix/env-exec" bash -c '
-filt() { printf "%s" "$1" | tr ":" "\n" | grep -v "_build/install" | grep -iv metarocq | paste -sd: -; }
+filt() { printf "%s" "$1" | tr ":" "\n" | grep -v "_build/install" | paste -sd: -; }
 export COQPATH=$(filt "$COQPATH")
 export ROCQPATH='"$BUILD"'/install/default/lib/coq/user-contrib:$(filt "$ROCQPATH")
 export OCAMLPATH='"$BUILD"'/install/default/lib:$(filt "$OCAMLPATH")
@@ -56,11 +57,14 @@ checked() { grep -o 'Environment is well-formed ([^)]*)\|^[0-9]* of the [0-9]* d
 case $mode in
 self|prof)
   W=$1; d=$OUT/work/$TAG
-  rm -rf "$d"; mkdir -p "$d/$W"; cp "$HERE/workloads/$W.v" "$d/"
-  if [ $mode = self ]; then run="/usr/bin/time -l rocq c $W.v"
-  else run="$samply record --save-only --unstable-presymbolicate -o $OUT/profiles/$TAG.json.gz -- rocq c $W.v"; fi
+  opts=$(awk -v w="$W" '$1 == w { $1 = ""; print }' "$HERE/workloads.txt")
+  [ -n "$opts" ] || { echo "$W: no such workload in workloads.txt"; exit 2; }
+  rm -rf "$d"; mkdir -p "$d/$W"
+  emit="certirocq emit -v --time $opts -d $d/$W CertiRocq.CertiRocqC.Compiler.CertiRocqC certirocqc"
+  if [ $mode = self ]; then run="/usr/bin/time -l $emit"
+  else run="export CERTIROCQ_LARGE_STACK=1; $samply record --save-only --unstable-presymbolicate -o $OUT/profiles/$TAG.json.gz -- $emit"; fi
   (cd "$d" && in_env "$run") > "$log" 2>&1 || { echo "$TAG: failed, see $log"; exit 1; }
-  echo "$TAG: compile $(field 'Time taken [0-9.]*' 3) command $(field 'Finished transaction in [0-9.]*' 4)" \
+  echo "$TAG: compile $(field 'Time taken [0-9.]*' 3) command $(field 'certirocq: compiled [^ ]* in [0-9.]*' 5)" \
     "$( [ $mode = self ] && echo "real $(grep ' real' "$log" | awk '{print $1}') peak $(peak)")" \
     "md5 $(cat "$d/$W"/*.c "$d/$W"/*.h 2>/dev/null | md5 -q)";;
 check|chkprof)

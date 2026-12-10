@@ -5,8 +5,8 @@ usage: summarize.py OUT LABEL
 
 Reads OUT/runs/LABEL-NAME-I.log and writes, in OUT/csv:
   LABEL-runs.csv        per run NAME: median, min and max time (s), runs, peak memory (GB),
-                        instructions (billions); the compile command (Finished transaction)
-                        for the self-compiles, the checker (Time taken) for the checks
+                        instructions (billions); the compilation (certirocq emit --time,
+                        without loading the library) for the self-compiles, the checker (Time taken) for the checks
   LABEL-ext_phases.csv  the phases of the extracted compiler at -O 1 (ext_O1)
   LABEL-anf_passes.csv  its λANF passes (ext_O1_anf, compiled with --time-anf)
 """
@@ -20,7 +20,9 @@ STAGES = ('LambdaBoxEAst', 'LambdaANF ANF', 'LambdaANF Pipeline', 'Codegen')
 def grab(log):
     t = open(log).read()
     d = {}
-    m = re.findall(r'Finished transaction in ([0-9.]+)', t); d['command'] = float(m[-1]) if m else None
+    # certirocq emit --time (Finished transaction: the Time of the former .v workloads)
+    m = re.findall(r'(?:certirocq: compiled \S+ in|Finished transaction in) ([0-9.]+)', t)
+    d['command'] = float(m[-1]) if m else None
     m = re.findall(r'Time taken ([0-9.]+)', t); d['checker'] = float(m[-1]) if m else None
     m = re.search(r'([0-9.,]+) real', t); d['real'] = num(m[1]) if m else None
     m = re.search(r'([0-9]+)\s+instructions retired', t); d['instr'] = int(m[1]) / 1e9 if m else None
