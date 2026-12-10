@@ -410,21 +410,23 @@ Section Guard.
       - cbn; intros ? ->. destruct prf0 as [[? wtt]]. eexists; apply wtt.
   Qed.
 
-  (** [ErasureCorrectness.lbox_eta_tail_app] *)
-  Lemma lbox_eta_tail_app_g econf (Σ : global_env_ext_map) t u
+  (** The erasure and eta-expansion of an application [tApp t u] is the application of those
+      of [t] and [u], in an extension of their environments ([lbox_eta_tail_app_g] before the
+      λ□ pipeline). *)
+  Lemma lbox_eta_app_g (Σ : global_env_ext_map) t u
     (pa : pre erase_transform_noeta (Σ, tApp t u))
     (pt : pre erase_transform_noeta (Σ, t))
-    (pu : pre erase_transform_noeta (Σ, u)) a2 a3 b2 b3 c2 c3 :
+    (pu : pre erase_transform_noeta (Σ, u)) a2 b2 c2 :
     ~ ∥ isErasable Σ [] (tApp t u) ∥ ->
     PCUICEtaExpand.expanded Σ [] t ->
-    let trapp := transform (verified_lambdabox_pipeline econf)
-      (transform lambdabox_eta_expand_transform (transform erase_transform_noeta (Σ, tApp t u) pa) a2) a3 in
-    let trt := transform (verified_lambdabox_pipeline econf)
-      (transform lambdabox_eta_expand_transform (transform erase_transform_noeta (Σ, t) pt) b2) b3 in
-    let tru := transform (verified_lambdabox_pipeline econf)
-      (transform lambdabox_eta_expand_transform (transform erase_transform_noeta (Σ, u) pu) c2) c3 in
-    (EGlobalEnv.extends trt.1 trapp.1 /\ EGlobalEnv.extends tru.1 trapp.1) /\
-    trapp = (trapp.1, EAst.tApp trt.2 tru.2).
+    let F := transform lambdabox_eta_expand_transform
+      (transform erase_transform_noeta (Σ, tApp t u) pa) a2 in
+    let Ft := transform lambdabox_eta_expand_transform
+      (transform erase_transform_noeta (Σ, t) pt) b2 in
+    let Fu := transform lambdabox_eta_expand_transform
+      (transform erase_transform_noeta (Σ, u) pu) c2 in
+    [/\ EGlobalEnv.extends Ft.1 F.1, EGlobalEnv.extends Fu.1 F.1,
+      EEtaExpandedFix.isEtaExp F.1 [] Ft.2 & F = (F.1, EAst.tApp Ft.2 Fu.2)].
   Proof.
     intros ner expt; cbv zeta.
     destruct (erase_noeta_eta_app_g Σ t u pa ner expt) as [pt' [pu' H]]. cbv zeta in H.
@@ -464,16 +466,50 @@ Section Guard.
     { rewrite eqt equ. rewrite {1}eqF eqF'. f_equal; try now rewrite eqF. }
     have wfF : wf_glob (efl := EWellformed.all_env_flags) F.1.
     { have [[wfF _] _] := correctness lambdabox_eta_expand_transform E a2. exact wfF. }
-    clear eqF eqF' eqt equ a2' prt pru.
+    split => //.
+    eapply (EEtaExpandedFix.isEtaExp_extends (efl := EWellformed.all_env_flags)); [exact extFt'|exact wfF|exact etaFt].
+  Qed.
+
+  (** The λ□ pipeline maps an application [F] of [Ft.2] to [Fu.2], in an extension of the
+      environments of [Ft] and [Fu], to the application of their images. *)
+  Lemma lbox_tail_app_g econf (F Ft Fu : EProgram.eprogram_env) a3 b3 c3 :
+    EGlobalEnv.extends Ft.1 F.1 -> EGlobalEnv.extends Fu.1 F.1 ->
+    EEtaExpandedFix.isEtaExp F.1 [] Ft.2 -> F = (F.1, EAst.tApp Ft.2 Fu.2) ->
+    let trapp := transform (verified_lambdabox_pipeline econf) F a3 in
+    let trt := transform (verified_lambdabox_pipeline econf) Ft b3 in
+    let tru := transform (verified_lambdabox_pipeline econf) Fu c3 in
+    (EGlobalEnv.extends trt.1 trapp.1 /\ EGlobalEnv.extends tru.1 trapp.1) /\
+    trapp = (trapp.1, EAst.tApp trt.2 tru.2).
+  Proof.
+    move=> extFt' extFu' etaFt' eqFapp; cbv zeta.
     destruct (transform_pre_rewrite (verified_lambdabox_pipeline econf) _ _ a3 eqFapp) as [a3' eqG].
-    have etaFt' : EEtaExpandedFix.isEtaExp F.1 [] Ft.2.
-    { eapply (EEtaExpandedFix.isEtaExp_extends (efl := EWellformed.all_env_flags)); [exact extFt'|exact wfF|exact etaFt]. }
     destruct (transform_lambda_box_eta_app F.1 Ft.2 Fu.2 a3' econf etaFt') as [q [q' eqG']].
     split.
     - split; eapply verified_lambdabox_pipeline_extends; tea.
     - rewrite {1}eqG eqG'. f_equal.
       + now rewrite eqG.
       + f_equal; symmetry; eapply transform_lambdabox_pres_term; split => //; first [exact extFt'|exact extFu'].
+  Qed.
+
+  (** [ErasureCorrectness.lbox_eta_tail_app] *)
+  Lemma lbox_eta_tail_app_g econf (Σ : global_env_ext_map) t u
+    (pa : pre erase_transform_noeta (Σ, tApp t u))
+    (pt : pre erase_transform_noeta (Σ, t))
+    (pu : pre erase_transform_noeta (Σ, u)) a2 a3 b2 b3 c2 c3 :
+    ~ ∥ isErasable Σ [] (tApp t u) ∥ ->
+    PCUICEtaExpand.expanded Σ [] t ->
+    let trapp := transform (verified_lambdabox_pipeline econf)
+      (transform lambdabox_eta_expand_transform (transform erase_transform_noeta (Σ, tApp t u) pa) a2) a3 in
+    let trt := transform (verified_lambdabox_pipeline econf)
+      (transform lambdabox_eta_expand_transform (transform erase_transform_noeta (Σ, t) pt) b2) b3 in
+    let tru := transform (verified_lambdabox_pipeline econf)
+      (transform lambdabox_eta_expand_transform (transform erase_transform_noeta (Σ, u) pu) c2) c3 in
+    (EGlobalEnv.extends trt.1 trapp.1 /\ EGlobalEnv.extends tru.1 trapp.1) /\
+    trapp = (trapp.1, EAst.tApp trt.2 tru.2).
+  Proof.
+    intros ner expt.
+    have [extFt' extFu' etaFt' eqFapp] := lbox_eta_app_g Σ t u pa pt pu a2 b2 c2 ner expt.
+    exact (lbox_tail_app_g econf _ _ _ a3 b3 c3 extFt' extFu' etaFt' eqFapp).
   Qed.
 
   (** [ErasureCorrectness.lbox_eta_erasure_pipeline_extends_app_gen] *)

@@ -1055,14 +1055,17 @@ let fo_input_warnings env sigma (a : EConstr.types) : Pp.t list =
     [compile_fo_io] (its [main] reads stdin) and links it with the collector only. *)
 let compile_io ~opaque_access (opts : options) (gr : Names.GlobRef.t) : unit =
   (* The erasure options of certirocq_fo_io: untyped erasure, and no remapping of inductive
-     types, to constants or to other inductive types. The extracted pipeline checks them again. *)
+     types to constants. The extracted pipeline checks them again. *)
   if opts.typed_erasure || opts.unverified_remappings then
     CErrors.user_err Pp.(str "CompileIO: typed erasure and the remappings of inductive types are " ++
       str "outside of the theorem certirocq_fo_io.");
-  (* The global [CertiRocq Extract Inductives] registrations (e.g. bool of Loader.v) and
-     [CertiRocq Unbox Constructors] registrations (e.g. IntLevels.Small of vochk.v) are
-     ignored: the theorem needs an empty inductives mapping and no unboxed constructors. *)
-  let opts = { opts with typed_erasure = false; unverified_remappings = false; inductives_mapping = [];
+  (* The [CertiRocq Extract Inductives] registrations (e.g. bool of Loader.v) reorder the
+     constructors, which certirocq_fo_io covers when the mapping is well-formed: as for
+     [compile], that is a hypothesis of the theorem, not checked here. The global [CertiRocq Extract Inductive To
+     Constants] and [CertiRocq Unbox Constructors] registrations (e.g. IntLevels.Small of
+     vochk.v) are ignored: the theorem needs no remapping to constants and no unboxed
+     constructors. *)
+  let opts = { opts with typed_erasure = false; unverified_remappings = false;
                          extracted_inductives = [] } in
   let debug = opts.debug in
   (* Compile [fun x : A => let _ := Byte.to_bits in let _ := c_1 in ... f x]: the [let]s keep

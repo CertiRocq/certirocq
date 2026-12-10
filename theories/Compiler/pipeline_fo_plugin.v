@@ -115,50 +115,51 @@ Definition fo_io_hyp_checks (p : Ast.Env.program) : pipelineM unit :=
   o <- get_options ;;
   if negb (options_check (erasure_config o)) then
     failwith "CompileIO: needs untyped erasure without unsafe passes"
-  else match inductives_mapping o with
-  | _ :: _ => failwith "CompileIO: needs an empty inductives mapping"
+  else match unboxed_ctors o with
+  | _ :: _ => failwith "CompileIO: does not support unboxed constructors"
   | [] =>
-    match unboxed_ctors o with
-    | _ :: _ => failwith "CompileIO: does not support unboxed constructors"
-    | [] =>
     if negb (axiom_free_b p.1) then failwith "CompileIO: the program depends on axioms"
     else if negb (expanded_check p) then
       failwith "CompileIO: the main term is not eta-expanded"
     else ret tt
-    end
   end.
 
 Section GuardPlugin.
 Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
 #[local] Remove Hints Erasure.fake_guard_impl : typeclass_instances.
 
-Definition compile_fo_io_verified (p : Ast.Env.program)
+Definition compile_fo_io_verified (o : Options) (p : Ast.Env.program)
   (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+  (hmap : is_true (Erasure.wf_template_inductives_mapping (fst p) o.(inductives_mapping)))
   : pipelineM (name_env * Clight.program) :=
   match fo_arrow_types p with
   | Some (A, B) =>
     fo_io_hyp_checks p ;;
-    r <- CertiRocq_pipeline_fo next_id A B p hwt ;;
+    r <- CertiRocq_pipeline_fo o next_id A B p hwt hmap ;;
     compile_fo_io_after r
   | None => failwith "CompileIO expects a constant of type A -> B (B not depending on the argument)"
   end.
 
-(** The verified compiler, for a typing proof [hwt] of [p] (see [compile_io_correct.v]) *)
+(** The verified compiler, for a typing proof [hwt] of [p] and a proof [hmap] that the
+    inductives mapping of [opts] is well-formed (see [compile_io_correct.v]) *)
 Definition compile_fo_io_wt (opts : Options) (p : Ast.Env.program)
   (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+  (hmap : is_true (Erasure.wf_template_inductives_mapping (fst p) opts.(inductives_mapping)))
   : error (name_env * Clight.program) * string :=
-  run_pipeline _ _ opts p (fun _ => compile_fo_io_verified p hwt).
+  run_pipeline _ _ opts p (fun _ => compile_fo_io_verified opts p hwt hmap).
 End GuardPlugin.
 
 (** ** Entry point: typing from [assume_that_we_only_erase_on_welltyped_programs],
     guard [fake_guard_impl] *)
 
 Definition compile_fo_io (opts : Options) (p : Ast.Env.program)
+  (hmap : is_true (Erasure.wf_template_inductives_mapping (fst p) opts.(inductives_mapping)))
   : error (name_env * Clight.program) * string :=
   @compile_fo_io_wt Erasure.fake_guard_impl opts p
-    (@Erasure.assume_that_we_only_erase_on_welltyped_programs config.extraction_checker_flags p).
+    (@Erasure.assume_that_we_only_erase_on_welltyped_programs config.extraction_checker_flags p)
+    hmap.
 
 (** The plugin runs [compile_fo_io_wt] (proof irrelevance; uses the axiom). *)
-Lemma compile_fo_io_eq opts p hwt :
-  compile_fo_io opts p = @compile_fo_io_wt Erasure.fake_guard_impl opts p hwt.
+Lemma compile_fo_io_eq opts p hwt hmap :
+  compile_fo_io opts p hmap = @compile_fo_io_wt Erasure.fake_guard_impl opts p hwt hmap.
 Proof. unfold compile_fo_io. f_equal. apply ProofIrrelevance.proof_irrelevance. Qed.

@@ -10,6 +10,7 @@ From MetaRocq.Template Require Ast WcbvEval Typing TemplateProgram.
 From MetaRocq.PCUIC Require PCUICAst PCUICAstUtils.
 From MetaRocq.TemplatePCUIC Require TemplateToPCUIC.
 From MetaRocq.Erasure Require Import EAst EWellformed EProgram.
+From MetaRocq.Erasure Require EReorderCstrs.
 From MetaRocq.ErasurePlugin Require ErasureCorrectness ErasureFirstorder.
 From MetaRocq.ErasurePlugin Require Import Erasure.
 From CertiRocq.LambdaBox_to_LambdaANF Require Import common fuel_sem anf_convert_env anf_correct
@@ -66,6 +67,40 @@ Proof.
   - by rewrite hs hb -IH.
 Qed.
 
+(** The inductive mapping keeps the constructors of bytestrings in place: then it does
+    not change their erased values. *)
+Definition string_mapping_id (m : inductives_mapping) : Prop :=
+  (forall c, EReorderCstrs.lookup_constructor_ordinal m byte_ind c = c) /\
+  (forall c, EReorderCstrs.lookup_constructor_ordinal m string_ind c = c).
+
+Lemma string_mapping_id_none m :
+  EReorderCstrs.lookup_inductive_assoc m byte_ind = None ->
+  EReorderCstrs.lookup_inductive_assoc m string_ind = None ->
+  string_mapping_id m.
+Proof.
+  rewrite /string_mapping_id /EReorderCstrs.lookup_constructor_ordinal
+    /EReorderCstrs.lookup_constructor_mapping => hb hs.
+  by rewrite hb hs.
+Qed.
+
+Lemma reorder_e_of_string m s :
+  string_mapping_id m -> EReorderCstrs.reorder m (e_of_string s) = e_of_string s.
+Proof.
+  move=> [hb hs]. elim: s => [|b s IH] /=.
+  - by rewrite /EReorderCstrs.reorder /= hs.
+  - rewrite /EReorderCstrs.reorder /= -/(EReorderCstrs.reorder m) IH hs hb. reflexivity.
+Qed.
+
+(** The term of the conclusion of [CertiRocq_pipeline_firstorder] on a string value. *)
+Lemma compile_value_box_mapping_string p m s :
+  string_env p -> string_mapping_id m ->
+  ErasureFirstorder.compile_value_box_mapping m (pcuic_env p) (pcuic_term p (tm_of_string s)) =
+    e_of_string s.
+Proof.
+  move=> henv hm. rewrite /ErasureFirstorder.compile_value_box_mapping compile_value_box_string //.
+  exact: reorder_e_of_string.
+Qed.
+
 (** ** Erased to LambdaANF *)
 
 (** Tags of the constructors in the tag map (to be discharged by the tag-layout proof). *)
@@ -120,7 +155,7 @@ Corollary CertiRocq_pipeline_string (next_id : positive) (dbg : bool) (o : Optio
   wf_eprogram (certirocq_flags env_flags) (erased_program o p hwt hmap) ->
   enable_typed_erasure (erasure_config o) = false ->
   inductives_extraction (enable_unsafe (erasure_config o)) = false ->
-  Pipeline_utils.inductives_mapping o = [] ->
+  string_mapping_id (Pipeline_utils.inductives_mapping o) ->
   ErasureFirstorder.axiom_free p.1 ->
   ∥ @Typing.typing config.extraction_checker_flags (Ast.Env.empty_ext p.1) [] p.2
       (Ast.tInd string_ind u) ∥ ->
@@ -136,12 +171,12 @@ Corollary CertiRocq_pipeline_string (next_id : positive) (dbg : bool) (o : Optio
         @bstep_fuel (anf_cenv r) nat fuel_res (nat * nat) trace_res (anf_env r) (anf_exp r) c
           (Res (string_val tE tS tb s)) t.
 Proof.
-  move=> hdirect hwf htyped hunsafe himap hax hty hfo henv htags.
+  move=> hdirect hwf htyped hunsafe hsm hax hty hfo henv htags.
   have [r [w' [hrun hcorr]]] := CertiRocq_pipeline_firstorder next_id dbg o p w string_ind u [] hwt hmap
-    hdirect hwf htyped hunsafe himap hax hty hfo.
+    hdirect hwf htyped hunsafe hax hty hfo.
   exists r, w'. split => // s hev.
   have [v_tgt [c [t [hbs hv]]]] := hcorr _ hev.
-  rewrite compile_value_box_string // in hv.
+  rewrite compile_value_box_mapping_string // in hv.
   rewrite -(fo_value_ref_string _ _ _ _ _ _ _ htags hv). by exists c, t.
 Qed.
 

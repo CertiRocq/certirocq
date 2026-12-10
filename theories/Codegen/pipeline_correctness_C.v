@@ -20,7 +20,7 @@ From CertiRocq Require Import metarocq_pipeline pipeline pipeline_correctness.
 From CertiRocq.Codegen Require Import toplevel LambdaANF_to_C LambdaANF_to_C_rel
   toplevel_theorems.
 From CertiRocq.LambdaBox_to_LambdaANF Require Import common anf_convert_env anf_cenv.
-From CertiRocq Require Import erasure_inductives erasure_values.
+From CertiRocq Require Import erasure_inductives erasure_values template_reorder.
 
 Import ListNotations.
 
@@ -231,8 +231,6 @@ Definition verified_options (o : Options) : Prop :=
   direct o = true /\
   (* No constants implemented in C *)
   Pipeline_utils.prims o = [] /\
-  (* No [Extract Inductive] *)
-  Pipeline_utils.inductives_mapping o = [] /\
   (* The untyped erasure, without the unsafe passes *)
   enable_typed_erasure (erasure_config o) = false /\
   inductives_extraction (enable_unsafe (erasure_config o)) = false /\
@@ -313,10 +311,10 @@ Proof.
       first [exact hl' | case: eqb_spec => [heq|_]; [contradiction|exact hl']].
 Qed.
 
-Lemma ctor_arities_erased (p : Ast.Env.program) Σe ind mdecl :
-  (forall kn sh, erased_shape Σe kn = Some sh -> template_shape p.1 kn = Some sh) ->
+Lemma ctor_arities_erased (Σ0 : Ast.Env.global_env) Σe ind mdecl :
+  (forall kn sh, erased_shape Σe kn = Some sh -> template_shape Σ0 kn = Some sh) ->
   EGlobalEnv.lookup_env Σe (inductive_mind ind) = Some (EAst.InductiveDecl mdecl) ->
-  ctor_arities p.1 ind = match nth_error (EAst.ind_bodies mdecl) (inductive_ind ind) with
+  ctor_arities Σ0 ind = match nth_error (EAst.ind_bodies mdecl) (inductive_ind ind) with
                          | Some b => map EAst.cstr_nargs (EAst.ind_ctors b)
                          | None => []
                          end.
@@ -463,25 +461,25 @@ Proof.
 Qed.
 
 (* The C value of the value of the erased program is the layout of the Rocq value [v] *)
-Lemma vrel_layout {efl : EEnvFlags} (p : Ast.Env.program) Σe cenv ge h m :
-  (forall kn sh, erased_shape Σe kn = Some sh -> template_shape p.1 kn = Some sh) ->
+Lemma vrel_layout {efl : EEnvFlags} (Σ0 : Ast.Env.global_env) Σe cenv ge h m :
+  (forall kn sh, erased_shape Σe kn = Some sh -> template_shape Σ0 kn = Some sh) ->
   wf_glob Σe ->
   cenv_extends (top_cenv default_ctor_tag default_ind_tag (inductive_env_east Σe)) cenv ->
-  forall v t, vrel p.1 (form_unboxed p.1) (headed head_fun) v t ->
+  forall v t, vrel Σ0 (form_unboxed Σ0) (headed head_fun) v t ->
   forall v_tgt w,
     obs_val (top_tgm default_ctor_tag default_ind_tag (inductive_env_east Σe)) t v_tgt ->
     repr_val cenv (M.empty unit) ge (fun _ _ => True) h m v_tgt w ->
-    layout p.1 ge m v w.
+    layout Σ0 ge m v w.
 Proof.
   intros hshape hwfg hext.
-  apply (vrel_ind' p.1 (form_unboxed p.1) (headed head_fun) (fun v t => forall v_tgt w,
+  apply (vrel_ind' Σ0 (form_unboxed Σ0) (headed head_fun) (fun v t => forall v_tgt w,
     obs_val (top_tgm default_ctor_tag default_ind_tag (inductive_env_east Σe)) t v_tgt ->
-    repr_val cenv (M.empty unit) ge (fun _ _ => True) h m v_tgt w -> layout p.1 ge m v w)).
+    repr_val cenv (M.empty unit) ge (fun _ _ => True) h m v_tgt w -> layout Σ0 ge m v w)).
   - (* A constructor of a data type *)
     intros ind c u params args ts t hd ha hargs IH hf v_tgt w hobs hrepr.
     have hlen := Forall2_length hargs.
     destruct hf as [[h1 ->] | [hn1 ->]];
-      change (ind_arities p.1 ind) with (ctor_arities p.1 ind) in *.
+      change (ind_arities Σ0 ind) with (ctor_arities Σ0 ind) in *.
     + (* Unboxed: the C value is that of the argument *)
       rewrite h1 in ha.
       destruct args as [|a [|]]; cbn in hlen; try discriminate.
@@ -501,7 +499,7 @@ Proof.
       destruct (nth_error (EAst.ind_bodies mdecl) (inductive_ind ind)) as [b|] eqn:hb;
         [|discriminate].
       injection hity as <-. rewrite ityp_arities_ibody in hk hord.
-      have harities : ctor_arities p.1 ind = map EAst.cstr_nargs (EAst.ind_ctors b).
+      have harities : ctor_arities Σ0 ind = map EAst.cstr_nargs (EAst.ind_ctors b).
       { rewrite (ctor_arities_erased _ _ _ _ hshape hlook) hb. reflexivity. }
       rewrite harities in ha. rewrite ha in hk. injection hk as <-.
       destruct (repr_val_constr_inv _ _ _ _ _ _ _ _ _ hrepr)
@@ -512,7 +510,7 @@ Proof.
         destruct (ctor_rep_of_info _ _ _ _ hinfo hrep) as [[ha0 [= ->]] | [_ ?]]; [|discriminate].
         destruct args; [|cbn in hlen, hlenv; lia]. rewrite app_nil_r.
         have -> : constant_value (Z.of_N (ctor_ordinal info)) =
-                  (2 * constants_before p.1 ind c + 1)%Z.
+                  (2 * constants_before Σ0 ind c + 1)%Z.
         { rewrite /constant_value hord /constants_before harities /ordinal_after Nat.eqb_refl.
           cbv beta iota. lia. }
         apply layout_constant; [exact hd|]. rewrite harities. exact ha.
@@ -556,7 +554,9 @@ Qed.
 (** ** The theorem *)
 
 (* For a Rocq program [p] that computes a value [v], the C function [body] returns the layout
-   of [v], unless the collector aborts the program *)
+   of [v], unless the collector aborts the program. The constructors of [v] and of the
+   environment are reordered by the inductive mapping of the options ([Extract Inductive]),
+   as the C program numbers them ([reorder_term], [reorder_genv]). *)
 Theorem CertiRocq_C_correct (o : Options) (p : Ast.Env.program) (pc : Clight.program)
     gc_inv tb tofs h m v
     (* [p] is well-typed *)
@@ -574,11 +574,12 @@ Theorem CertiRocq_C_correct (o : Options) (p : Ast.Env.program) (pc : Clight.pro
   (* [p] evaluates to [v] *)
   TemplateProgram.eval_template_program p v ->
   (* [body] returns the layout of [v], or the collector aborts the program *)
+  let im := Pipeline_utils.inductives_mapping o in
   (exists w m', call_evaluates pc bodyId [Vptr tb (Ptrofs.repr tofs)] m w m' /\
-                layout p.1 (globalenv pc) m' v w) \/
+                layout (reorder_genv im p.1) (globalenv pc) m' (reorder_term im v) w) \/
   collector_aborts_in pc bodyId [Vptr tb (Ptrofs.repr tofs)] m.
 Proof.
-  intros [hdirect [hprims [himap [htyped [hunsafe hunbox]]]]] hC hgc hptr htinfo hev.
+  intros [hdirect [hprims [htyped [hunsafe hunbox]]]] hC hgc hptr htinfo hev im.
   move: hC. rewrite /C_program.
   destruct (pipeline.compile o p hwt hmap) as [[msg|[[names header] prog]] log] eqn:hcomp;
     [intros [=]|].
@@ -595,11 +596,12 @@ Proof.
               prog hdirect (Pos.le_refl _) hrun hcl hmk v hev)
     as (v_er & v_tgt & _ & hev_er & hobs & [(w0 & m' & hcall & h' & hrepr) | habort]).
   - left. exists w0, m'. split; [exact hcall|].
-    destruct (erased_value o p hwt hmap v htyped hunsafe himap hev) as (v_e & hev_e & hrel).
+    destruct (erased_value o p hwt hmap v htyped hunsafe hev) as (v_e & hev_e & hrel).
     destruct hev_er as [hev_er], hev_e as [hev_e].
     have heq := EWcbvEval.eval_deterministic hev_er hev_e. subst v_e.
-    exact (vrel_layout p (erased_program o p hwt hmap).1 (anf_cenv r) (globalenv pc') h' m'
-             (fun kn sh => erased_program_shape o p hwt hmap kn sh htyped hunsafe himap)
-             (proj1 hwf) hcenv v v_er hrel v_tgt w0 hobs hrepr).
+    exact (vrel_layout (reorder_genv im p.1) (erased_program o p hwt hmap).1 (anf_cenv r)
+             (globalenv pc') h' m'
+             (fun kn sh => erased_program_shape o p hwt hmap kn sh htyped hunsafe)
+             (proj1 hwf) hcenv _ v_er hrel v_tgt w0 hobs hrepr).
   - right. exact habort.
 Qed.

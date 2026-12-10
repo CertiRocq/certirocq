@@ -22,7 +22,7 @@ From CertiRocq.Codegen Require Import Behaviors_determ Harness Harness_correct H
 From CertiRocq.Compiler Require Import pipeline_correctness_Asm.
 From CertiRocq Require Import metarocq_pipeline pipeline pipeline_correctness.
 From CertiRocq.Compiler Require Import fo_sig fo_table fo_print fo_gen fo_sorted_gen erasure_app_fo
-  pipeline_fun pipeline_fo_io fo_io_checks pipeline_fo_plugin.
+  pipeline_fun pipeline_fo_io fo_io_checks pipeline_fo_plugin fo_sig_reorder.
 Import ListNotations MonadNotation.
 
 Local Open Scope bs_scope.
@@ -84,6 +84,27 @@ Proof.
   elim: hP hx => //= J a l' args' hJ _ IH [<-|hx]; [exact: hJ|exact: IH].
 Qed.
 
+Lemma is_box_reorder m t : is_box (EReorderCstrs.reorder m t) = is_box t.
+Proof. by case: t. Qed.
+
+(** [fo_of_value_tree] for the trees reordered by an inductive mapping [m], in an environment
+    declaring the reordered table: the names are those of the original trees. *)
+Lemma fo_of_value_tree_reorder Σ m sig nm :
+  sig_declared Σ (reorder_sig m sig) -> sig_mapping_wf m sig ->
+  (forall ind c fc, sig_ctor sig ind c = Some fc -> nm (key_ind ind) c = fc.(fc_name)) ->
+  forall k t, fo_sorted_gen sig k t -> fo_of_value Σ (EReorderCstrs.reorder m t) = fo_of_tree nm t.
+Proof.
+  move=> hd hwf hnm. apply: fo_sorted_gen_elim => // ind c args fc hc _ hP.
+  have hc' : sig_ctor (reorder_sig m sig) ind
+      (EReorderCstrs.lookup_constructor_ordinal m (key_ind ind) c) = Some fc.
+  { by rewrite sig_ctor_reorder. }
+  rewrite reorder_construct (fo_of_value_con_gen _ _ _ _ _ _ hd hc') fo_of_tree_tConstruct
+    (hnm _ _ _ hc).
+  f_equal. rewrite /fo_of_args. move: hP. generalize (fc_args fc) => l hP.
+  elim: hP => //= J x l' args' hJ _ IH.
+  rewrite is_box_reorder. case: (is_box x) => //=. by rewrite hJ IH.
+Qed.
+
 (** The table's names are those of the Template environment *)
 Lemma template_ctor_name_sig {cf : checker_flags} (p : Ast.Env.program) sig ind c fc :
   Typing.wf p.1 -> PCUICTyping.wf (pcuic_env p) ->
@@ -103,14 +124,14 @@ Qed.
 
 Lemma fo_io_hyp_checks_inv p o w u w' :
   compM.runState (fo_io_hyp_checks p) o w = (compM.Ret u, w') ->
-  options_check (erasure_config o) /\ inductives_mapping o = [] /\ unboxed_ctors o = [] /\
+  options_check (erasure_config o) /\ unboxed_ctors o = [] /\
   axiom_free_b p.1 /\ expanded_check p.
 Proof.
   rewrite /fo_io_hyp_checks.
   cbv beta iota zeta delta [Monad.bind Monad.ret compM.MonadErrorT compM.MonadState compM.ask
     compM.get compM.put compM.failwith Pipeline_utils.ret compM.runState compM.compM compM.errorT
     get_options failwith].
-  case: options_check => //=. case: inductives_mapping => //=. case: unboxed_ctors => //=.
+  case: options_check => //=. case: unboxed_ctors => //=.
   case: axiom_free_b => //=. by case: expanded_check.
 Qed.
 
@@ -140,24 +161,24 @@ Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
 
 #[local] Arguments erased_wt : simpl never.
 
-Lemma compile_fo_io_inv o p hwt nenv pc :
-  fst (compile_fo_io_wt o p hwt) = compM.Ret (nenv, pc) ->
+Lemma compile_fo_io_inv o p hwt hmap nenv pc :
+  fst (compile_fo_io_wt o p hwt hmap) = compM.Ret (nenv, pc) ->
   exists A B w w' r, fo_arrow_types p = Some (A, B) /\
-    options_check (erasure_config o) /\ inductives_mapping o = [] /\
+    options_check (erasure_config o) /\
     axiom_free_b p.1 /\ expanded_check p /\
-    compM.runState (CertiRocq_pipeline_fo next_id A B p hwt) o w = (compM.Ret r, w') /\
+    compM.runState (CertiRocq_pipeline_fo o next_id A B p hwt hmap) o w = (compM.Ret r, w') /\
     exists w'', compM.runState (compile_fo_io_after r) o w' = (compM.Ret (nenv, pc), w'').
 Proof.
   rewrite /compile_fo_io_wt /run_pipeline /compile_fo_io_verified.
   case har: fo_arrow_types => [[A B]|]; last by cbn.
   rewrite (runState_bind (fo_io_hyp_checks p)).
   case hh: (compM.runState (fo_io_hyp_checks p) _ _) => [[e|u] w1] //=.
-  have [hopt [hmap [hunbox [hax hexp]]]] := fo_io_hyp_checks_inv _ _ _ _ _ hh.
-  rewrite (runState_bind (CertiRocq_pipeline_fo next_id A B p hwt)).
-  destruct (compM.runState (CertiRocq_pipeline_fo next_id A B p hwt) o w1) as [[e|r] w3] eqn:hr;
+  have [hopt [hunbox [hax hexp]]] := fo_io_hyp_checks_inv _ _ _ _ _ hh.
+  rewrite (runState_bind (CertiRocq_pipeline_fo o next_id A B p hwt hmap)).
+  destruct (compM.runState (CertiRocq_pipeline_fo o next_id A B p hwt hmap) o w1) as [[e|r] w3] eqn:hr;
     cbv beta iota zeta; first by move=> h; discriminate h.
   destruct (compM.runState (compile_fo_io_after r) o w3) as [x w4] eqn:ha. cbv beta iota zeta => hx. cbn [fst] in hx.
-  subst x. exists A, B, w1, w3, r. do 6 (split; first by []). by exists w4.
+  subst x. exists A, B, w1, w3, r. do 5 (split; first by []). by exists w4.
 Qed.
 
 (** ** The command *)
@@ -167,9 +188,10 @@ Import Ast Ast.Env Typing TemplateProgram.
 
 (** PCUIC-level version of [certirocq_compile_io_clight]: [f a] evaluates to the PCUIC term [v]. *)
 Theorem certirocq_compile_io_clightp (o : Options) (p : Ast.Env.program)
-  (hwt_p : ∥ wt_template_program p ∥) nenv pc :
+  (hwt_p : ∥ wt_template_program p ∥)
+  (hmap : wf_template_inductives_mapping p.1 (inductives_mapping o)) nenv pc :
   let Σ := p.1 in let f := p.2 in
-  fst (compile_fo_io_wt o p hwt_p) = compM.Ret (nenv, pc) ->
+  fst (compile_fo_io_wt o p hwt_p hmap) = compM.Ret (nenv, pc) ->
   exists A B, fo_arrow_types p = Some (A, B) /\
   exists cenv, forall gc_inv, runtime_input_spec cenv (Maps.PTree.empty unit) (globalenv pc) gc_inv ->
   forall a (v : PCUICAst.term),
@@ -187,8 +209,8 @@ Theorem certirocq_compile_io_clightp (o : Options) (p : Ast.Env.program)
   oom_after (in_ints (string_bytes s)) beh.
 Proof.
   intros Σ f; subst Σ f. move=> hok.
-  have [A [B [w [w' [r [har [hopt [hmap [hax [hexp [hrun [w'' hafter]]]]]]]]]]]] :=
-    compile_fo_io_inv _ _ _ _ _ hok.
+  have [A [B [w [w' [r [har [hopt [hax [hexp [hrun [w'' hafter]]]]]]]]]]] :=
+    compile_fo_io_inv _ _ _ _ _ _ hok.
   have [prims [nenv0 [names [header [prog [hnp [hC hmk]]]]]]] :=
     compile_fo_io_after_inv _ _ _ _ _ _ hafter.
   exists A, B; split; first exact: har.
@@ -201,20 +223,28 @@ Proof.
                 (p.1, Ast.tApp p.2 [a]) ∥.
   { case: hty => h. constructor. split; [exact wfe|by exists B]. }
   have wfΣ1 := TemplateToPCUICCorrectness.template_to_pcuic_env_ext _ wfe.
-  have hinv := CertiRocq_pipeline_fo_inv _ _ _ _ _ _ _ _ _ hrun. cbv zeta in hinv.
+  have hinv := CertiRocq_pipeline_fo_inv _ _ _ _ _ _ _ _ _ _ hrun. cbv zeta in hinv.
   destruct hinv as (sg & htab & _ & hchk & _).
-  have [hfo_in [hfo hsound]] := fo_table_spec _ _ _ _ htab.
+  have [hfo_in [hfo [hsound hall]]] := fo_table_spec _ _ _ _ htab.
   move: hchk. rewrite /fo_gen_checks.
   move/andP => [/andP [/andP [/andP [/andP [/andP [hdecl hcl] _] _] hA] hB] _].
   have hnm := template_ctor_name_sig p sg _ _ _ wfe.1 wfΣ1.1 hsound.
-  have e_out : print (fo_of_value (erased_wt o p hwt_p).1 (tree_outp p v)) = print_pvalue p v.
+  have hwfm := sig_mapping_wf_wt p _ sg hwt_p hmap hall.
+  have hcl0 := sig_closed_gen_reorder _ _ hwfm hcl.
+  have e_out : print (fo_of_value (erased_wt o p hwt_p hmap).1
+      (EReorderCstrs.reorder (inductives_mapping o) (tree_outp p v))) = print_pvalue p v.
   { rewrite /print_pvalue. congr print.
-    exact: (fo_of_value_tree _ _ _ hdecl hnm _ _
-      (tree_outp_sorted p a B hwt hty hfo sg hsound hcl hB v hev)). }
-  have e_in : print (fo_of_value (erased_wt o p hwt_p).1 (tree_in p a)) = print_value p a.
+    have hB0 : ssrbool.isSome (sig_lookup sg (fo_key p B)).
+    { rewrite -(isSome_sig_lookup_reorder (inductives_mapping o)). exact: hB. }
+    exact: (fo_of_value_tree_reorder _ _ _ _ hdecl hwfm hnm _ _
+      (pcuic_value_sorted_pf (app_fo p a) B v sg hwt hty hfo hsound hcl0 hB0 hev)). }
+  have e_in : print (fo_of_value (erased_wt o p hwt_p hmap).1
+      (EReorderCstrs.reorder (inductives_mapping o) (tree_in p a))) = print_value p a.
   { rewrite /print_value. congr print.
-    exact: (fo_of_value_tree _ _ _ hdecl hnm _ _
-      (tree_in_sorted p a A hwt_in hty_in hfo_in hval_in sg hsound hcl hA)). }
+    have hA0 : ssrbool.isSome (sig_lookup sg (fo_key p A)).
+    { rewrite -(isSome_sig_lookup_reorder (inductives_mapping o)). exact: hA. }
+    exact: (fo_of_value_tree_reorder _ _ _ _ hdecl hwfm hnm _ _
+      (template_value_sorted_pf (p.1, a) A a sg hwt_in hty_in hfo_in hsound hcl0 hA0 hval_in)). }
   have := certirocq_fo_iop_clight next_id o p A B a v w w' r hwt_p hwt
     (axiom_free_b_sound _ hax) hty hwt_in hty_in hval_in (expanded_check_sound _ hexp) htyped
     hunsafe hmap (Pos.le_refl _) hrun (body_name o) (c_args o) prims nenv0 names header prog pc
@@ -224,9 +254,10 @@ Qed.
 
 (** [certirocq_compile_io_clightp] for the Asm program [tp] produced by CompCert's backend. *)
 Theorem certirocq_compile_io_correctp (o : Options) (p : Ast.Env.program)
-  (hwt_p : ∥ wt_template_program p ∥) nenv pc tp :
+  (hwt_p : ∥ wt_template_program p ∥)
+  (hmap : wf_template_inductives_mapping p.1 (inductives_mapping o)) nenv pc tp :
   let Σ := p.1 in let f := p.2 in
-  fst (compile_fo_io_wt o p hwt_p) = compM.Ret (nenv, pc) ->
+  fst (compile_fo_io_wt o p hwt_p hmap) = compM.Ret (nenv, pc) ->
   transf_clight2_program pc = OK tp ->
   exists A B, fo_arrow_types p = Some (A, B) /\
   exists cenv, forall gc_inv, runtime_input_spec cenv (Maps.PTree.empty unit) (globalenv pc) gc_inv ->
@@ -245,7 +276,7 @@ Theorem certirocq_compile_io_correctp (o : Options) (p : Ast.Env.program)
   oom_after (in_ints (string_bytes s)) beh.
 Proof.
   intros Σ f; subst Σ f. move=> hok htp.
-  have [A [B [har [cenv h]]]] := certirocq_compile_io_clightp o p hwt_p nenv pc hok.
+  have [A [B [har [cenv h]]]] := certirocq_compile_io_clightp o p hwt_p hmap nenv pc hok.
   exists A, B; split; first exact: har.
   exists cenv => gc_inv hspec a v hty_in hval_in hty hev rest hrest.
   have := h gc_inv hspec a v hty_in hval_in hty hev rest hrest. cbv zeta.
@@ -257,11 +288,12 @@ Qed.
     out of memory. *)
 Theorem certirocq_compile_io_clight (o : Options) (p : Ast.Env.program)
   (* [p]: the quoted program, well-typed *)
-  (hwt_p : ∥ wt_template_program p ∥) nenv pc :
+  (hwt_p : ∥ wt_template_program p ∥)
+  (hmap : wf_template_inductives_mapping p.1 (inductives_mapping o)) nenv pc :
   (* [Σ]: its global environment; [f]: its main term, the function to compile *)
   let Σ := p.1 in let f := p.2 in
   (* CompileIO succeeds on [p] and generates the Clight program [pc] *)
-  fst (compile_fo_io_wt o p hwt_p) = compM.Ret (nenv, pc) ->
+  fst (compile_fo_io_wt o p hwt_p hmap) = compM.Ret (nenv, pc) ->
   (* CompileIO determined [f : A -> B] ([A], [B] first-order, constants unfolded) *)
   exists A B, fo_arrow_types p = Some (A, B) /\
   (* for any implementation of the runtime (GC, getchar, putchar) meeting its specification *)
@@ -293,7 +325,7 @@ Theorem certirocq_compile_io_clight (o : Options) (p : Ast.Env.program)
   oom_after (in_ints (string_bytes s)) beh.
 Proof.
   intros Σ f; subst Σ f. move=> hok.
-  have [A [B [har [cenv h]]]] := certirocq_compile_io_clightp o p hwt_p nenv pc hok.
+  have [A [B [har [cenv h]]]] := certirocq_compile_io_clightp o p hwt_p hmap nenv pc hok.
   exists A, B; split; first exact: har.
   exists cenv => gc_inv hspec a v hty_in hval_in hty hev.
   have [hwt_p'] := hwt_p.
@@ -308,11 +340,12 @@ Qed.
     verified backend produces from [pc]. *)
 Theorem certirocq_compile_io_correct (o : Options) (p : Ast.Env.program)
   (* [p]: the quoted program, well-typed *)
-  (hwt_p : ∥ wt_template_program p ∥) nenv pc tp :
+  (hwt_p : ∥ wt_template_program p ∥)
+  (hmap : wf_template_inductives_mapping p.1 (inductives_mapping o)) nenv pc tp :
   (* [Σ]: its global environment; [f]: its main term, the function to compile *)
   let Σ := p.1 in let f := p.2 in
   (* CompileIO succeeds on [p] and generates the Clight program [pc] *)
-  fst (compile_fo_io_wt o p hwt_p) = compM.Ret (nenv, pc) ->
+  fst (compile_fo_io_wt o p hwt_p hmap) = compM.Ret (nenv, pc) ->
   (* CompCert's backend compiles [pc] to the assembly program [tp] *)
   transf_clight2_program pc = OK tp ->
   (* CompileIO determined [f : A -> B] ([A], [B] first-order, constants unfolded) *)
@@ -346,7 +379,7 @@ Theorem certirocq_compile_io_correct (o : Options) (p : Ast.Env.program)
   oom_after (in_ints (string_bytes s)) beh.
 Proof.
   intros Σ f; subst Σ f. move=> hok htp.
-  have [A [B [har [cenv h]]]] := certirocq_compile_io_clight o p hwt_p nenv pc hok.
+  have [A [B [har [cenv h]]]] := certirocq_compile_io_clight o p hwt_p hmap nenv pc hok.
   exists A, B; split; first exact: har.
   exists cenv => gc_inv hspec a v hty_in hval_in hty hev rest hrest.
   have := h gc_inv hspec a v hty_in hval_in hty hev rest hrest. cbv zeta.
@@ -376,11 +409,12 @@ Qed.
     (a PCUIC term, by normalisation), and [pc] prints it. *)
 Theorem certirocq_compile_io_clight_total (o : Options) (p : Ast.Env.program)
   (* [p]: the quoted program, well-typed *)
-  (hwt_p : ∥ wt_template_program p ∥) nenv pc :
+  (hwt_p : ∥ wt_template_program p ∥)
+  (hmap : wf_template_inductives_mapping p.1 (inductives_mapping o)) nenv pc :
   (* [Σ]: its global environment; [f]: its main term, the function to compile *)
   let Σ := p.1 in let f := p.2 in
   (* CompileIO succeeds on [p] and generates the Clight program [pc] *)
-  fst (compile_fo_io_wt o p hwt_p) = compM.Ret (nenv, pc) ->
+  fst (compile_fo_io_wt o p hwt_p hmap) = compM.Ret (nenv, pc) ->
   (* CompileIO determined [f : A -> B] ([A], [B] first-order, constants unfolded) *)
   exists A B, fo_arrow_types p = Some (A, B) /\
   (* for any implementation of the runtime (GC, getchar, putchar) meeting its specification *)
@@ -412,8 +446,8 @@ Theorem certirocq_compile_io_clight_total (o : Options) (p : Ast.Env.program)
   oom_after (in_ints (string_bytes s)) beh.
 Proof.
   intros Σ f; subst Σ f. move=> hok.
-  have [_ [_ [_ [_ [_ [_ [_ [_ [hax _]]]]]]]]] := compile_fo_io_inv _ _ _ _ _ hok.
-  have [A [B [har [cenv h]]]] := certirocq_compile_io_clightp o p hwt_p nenv pc hok.
+  have [_ [_ [_ [_ [_ [_ [_ [hax _]]]]]]]] := compile_fo_io_inv _ _ _ _ _ _ hok.
+  have [A [B [har [cenv h]]]] := certirocq_compile_io_clightp o p hwt_p hmap nenv pc hok.
   exists A, B; split; first exact: har.
   exists cenv => gc_inv hspec a hty_in hval_in hty.
   have [v hev] := eval_app_fo_pcuic_exists p a B hwt_p (axiom_free_b_sound _ hax) hty.
@@ -424,11 +458,12 @@ Qed.
 (** Asm level: [certirocq_compile_io_clight_total] for the assembly program [tp]. *)
 Theorem certirocq_compile_io_correct_total (o : Options) (p : Ast.Env.program)
   (* [p]: the quoted program, well-typed *)
-  (hwt_p : ∥ wt_template_program p ∥) nenv pc tp :
+  (hwt_p : ∥ wt_template_program p ∥)
+  (hmap : wf_template_inductives_mapping p.1 (inductives_mapping o)) nenv pc tp :
   (* [Σ]: its global environment; [f]: its main term, the function to compile *)
   let Σ := p.1 in let f := p.2 in
   (* CompileIO succeeds on [p] and generates the Clight program [pc] *)
-  fst (compile_fo_io_wt o p hwt_p) = compM.Ret (nenv, pc) ->
+  fst (compile_fo_io_wt o p hwt_p hmap) = compM.Ret (nenv, pc) ->
   (* CompCert's backend compiles [pc] to the assembly program [tp] *)
   transf_clight2_program pc = OK tp ->
   (* CompileIO determined [f : A -> B] ([A], [B] first-order, constants unfolded) *)
@@ -462,7 +497,7 @@ Theorem certirocq_compile_io_correct_total (o : Options) (p : Ast.Env.program)
   oom_after (in_ints (string_bytes s)) beh.
 Proof.
   intros Σ f; subst Σ f. move=> hok htp.
-  have [A [B [har [cenv h]]]] := certirocq_compile_io_clight_total o p hwt_p nenv pc hok.
+  have [A [B [har [cenv h]]]] := certirocq_compile_io_clight_total o p hwt_p hmap nenv pc hok.
   exists A, B; split; first exact: har.
   exists cenv => gc_inv hspec a hty_in hval_in hty.
   have [v [hev h']] := h gc_inv hspec a hty_in hval_in hty.

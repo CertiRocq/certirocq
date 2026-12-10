@@ -4,7 +4,7 @@ From Stdlib Require Import ssreflect ssrbool List NArith Lia.
 From MetaRocq.Utils Require Import utils bytestring.
 From MetaRocq.Common Require Import Kernames BasicAst.
 From MetaRocq.PCUIC Require PCUICAst PCUICAstUtils PCUICFirstorder.
-From MetaRocq.Erasure Require EAst EGlobalEnv EFirstorder.
+From MetaRocq.Erasure Require EAst EGlobalEnv EFirstorder EProgram EReorderCstrs.
 From MetaRocq.ErasurePlugin Require ErasureFirstorder.
 From CertiRocq.LambdaBox_to_LambdaANF Require Import common fuel_sem.
 From CertiRocq.Compiler Require Import fo_print.
@@ -142,6 +142,19 @@ Definition sig_unboxable (sig : fo_sig) (ind : fo_ty) (c : nat) : bool :=
   | 0, Some [fc] => #|fc_args fc| =? 1
   | _, _ => false
   end.
+
+(** The table of the environment reordered by the inductive mapping [m]
+    ([EReorderCstrs.reorder_env]): the constructors of the mapped inductives in their new
+    order. *)
+Definition reorder_ctors (m : EProgram.inductives_mapping) (k : fo_ty) (cs : list fo_ctor)
+  : list fo_ctor :=
+  match EReorderCstrs.lookup_inductive_assoc m (key_ind k) with
+  | Some (_, tags) => EReorderCstrs.reorder_list tags cs
+  | None => cs
+  end.
+
+Definition reorder_sig (m : EProgram.inductives_mapping) (sig : fo_sig) : fo_sig :=
+  map (fun e => (e.1, reorder_ctors m e.1 e.2)) sig.
 
 (** ** Values *)
 

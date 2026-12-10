@@ -17,7 +17,7 @@ From Stdlib Require Import ssreflect ssrbool List Lia NArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils.
-From MetaRocq.Erasure Require EAst.
+From MetaRocq.Erasure Require EAst EProgram EReorderCstrs.
 From MetaRocq.Erasure Require Import EFirstorder.
 From MetaRocq.ErasurePlugin Require Import Readback.
 From MetaRocq.ErasurePlugin Require ErasureFirstorder.
@@ -80,10 +80,11 @@ Qed.
 (** ** Readback *)
 
 Section Readback.
-  Context (Σ : global_env) (Σer : EAst.global_context) (ie : ienv).
+  Context (Σ : global_env) (Σer : EAst.global_context) (m : EProgram.inductives_mapping)
+    (ie : ienv).
 
   (** [readback_raw_at]: see [readback_defs.v] *)
-  Local Notation readback_raw_at := (readback_defs.readback_raw_at Σ Σer ie).
+  Local Notation readback_raw_at := (readback_defs.readback_raw_at Σ Σer m ie).
 
   (** The erased tree of constructors that a [raw] value represents *)
   Inductive raw_of : EAst.term -> raw -> Prop :=
@@ -92,51 +93,55 @@ Section Readback.
     Forall2 raw_of args rs ->
     raw_of (EAst.tConstruct ind c args) r.
 
-  Notation compile_unboxed := (compile_unboxed Σ Σer).
+  Notation compile_unboxed := (compile_unboxed Σ Σer m).
+
+  Context (hm : readback_mapping_ok Σ Σer m).
 
   (** On the values of their expected types, the readbacks of the [raw] value and of the
       erased value give the same result *)
   Lemma readback_raw_at_unboxed T v :
     fo_value_unbox Σ Σer T v ->
     forall r, raw_of (compile_unboxed v) r ->
-    forall fuel, readback_raw_at fuel T r = readback_unboxed_at Σ Σer fuel T (compile_unboxed v).
+    forall fuel, readback_raw_at fuel T r = readback_unboxed_at Σ Σer m fuel T (compile_unboxed v).
   Proof.
     intros h.
     apply (fo_value_unbox_mut Σ Σer
       (fun T v _ => forall r, raw_of (compile_unboxed v) r ->
-        forall fuel, readback_raw_at fuel T r = readback_unboxed_at Σ Σer fuel T (compile_unboxed v))
+        forall fuel, readback_raw_at fuel T r = readback_unboxed_at Σ Σer m fuel T (compile_unboxed v))
       (fun lfuel ty args _ =>
         (forall rs, Forall2 raw_of (map compile_unboxed args) rs -> forall fuel,
           readback_args_with (readback_raw_at fuel) lfuel ty rs =
-          readback_args_with (readback_unboxed_at Σ Σer fuel) lfuel ty (map compile_unboxed args)) /\
+          readback_args_with (readback_unboxed_at Σ Σer m fuel) lfuel ty (map compile_unboxed args)) /\
         (forall na A B a, args = [a] -> skip_lets lfuel ty = tProd na A B ->
           forall r, raw_of (compile_unboxed a) r ->
-          forall fuel, readback_raw_at fuel A r = readback_unboxed_at Σ Σer fuel A (compile_unboxed a))));
+          forall fuel, readback_raw_at fuel A r = readback_unboxed_at Σ Σer m fuel A (compile_unboxed a))));
       auto.
     - intros T' ind n u l args mdecl idecl cdecl hT hl hnp hunb _ [IHargs IHa] r hr [|fuel] => //.
       move: hr. rewrite /readback_unbox.compile_unboxed
-        (compile_value_box_constructor _ _ _ _ _ _ _ _ _ hl hnp).
+        (compile_value_box_mapping_constructor _ _ _ _ _ _ _ _ _ _ hl hnp).
       cbn [readback_defs.readback_raw_at readback_unboxed_at]. rewrite hT.
       destruct (ErasureFirstorder.is_unboxable_ctor Σer ind 0) eqn:hu.
       + (* the constructor was unboxed *)
         destruct (hunb eq_refl) as [-> hlen]. destruct args as [|a [|]] => //.
+        rewrite ((proj2 hm) ind hu).
         cbn [ErasureFirstorder.unbox_fo map]. rewrite hu hl => hr.
         destruct skip_lets as [] eqn:hs => //.
         by rewrite (IHa _ _ _ a eq_refl eq_refl _ hr).
       + (* it was not *)
-        have hu' : ErasureFirstorder.is_unboxable_ctor Σer ind n = false
-          by destruct n => //.
+        have hu' : ErasureFirstorder.is_unboxable_ctor Σer ind
+            (EReorderCstrs.lookup_constructor_ordinal m ind n) = false
+          by destruct EReorderCstrs.lookup_constructor_ordinal => //.
         rewrite ErasureFirstorder.unbox_fo_constr; try by rewrite hu'.
         rewrite map_map => hr. inversion hr as [? ? ? ? rs hdec hrs]; subst.
-        rewrite hdec hl. by rewrite (IHargs _ hrs).
+        cbv zeta. rewrite hdec ((proj1 hm) _ _ _ _ _ hl) hl. by rewrite (IHargs _ hrs).
     - split; [|by move=> ? ? ? ? ?; discriminate].
       intros rs hrs. inversion hrs; subst. reflexivity.
     - intros lfuel ty na A B a args hs hva IHa hargs [IHr _]. split.
       + intros rs hrs fuel. inversion hrs as [|? r ? rs' hr hrs']; subst.
         cbn. rewrite hs (IHa _ hr).
-        destruct (readback_unboxed_at Σ Σer fuel A (compile_unboxed a)) as [a'|] eqn:ha => //=.
+        destruct (readback_unboxed_at Σ Σer m fuel A (compile_unboxed a)) as [a'|] eqn:ha => //=.
         (* the readback of [a] is correct *)
-        have -> := readback_unboxed_at_sound _ _ _ _ _ _ hva ha.
+        have -> := readback_unboxed_at_sound Σ Σer m hm _ _ _ _ hva ha.
         by rewrite (IHr _ hrs').
       + intros na' A' B' a' [= <- ->]. rewrite hs => [= _ <- _]. exact IHa.
   Qed.
@@ -148,10 +153,10 @@ Section Readback.
     (forall fuel x, readback_raw_at fuel T r = Some x -> x = v).
   Proof.
     intros hv hr. split.
-    - destruct (readback_unboxed_at_compile _ _ _ _ hv) as [n hn].
+    - destruct (readback_unboxed_at_compile Σ Σer m hm _ _ hv) as [n hn].
       exists n. intros fuel hfuel. rewrite (readback_raw_at_unboxed _ _ hv _ hr). exact (hn _ hfuel).
     - intros fuel x. rewrite (readback_raw_at_unboxed _ _ hv _ hr).
-      exact (readback_unboxed_at_sound _ _ _ _ _ _ hv).
+      exact (readback_unboxed_at_sound Σ Σer m hm _ _ _ _ hv).
   Qed.
 End Readback.
 

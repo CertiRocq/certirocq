@@ -18,7 +18,9 @@ From MetaRocq.Erasure.Optimizations Require EEtaExpand EExtraFlags EInstanceSpec
 From MetaRocq.ErasurePlugin.transforms Require Optimizations.
 From MetaRocq.ErasurePlugin Require Import Erasure.
 From MetaRocq.ErasurePlugin Require ETransform ErasureCorrectness ErasureFirstorder.
-From CertiRocq Require Import metarocq_pipeline pipeline pipeline_correctness.
+From MetaRocq.Erasure Require EReorderCstrs.
+From MetaRocq.ErasurePlugin.transforms Require ReorderCstrs RebuildWfEnv.
+From CertiRocq Require Import metarocq_pipeline pipeline pipeline_correctness template_reorder.
 
 Import ListNotations.
 Import Transform.
@@ -369,34 +371,121 @@ Qed.
 
 (** ** The whole pipeline *)
 
-Lemma lbox_eta_mapping_shape econf (Σ : PCUICProgram.global_env_ext_map) t pr kn sh :
-  erased_shape (transform (verified_lbox_eta_erasure_pipeline_mapping econf) ([], (Σ, t)) pr).1 kn
-    = Some sh ->
-  pcuic_shape (PCUICProgram.trans_env_env Σ.1) kn = Some sh.
+(** The reordering of constructors of an inductive mapping *)
+
+Definition reorder_shape (m : inductives_mapping) kn (sh : list (list nat)) : list (list nat) :=
+  mapi (fun i l => reorder_brs m {| inductive_mind := kn; inductive_ind := i |} l) sh.
+
+Lemma template_shape_reorder m Σ kn :
+  template_shape (reorder_genv m Σ) kn = option_map (reorder_shape m kn) (template_shape Σ kn).
 Proof.
-  rewrite (ErasureFirstorder.verified_lbox_eta_erasure_pipeline_mapping_transform econf Σ t pr
-             (proj2 pr)).
-  destruct (ErasureCorrectness.verified_lbox_eta_erasure_pipeline_unfold econf (Σ, t) (proj2 pr))
-    as (pr1 & pr2 & pr3 & ->).
+  rewrite /template_shape lookup_env_reorder.
+  destruct (Ast.Env.lookup_env Σ kn) as [[|mib]|] => //=. f_equal.
+  rewrite /reorder_shape map_mapi mapi_map. apply mapi_ext => i b.
+  rewrite /reorder_one_ind /reorder_brs.
+  destruct EReorderCstrs.lookup_inductive_assoc as [[? tags]|] => //=.
+  by rewrite map_reorder_list.
+Qed.
+
+Lemma erased_shape_reorder m Σ kn :
+  erased_shape (EReorderCstrs.reorder_env m Σ) kn = option_map (reorder_shape m kn) (erased_shape Σ kn).
+Proof.
+  rewrite /erased_shape EReorderCstrs.lookup_env_reorder.
+  destruct (EGlobalEnv.lookup_env Σ kn) as [[|mib]|] => //=. f_equal.
+  rewrite /reorder_shape map_mapi mapi_map. apply mapi_ext => i b.
+  rewrite /EReorderCstrs.reorder_one_ind /reorder_brs.
+  destruct EReorderCstrs.lookup_inductive_assoc as [[? tags]|] => //=.
+  by rewrite map_reorder_list.
+Qed.
+
+Lemma lambdabox_mapping_shape {guard : PCUICWfEnvImpl.abstract_guard_impl} econf q pr kn sh :
+  erased_shape (transform (verified_lambdabox_pipeline_mapping econf) q pr).1 kn = Some sh ->
+  exists sh0, erased_shape (EEnvMap.GlobalContextMap.global_decls q.2.1) kn = Some sh0 /\
+    sh = reorder_shape q.1 kn sh0.
+Proof.
+  move: pr. case: q => m' q' pr.
+  rewrite /verified_lambdabox_pipeline_mapping. cbv zeta.
+  cbn [transform compose]. cbv beta delta [Transform.run Transform.time].
+  cbn [transform compose]. cbv beta delta [Transform.run Transform.time].
   move=> hs.
-  have hs1 := verified_lambdabox_pipeline_shapes econf _ pr3 kn sh hs.
-  have hs2 := eta_expand_shapes _ pr2 kn sh hs1.
-  have hs3 := erase_noeta_shape _ pr1 kn sh hs2.
-  move: hs3. cbn [PCUICExpandLets.expand_lets_program fst PCUICProgram.trans_env_env
-    PCUICProgram.build_global_env_map PCUICExpandLets.trans_global].
-  rewrite pcuic_shape_expand_lets. exact id.
+  match type of hs with erased_shape (transform _ ?X ?prX).1 _ = _ =>
+    have h1 := verified_lambdabox_pipeline_shapes econf X prX kn sh hs end.
+  move: h1.
+  cbn [decls_of decls_map transform RebuildWfEnv.rebuild_wf_env_transform
+    RebuildWfEnv.rebuild_wf_env ReorderCstrs.reorder_cstrs_transformation
+    EReorderCstrs.reorder_program fst snd EEnvMap.GlobalContextMap.global_decls
+    EEnvMap.GlobalContextMap.make].
+  rewrite erased_shape_reorder.
+  change (ReorderCstrs.to_program q').1 with (EEnvMap.GlobalContextMap.global_decls q'.1).
+  destruct (erased_shape (EEnvMap.GlobalContextMap.global_decls q'.1) kn) as [sh0|] => //= - [<-].
+  by exists sh0.
+Qed.
+
+Lemma eta_mapping_shape q pr kn sh :
+  erased_shape (EEnvMap.GlobalContextMap.global_decls
+    (transform lambdabox_eta_expand_transform_mapping q pr).2.1) kn = Some sh ->
+  erased_shape (EEnvMap.GlobalContextMap.global_decls q.2.1) kn = Some sh.
+Proof.
+  move: pr. case: q => m' q' pr.
+  cbn [transform lambdabox_eta_expand_transform_mapping fst snd].
+  exact (eta_expand_shapes q' (proj2 pr) kn sh).
+Qed.
+
+Lemma erase_mapping_shape {guard : PCUICWfEnvImpl.abstract_guard_impl} q pr kn sh :
+  erased_shape (EEnvMap.GlobalContextMap.global_decls
+    (transform erase_transform_noeta_mapping q pr).2.1) kn = Some sh ->
+  pcuic_shape (PCUICProgram.trans_env_env q.2.1.1) kn = Some sh.
+Proof.
+  move: pr. case: q => m' q' pr.
+  cbn [transform erase_transform_noeta_mapping fst snd].
+  exact (erase_noeta_shape q' (proj2 pr) kn sh).
+Qed.
+
+Lemma expand_lets_mapping_shape {cf : config.checker_flags} K q pr kn :
+  pcuic_shape (PCUICProgram.trans_env_env
+    (transform (pcuic_expand_lets_transform_noeta_mapping K) q pr).2.1.1) kn =
+  pcuic_shape (PCUICProgram.trans_env_env q.2.1.1) kn.
+Proof.
+  move: pr. case: q => m' [Σ t] pr.
+  cbn [transform pcuic_expand_lets_transform_noeta_mapping
+    PCUICTransform.pcuic_expand_lets_transform_noeta PCUICExpandLets.expand_lets_program
+    fst snd PCUICProgram.trans_env_env PCUICProgram.build_global_env_map
+    PCUICExpandLets.trans_global].
+  apply pcuic_shape_expand_lets.
+Qed.
+
+Lemma lbox_eta_mapping_shape {guard : PCUICWfEnvImpl.abstract_guard_impl} econf p pr kn sh :
+  erased_shape (transform (verified_lbox_eta_erasure_pipeline_mapping econf) p pr).1 kn
+    = Some sh ->
+  exists sh0, pcuic_shape (PCUICProgram.trans_env_env p.2.1.1) kn = Some sh0 /\
+    sh = reorder_shape p.1 kn sh0.
+Proof.
+  move: pr. case: p => m' p' pr.
+  rewrite /verified_lbox_eta_erasure_pipeline_mapping. cbv zeta.
+  cbn [transform compose]. cbv beta delta [Transform.run Transform.time].
+  cbn [transform compose]. cbv beta delta [Transform.run Transform.time].
+  move=> hs.
+  match type of hs with erased_shape (transform _ ?X ?prX).1 _ = _ =>
+    have h1 := lambdabox_mapping_shape econf X prX kn sh hs end.
+  destruct h1 as [sh0 [hs0 ->]].
+  exists sh0. split.
+  - move: hs0 => /eta_mapping_shape /erase_mapping_shape.
+    by rewrite expand_lets_mapping_shape.
+  - cbn [transform pcuic_expand_lets_transform_noeta_mapping
+      erase_transform_noeta_mapping lambdabox_eta_expand_transform_mapping fst].
+    reflexivity.
 Qed.
 
 Theorem erased_program_shape (o : Options) (p : Ast.Env.program) hwt hmap kn sh :
   enable_typed_erasure (erasure_config o) = false ->
   inductives_extraction (enable_unsafe (erasure_config o)) = false ->
-  Pipeline_utils.inductives_mapping o = [] ->
-  erased_shape (erased_program o p hwt hmap).1 kn = Some sh -> template_shape p.1 kn = Some sh.
+  erased_shape (erased_program o p hwt hmap).1 kn = Some sh ->
+  template_shape (reorder_genv (Pipeline_utils.inductives_mapping o) p.1) kn = Some sh.
 Proof.
-  intros htyped hunsafe himap.
+  intros htyped hunsafe.
   have pr := erasure_pipeline_pre (erasure_config o) (lbox_optimizations o) _ p hmap hwt.
   rewrite /erased_program (erase_program_run _ _ _ _ _ _ pr).
-  move: pr. rewrite himap /certirocq_erasure_pipeline htyped => pr.
+  move: pr. rewrite /certirocq_erasure_pipeline htyped => pr.
   cbn [transform compose]. unfold run, time.
   move=> hs. have hs1 := post_pipeline_shapes _ _ hunsafe _ _ _ _ hs.
   move: hs1. rewrite /Erasure.erasure_pipeline_mapping.
@@ -404,6 +493,9 @@ Proof.
   cbn [transform untyped_pre_erasure_pipeline_mapping template_to_pcuic_noeta_mapping
     PCUICTransform.template_to_pcuic_transform_noeta TemplateToPCUIC.trans_template_program
     fst snd decls_of decls_list].
-  move/lbox_eta_mapping_shape.
-  apply pcuic_shape_trans.
+  cbv beta delta [Transform.time decls_of decls_list]. move=> hs2.
+  have h2 := lbox_eta_mapping_shape _ _ _ kn sh hs2.
+  destruct h2 as [sh0 [hs0 ->]].
+  rewrite template_shape_reorder (pcuic_shape_trans _ _ _ hs0).
+  reflexivity.
 Qed.
