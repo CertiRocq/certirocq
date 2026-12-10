@@ -182,6 +182,22 @@ Qed.
 Lemma build_sig_sound Σ roots sig : build_sig Σ roots = Some sig -> sig_sound Σ sig.
 Proof. apply: build_aux_sound => //. Qed.
 
+(** Every entry, not only the first one of a key, is computed by [entry_of]. *)
+Definition sig_sound_all (Σ : global_env) (sig : fo_sig) :=
+  forall k cs, In (k, cs) sig -> entry_of Σ k = Some cs.
+
+Lemma build_aux_sound_all Σ fuel todo acc sig :
+  sig_sound_all Σ acc -> build_aux Σ fuel todo acc = Some sig -> sig_sound_all Σ sig.
+Proof.
+  elim: fuel todo acc => [|fuel IH] [|k todo] acc //= hacc.
+  - by move=> [<-].
+  - case: (isSome _ || _); first exact: IH.
+    case he: entry_of => [cs|] //. apply: IH => k' cs' /= [[<- <-]|h]; [exact: he|exact: hacc].
+Qed.
+
+Lemma build_sig_sound_all Σ roots sig : build_sig Σ roots = Some sig -> sig_sound_all Σ sig.
+Proof. apply: build_aux_sound_all => //. Qed.
+
 Lemma sig_sound_erased Σ sig : sig_sound Σ sig -> sig_lookup sig FoErased = None.
 Proof. move=> h. case e: sig_lookup => [cs|] //. by move: (h _ _ e). Qed.
 

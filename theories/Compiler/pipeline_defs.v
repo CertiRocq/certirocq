@@ -71,22 +71,25 @@ Definition erased_program (o : Options) (p : Ast.Env.program)
 Definition erased_tag_map (o : Options) (p : Ast.Env.program) hwt hmap : conId_map :=
   top_tgm default_ctor_tag default_ind_tag (inductive_env_east (erased_program o p hwt hmap).1).
 
-(** [erased_program] without inductives mapping, for any guard *)
+(** [erased_program] on the untyped route, for any guard *)
 Section ErasedWt.
 Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
-(** Erasure without inductives mapping on the untyped route, from a typing proof [hwt]: this is
-    the erasure of [CertiRocq_pipeline_fo] ([CertiRocq CompileIO]). Its correctness relies on the
-    post-erasure passes, λ□ optimisations included, simulating the application of the compiled
-    function to its input ([erasure_app_fo.post_app_eval]). *)
+(** Erasure on the untyped route, with the inductives mapping [imap], from a typing proof
+    [hwt]: this is the erasure of [CertiRocq_pipeline_fo] ([CertiRocq CompileIO]). Its
+    correctness relies on the post-erasure passes, λ□ optimisations included, simulating the
+    application of the compiled function to its input ([erasure_app_fo.post_app_eval]). *)
 Definition erase_program_wt (econf : Erasure.erasure_configuration) (opts : LboxOptimizations)
-  (p : Ast.Env.program)
-  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥) : eprogram :=
-  Transform.run (@certirocq_untyped_pipeline guard econf opts) ([], p)
-    (certirocq_untyped_pipeline_pre econf _ [] p (wf_template_inductives_mapping_nil _) hwt).
+  (imap : EProgram.inductives_mapping) (p : Ast.Env.program)
+  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+  (hmap : wf_template_inductives_mapping p.1 imap) : eprogram :=
+  Transform.run (@certirocq_untyped_pipeline guard econf opts) (imap, p)
+    (certirocq_untyped_pipeline_pre econf _ imap p hmap hwt).
 
 Definition erased_wt (o : Options) (p : Ast.Env.program)
-  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥) : eprogram :=
-  erase_program_wt (erasure_config o) (lbox_optimizations o) p hwt.
+  (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+  (hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o)) : eprogram :=
+  erase_program_wt (erasure_config o) (lbox_optimizations o) (Pipeline_utils.inductives_mapping o)
+    p hwt hmap.
 End ErasedWt.
 
 (** ** The PCUIC translation of the source program *)

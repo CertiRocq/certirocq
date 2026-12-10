@@ -27,10 +27,10 @@ Import ListNotations Monads MonadNotation ETransform EImplementLazyForce EImplem
 
 Lemma fo_table_spec p A B sg : fo_table p A B = Some sg ->
   root_ok (pcuic_env p) (pcuic_term p A) /\ root_ok (pcuic_env p) (pcuic_term p B) /\
-  sig_sound (pcuic_env p) sg.
+  sig_sound (pcuic_env p) sg /\ sig_sound_all (pcuic_env p) sg.
 Proof.
   rewrite /fo_table. case: root_ok => //. case: root_ok => //= h.
-  do 2 (split => //). exact: build_sig_sound h.
+  do 2 (split => //). split; [exact: build_sig_sound h|exact: build_sig_sound_all h].
 Qed.
 
 Section GuardFo.
@@ -39,10 +39,11 @@ Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
 
 (** * Inversion *)
 
-Lemma CertiRocq_pipeline_fo_inv nid A B p hwt o w r w' :
-  runState (CertiRocq_pipeline_fo nid A B p hwt) o w = (compM.Ret r, w') ->
-  let p_er := erased_wt o p hwt in
-  exists sg, fo_table p A B = Some sg /\
+Lemma CertiRocq_pipeline_fo_inv o nid A B p hwt hmap w r w' :
+  runState (CertiRocq_pipeline_fo o nid A B p hwt hmap) o w = (compM.Ret r, w') ->
+  let p_er := erased_wt o p hwt hmap in
+  exists sg0, fo_table p A B = Some sg0 /\
+  let sg := reorder_sig (Pipeline_utils.inductives_mapping o) sg0 in
   let q := (wrap_env p_er.1, fo_gen.wrap sg (fo_key p A) (fo_key p B) p_er.2) in
   check_wf_eprogram (certirocq_check_flags false) p_er /\
   fo_gen_checks p_er.1 sg (fo_key p A) (fo_key p B) = true /\
@@ -61,40 +62,38 @@ Proof.
     compile_LambdaANF,
     Pipeline_utils.LiftErrorCertiRocqTrans, Pipeline_utils.LiftErrorLogCertiRocqTrans,
     Pipeline_utils.timePhase_opt, AstCommon.timePhase in heq.
+  cbv beta iota zeta delta [Monad.bind Monad.ret compM.MonadErrorT compM.MonadState
+    compM.ask compM.get compM.put compM.failwith Pipeline_utils.ret compM.runState compM.compM
+    compM.errorT debug_msg get_options] in heq.
+  destruct w.
+  cbv beta iota zeta in heq.
+  destruct (Erasure.enable_typed_erasure (erasure_config o)) eqn:htyped.
+  { exfalso. repeat (cbv beta iota zeta in heq;
+      match type of heq with
+      | context [debug o] => destruct (debug o)
+      | context [Pipeline_utils.time o] => destruct (Pipeline_utils.time o)
+      end).
+    all: discriminate heq. }
   cbv zeta. rewrite /erased_wt.
-  set (p_er := erase_program_wt (erasure_config o) (lbox_optimizations o) p hwt) in *.
-  destruct (fo_table p A B) as [sg|] eqn:htab; last first.
-  { exfalso. cbv beta iota zeta delta [Monad.bind Monad.ret compM.MonadErrorT compM.MonadState
-      compM.ask compM.get compM.put compM.failwith Pipeline_utils.ret compM.runState compM.compM
-      compM.errorT debug_msg get_options] in heq.
-    destruct w.
+  set (p_er := erase_program_wt (erasure_config o) (lbox_optimizations o) _ p hwt hmap) in *.
+  destruct (fo_table p A B) as [sg0|] eqn:htab; last first.
+  { exfalso.
     repeat (cbv beta iota zeta in heq; fold p_er in heq;
       match type of heq with
       | context [debug o] => destruct (debug o)
       | context [Pipeline_utils.time o] => destruct (Pipeline_utils.time o)
-      | context [Erasure.enable_typed_erasure (erasure_config o)] =>
-        destruct (Erasure.enable_typed_erasure (erasure_config o)); [discriminate heq|]
-      | context [Pipeline_utils.inductives_mapping o] =>
-        destruct (Pipeline_utils.inductives_mapping o); [|discriminate heq]
       | context [check_wf_eprogram ?f p_er] =>
         destruct (check_wf_eprogram f p_er) eqn:hwf; [|discriminate heq]
       end).
     all: discriminate heq. }
-  exists sg. split; first reflexivity.
+  exists sg0. split; first reflexivity.
+  set (sg := reorder_sig _ sg0) in *.
   set (q := (wrap_env p_er.1, fo_gen.wrap sg (fo_key p A) (fo_key p B) p_er.2)).
   set (ie := inductive_env_east q.1).
-  cbv beta iota zeta delta [Monad.bind Monad.ret compM.MonadErrorT compM.MonadState compM.ask
-    compM.get compM.put compM.failwith Pipeline_utils.ret compM.runState compM.compM compM.errorT
-    debug_msg get_options] in heq.
-  destruct w.
-  repeat (cbv beta iota zeta in heq; fold p_er q ie in heq;
+  repeat (cbv beta iota zeta in heq; fold p_er sg q ie in heq;
     match type of heq with
     | context [debug o] => destruct (debug o)
     | context [Pipeline_utils.time o] => destruct (Pipeline_utils.time o)
-    | context [Erasure.enable_typed_erasure (erasure_config o)] =>
-      destruct (Erasure.enable_typed_erasure (erasure_config o)); [discriminate heq|]
-    | context [Pipeline_utils.inductives_mapping o] =>
-      destruct (Pipeline_utils.inductives_mapping o); [|discriminate heq]
     | context [check_wf_eprogram ?f p_er] =>
       destruct (check_wf_eprogram f p_er) eqn:hwf; [|discriminate heq]
     | context [check_wf_eprogram ?f q] =>
@@ -353,13 +352,13 @@ Theorem certirocq_fo_iop_clight (next_id : positive) (o : Options) (p : Ast.Env.
     (PCUICProgram.global_env_ext_map_global_env_ext
        (TemplateToPCUIC.trans_template_program p).1).1 []
     (TemplateToPCUIC.trans_template_program p).2 ->
-  (* verified erasure passes only, no inductive mappings *)
+  (* verified erasure passes only; the inductives mapping is well-formed *)
   enable_typed_erasure (erasure_config o) = false ->
   inductives_extraction (enable_unsafe (erasure_config o)) = false ->
-  Pipeline_utils.inductives_mapping o = [] ->
+  forall hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o),
   (* the compiler runs *)
   (100 <= next_id)%positive ->
-  runState (CertiRocq_pipeline_fo next_id A B p hwt_p) o st = (compM.Ret r, st') ->
+  runState (CertiRocq_pipeline_fo o next_id A B p hwt_p hmap) o st = (compM.Ret r, st') ->
   forall body_name nparam prims nenv names header prog pc gc_inv,
   (0 < nparam)%nat ->
   compile body_name bodyId [next_id] nparam prims (anf_exp r) (anf_cenv r) (M.empty unit) nenv =
@@ -368,38 +367,41 @@ Theorem certirocq_fo_iop_clight (next_id : positive) (o : Options) (p : Ast.Env.
   runtime_input_spec (anf_cenv r) (M.empty unit) (globalenv pc) gc_inv ->
   (* [p.2 a] evaluates to [w] in the PCUIC translation *)
   eval_app_fo_pcuic p a w ->
-  let Σ' := (erased_wt o p hwt_p).1 in
+  let Σ' := (erased_wt o p hwt_p hmap).1 in
+  let im := Pipeline_utils.inductives_mapping o in
   forall rest, rest = ""%bs \/ rest = fo_print.newline ->
-  let s := String.append (print (fo_of_value Σ' (tree_in p a))) rest in
-  let out := print (fo_of_value Σ' (tree_outp p w)) in
+  let s := String.append (print (fo_of_value Σ' (EReorderCstrs.reorder im (tree_in p a)))) rest in
+  let out := print (fo_of_value Σ' (EReorderCstrs.reorder im (tree_outp p w))) in
   forall beh, program_behaves (Clight.semantics2 pc) beh ->
   reads (in_ints (string_bytes s)) beh ->
   (exists rs, length rs = length (string_bytes out) /\
      beh = Terminates (in_trace (string_bytes s) ++ putchar_trace (string_bytes out) rs)%list Int.zero) \/
   oom_after (in_ints (string_bytes s)) beh.
 Proof.
-  intros hwt_p hwt hax hty hwt_in hty_in hval_in hexp htyped hunsafe himap hid
+  intros hwt_p hwt hax hty hwt_in hty_in hval_in hexp htyped hunsafe hmap hid
     hrun body_name nparam prims nenv names header prog pc gc_inv hnp hC hmk hspec hev
-    Σ' rest hrest s out beh hbeh hreads.
-  have hinv := CertiRocq_pipeline_fo_inv _ _ _ _ _ _ _ _ _ hrun. cbv zeta in hinv.
-  destruct hinv as (sg & htab & hwf & hchk & hwfq & hlay & e_anf & data & log & hcvt & hrun' & hemp).
+    Σ' im rest hrest s out beh hbeh hreads.
+  have hinv := CertiRocq_pipeline_fo_inv _ _ _ _ _ _ _ _ _ _ hrun. cbv zeta in hinv.
+  destruct hinv as (sg0 & htab & hwf & hchk & hwfq & hlay & e_anf & data & log & hcvt & hrun' & hemp).
+  set sg := reorder_sig (Pipeline_utils.inductives_mapping o) sg0 in hchk hwfq hlay hcvt.
   apply check_wf_eprogram_spec in hwf. rewrite certirocq_check_flags_false in hwf.
   apply check_wf_eprogram_spec in hwfq. rewrite certirocq_check_flags_false in hwfq.
-  have [hfo_in [hfo hsound]] := fo_table_spec _ _ _ _ htab.
-  have hpost := @erased_wt_post guard o p hwt_p.
+  have [hfo_in [hfo [hsound hall]]] := fo_table_spec _ _ _ _ htab.
+  have hpost := @erased_wt_post guard o p hwt_p hmap.
   cbn in hpost. unfold all_env_flags in hpost. cbn in hpost. destruct hpost as [_ [vg]].
   have hlg := lambda_glob_wrap_env _ vg.
   have hchk' := hchk. rewrite /fo_gen_checks in hchk'.
   move/andP: hchk' => [/andP [/andP [/andP [/andP [/andP [hdecl hcl] herr] hnames] hA] hB] _].
-  have hin := tree_in_sorted p a A hwt_in hty_in hfo_in hval_in sg hsound hcl hA.
-  have hout := tree_outp_sorted p a B hwt hty hfo sg hsound hcl hB w hev.
-  have happ := erased_program_app_fo_proof o p a hwt_p A hunsafe himap hwt_in hty_in
-    hfo_in hval_in sg hsound hcl hA hdecl hwf
-    (mapping_app_proof o p a A B hwt himap hax hty hfo hwt_in hty_in hfo_in hval_in sg hsound hcl hA hexp).
-  destruct (erased_app_fo_evalp o p a hwt_p A B hwt himap hty hfo
-              hwt_in hty_in hfo_in hval_in sg hsound hcl hA hB hdecl hwf happ w hev)
+  have hin := tree_in_sorted o p a hwt_p hmap A hwt_in hty_in hfo_in hval_in sg0 hsound hall hcl hA.
+  have hout := tree_outp_sorted o p a hwt_p hmap B hwt hty hfo sg0 hsound hall hcl hB w hev.
+  have happ := erased_program_app_fo_proof o p a hwt_p hmap A hunsafe hwt_in hty_in
+    hfo_in hval_in sg0 hsound hall hcl hA hdecl hwf
+    (mapping_app_proof o p a hwt_p hmap A B hwt hax hty hfo hwt_in hty_in hfo_in hval_in sg0
+      hsound hall hcl hA hexp).
+  destruct (erased_app_fo_evalp o p a hwt_p hmap A B hwt hty hfo
+              hwt_in hty_in hfo_in hval_in sg0 hsound hall hcl hA hB hdecl hwf happ w hev)
     as (wv & [hevE] & hrel).
-  destruct (fo_wrapper_pipeline_premises Σ' sg (fo_key p A) (fo_key p B) (erased_wt o p hwt_p).2 _ _ hchk (proj1 hwf)
+  destruct (fo_wrapper_pipeline_premises Σ' sg (fo_key p A) (fo_key p B) (erased_wt o p hwt_p hmap).2 _ _ hchk (proj1 hwf)
               (proj2 hwf) hin hout wv hevE hrel rest hrest)
     as (hws_in & (f_in & t_in & hin_ev) & (f & t & hbody) & hfs).
   destruct (pipeline_lbox_correct next_id o _ r e_anf data log hid hwfq hlg hcvt hrun' hemp)
@@ -437,13 +439,13 @@ Theorem certirocq_fo_iop (next_id : positive) (o : Options) (p : Ast.Env.program
     (PCUICProgram.global_env_ext_map_global_env_ext
        (TemplateToPCUIC.trans_template_program p).1).1 []
     (TemplateToPCUIC.trans_template_program p).2 ->
-  (* verified erasure passes only, no inductive mappings *)
+  (* verified erasure passes only; the inductives mapping is well-formed *)
   enable_typed_erasure (erasure_config o) = false ->
   inductives_extraction (enable_unsafe (erasure_config o)) = false ->
-  Pipeline_utils.inductives_mapping o = [] ->
+  forall hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o),
   (* the compiler runs *)
   (100 <= next_id)%positive ->
-  runState (CertiRocq_pipeline_fo next_id A B p hwt_p) o st = (compM.Ret r, st') ->
+  runState (CertiRocq_pipeline_fo o next_id A B p hwt_p hmap) o st = (compM.Ret r, st') ->
   forall body_name nparam prims nenv names header prog pc tp gc_inv,
   (0 < nparam)%nat ->
   compile body_name bodyId [next_id] nparam prims (anf_exp r) (anf_cenv r) (M.empty unit) nenv =
@@ -453,22 +455,23 @@ Theorem certirocq_fo_iop (next_id : positive) (o : Options) (p : Ast.Env.program
   runtime_input_spec (anf_cenv r) (M.empty unit) (globalenv pc) gc_inv ->
   (* [p.2 a] evaluates to [w] in the PCUIC translation *)
   eval_app_fo_pcuic p a w ->
-  let Σ' := (erased_wt o p hwt_p).1 in
+  let Σ' := (erased_wt o p hwt_p hmap).1 in
+  let im := Pipeline_utils.inductives_mapping o in
   forall rest, rest = ""%bs \/ rest = fo_print.newline ->
-  let s := String.append (print (fo_of_value Σ' (tree_in p a))) rest in
-  let out := print (fo_of_value Σ' (tree_outp p w)) in
+  let s := String.append (print (fo_of_value Σ' (EReorderCstrs.reorder im (tree_in p a)))) rest in
+  let out := print (fo_of_value Σ' (EReorderCstrs.reorder im (tree_outp p w))) in
   forall beh, program_behaves (Asm.semantics tp) beh ->
   reads (in_ints (string_bytes s)) beh ->
   (exists rs, length rs = length (string_bytes out) /\
      beh = Terminates (in_trace (string_bytes s) ++ putchar_trace (string_bytes out) rs)%list Int.zero) \/
   oom_after (in_ints (string_bytes s)) beh.
 Proof.
-  intros hwt_p hwt hax hty hwt_in hty_in hval_in hexp htyped hunsafe himap hid
+  intros hwt_p hwt hax hty hwt_in hty_in hval_in hexp htyped hunsafe hmap hid
     hrun body_name nparam prims nenv names header prog pc tp gc_inv hnp hC hmk htp hspec hev.
   cbv zeta. intros rest hrest.
   apply: (io_clight_to_asm _ _ _ _ htp).
   exact: (certirocq_fo_iop_clight next_id o p A B a w st st' r hwt_p hwt hax hty hwt_in hty_in
-    hval_in hexp htyped hunsafe himap hid hrun body_name nparam prims nenv names header prog pc
+    hval_in hexp htyped hunsafe hmap hid hrun body_name nparam prims nenv names header prog pc
     gc_inv hnp hC hmk hspec hev rest hrest).
 Qed.
 
@@ -489,13 +492,13 @@ Theorem certirocq_fo_io (next_id : positive) (o : Options) (p : Ast.Env.program)
     (PCUICProgram.global_env_ext_map_global_env_ext
        (TemplateToPCUIC.trans_template_program p).1).1 []
     (TemplateToPCUIC.trans_template_program p).2 ->
-  (* verified erasure passes only, no inductive mappings *)
+  (* verified erasure passes only; the inductives mapping is well-formed *)
   enable_typed_erasure (erasure_config o) = false ->
   inductives_extraction (enable_unsafe (erasure_config o)) = false ->
-  Pipeline_utils.inductives_mapping o = [] ->
+  forall hmap : wf_template_inductives_mapping p.1 (Pipeline_utils.inductives_mapping o),
   (* the compiler runs *)
   (100 <= next_id)%positive ->
-  runState (CertiRocq_pipeline_fo next_id A B p hwt_p) o w = (compM.Ret r, w') ->
+  runState (CertiRocq_pipeline_fo o next_id A B p hwt_p hmap) o w = (compM.Ret r, w') ->
   forall body_name nparam prims nenv names header prog pc tp gc_inv,
   (0 < nparam)%nat ->
   compile body_name bodyId [next_id] nparam prims (anf_exp r) (anf_cenv r) (M.empty unit) nenv =
@@ -506,20 +509,21 @@ Theorem certirocq_fo_io (next_id : positive) (o : Options) (p : Ast.Env.program)
   (* [p.2 a] evaluates to [v] *)
   Erasure.eval_template_program_mapping
     (Pipeline_utils.inductives_mapping o, (p.1, Ast.tApp p.2 [a])) v ->
-  let Σ' := (erased_wt o p hwt_p).1 in
+  let Σ' := (erased_wt o p hwt_p hmap).1 in
+  let im := Pipeline_utils.inductives_mapping o in
   forall rest, rest = ""%bs \/ rest = fo_print.newline ->
-  let s := String.append (print (fo_of_value Σ' (tree_in p a))) rest in
-  let out := print (fo_of_value Σ' (tree_out p v)) in
+  let s := String.append (print (fo_of_value Σ' (EReorderCstrs.reorder im (tree_in p a)))) rest in
+  let out := print (fo_of_value Σ' (EReorderCstrs.reorder im (tree_out p v))) in
   forall beh, program_behaves (Asm.semantics tp) beh ->
   reads (in_ints (string_bytes s)) beh ->
   (exists rs, length rs = length (string_bytes out) /\
      beh = Terminates (in_trace (string_bytes s) ++ putchar_trace (string_bytes out) rs)%list Int.zero) \/
   oom_after (in_ints (string_bytes s)) beh.
 Proof.
-  intros hwt_p hwt hax hty hwt_in hty_in hval_in hexp htyped hunsafe himap hid
+  intros hwt_p hwt hax hty hwt_in hty_in hval_in hexp htyped hunsafe hmap hid
     hrun body_name nparam prims nenv names header prog pc tp gc_inv hnp hC hmk htp hspec hev.
   exact: certirocq_fo_iop hwt_p hwt hax hty hwt_in hty_in hval_in hexp htyped hunsafe
-    himap hid hrun body_name nparam prims nenv names header prog pc tp gc_inv hnp hC hmk htp hspec
+    hmap hid hrun body_name nparam prims nenv names header prog pc tp gc_inv hnp hC hmk htp hspec
     (eval_app_fo_pcuic_template p a B hwt hty v hev).
 Qed.
 End GuardFoIO.

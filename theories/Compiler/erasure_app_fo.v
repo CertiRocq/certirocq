@@ -26,7 +26,8 @@ From CertiRocq.LambdaBox_to_LambdaANF Require Import common fuel_sem anf_convert
   anf_toplevel.
 From CertiRocq.Compiler Require Import erasure_guard.
 From CertiRocq.Compiler Require Import metarocq_pipeline pipeline correctness pipeline_correctness
-  erasure_app fo_sig fo_table fo_sorted_gen erasure_fo_syntactic recursor_inlining.
+  erasure_app fo_sig fo_table fo_sorted_gen erasure_fo_syntactic recursor_inlining
+  erasure_gen_mapping fo_sig_reorder.
 
 Import ListNotations.
 Open Scope bs_scope.
@@ -854,19 +855,17 @@ Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
 Notation VLE econf := (@verified_lbox_eta_erasure_pipeline guard econf).
 Notation PX X := (TemplateToPCUIC.trans_template_program X).
 
-(** Step A: without inductive mapping, MetaRocq's mapping pipeline is the λbox-eta pipeline on
-    the PCUIC translation. *)
-Lemma mapping_to_lbox econf (l : list (Kernames.inductive * (bytestring.string * list nat))) X pr :
-  l = [] ->
+Notation VLEM econf := (@verified_lbox_eta_erasure_pipeline_mapping guard econf).
+
+(** Step A: MetaRocq's mapping pipeline is the λbox-eta mapping pipeline on the PCUIC
+    translation. *)
+Lemma mapping_to_lbox econf (l : EProgram.inductives_mapping) X pr :
   exists pr', Transform.transform (@Erasure.erasure_pipeline_mapping guard econf) (l, X) pr =
-    Transform.transform (VLE econf) (PX X) pr'.
+    Transform.transform (VLEM econf) (l, PX X) pr'.
 Proof.
-  move=> hl. subst l. rewrite /Erasure.erasure_pipeline_mapping.
+  rewrite /Erasure.erasure_pipeline_mapping.
   cbn [Transform.transform Transform.compose]. unfold Transform.run, Transform.time.
-  cbn [Transform.transform untyped_pre_erasure_pipeline_mapping template_to_pcuic_noeta_mapping
-    PCUICTransform.template_to_pcuic_transform_noeta fst snd].
-  match goal with |- context [Transform.transform _ _ ?h] => have h' := proj2 h end.
-  exists h'. apply verified_lbox_eta_erasure_pipeline_mapping_transform_g.
+  by eexists.
 Qed.
 
 Lemma trans_app (X : Ast.Env.program) a :
@@ -886,41 +885,57 @@ Proof.
 Qed.
 
 (** [ErasureFirstorderGen.erasure_pipeline_mapping_firstorder_gen_erel] for an evaluation in
-    the PCUIC translation *)
-Lemma erasure_pipeline_mapping_fo_gen_erel_pcuic econf (p : Ast.Env.program) pr w :
+    the PCUIC translation, with the inductive mapping [m]: the tree is reordered by [m]. *)
+Lemma erasure_pipeline_mapping_fo_gen_erel_pcuic econf m (p : Ast.Env.program) pr w :
   ∥ PCUICWcbvEval.eval (pcuic_env p) (pcuic_term p p.2) w ∥ ->
   PCUICFirstorderGen.firstorder_value_gen (pcuic_env p) w ->
-  let P := Transform.run (Erasure.erasure_pipeline_mapping econf) ([], p) pr in
+  let P := Transform.run (Erasure.erasure_pipeline_mapping econf) (m, p) pr in
   exists v', ∥ EWcbvEval.eval (wfl := EWcbvEvalNamed.extraction_wcbv_flags) P.1 P.2 v' ∥ /\
     ErasureFirstorderGen.fo_erel_block ErasureFirstorderGen.fo_ctrue
-      (ErasureFirstorderGen.compile_value_gen (pcuic_env p) w []) v'.
+      (EReorderCstrs.reorder m (ErasureFirstorderGen.compile_value_gen (pcuic_env p) w [])) v'.
 Proof.
   intros hev fov.
-  have hpost := Transform.correctness Erasure.untyped_pre_erasure_pipeline_mapping ([], p) pr.
+  have hpost := Transform.correctness Erasure.untyped_pre_erasure_pipeline_mapping (m, p) pr.
   destruct hpost as [_ [[[wfΣ1 _]] _]].
-  exact (verified_lbox_eta_erasure_pipeline_mapping_firstorder_gen_erel_g _
-    wfΣ1 _ _ hev fov econf _).
+  exact (verified_lbox_eta_erasure_pipeline_mapping_firstorder_gen_erel_m _
+    wfΣ1 _ _ hev fov econf m _).
+Qed.
+
+(** The tags of the inductives mapping are well-formed for the entries of a table computed by
+    [entry_of] *)
+Lemma sig_mapping_wf_wt (p : Ast.Env.program) m sig :
+  ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥ ->
+  wf_template_inductives_mapping p.1 m -> sig_sound_all (pcuic_env p) sig ->
+  sig_mapping_wf m sig.
+Proof.
+  move=> [[wfe _]] hmap hsig.
+  have wfΣ1 := TemplateToPCUICCorrectness.template_to_pcuic_env_ext _ wfe.
+  exact: (sig_mapping_wf_template p m sig wfe.1 wfΣ1.1 hmap hsig).
 Qed.
 
 (** ** The erased function applied to an erased first-order input *)
 
 Section ErasureAppFO.
   Context (o : Options) (p : Ast.Env.program) (a : Ast.term).
+  Notation imap := (Pipeline_utils.inductives_mapping o).
 
   (** [p.2] applied to the first-order input [a] *)
   Definition app_fo : Ast.Env.program := (p.1, Ast.tApp p.2 [a]).
 
-  Context (Hwt_p : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥).
+  Context (Hwt_p : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+    (Hmap : wf_template_inductives_mapping p.1 imap).
   (* keep [cbn] from running the erasure pipeline *)
   #[local] Arguments erased_wt : simpl never.
 
-  Notation Σ' := (erased_wt o p Hwt_p).1.
-  Notation g' := (erased_wt o p Hwt_p).2.
+  Notation Σ' := (erased_wt o p Hwt_p Hmap).1.
+  Notation g' := (erased_wt o p Hwt_p Hmap).2.
 
-  (** The tree of [a] (proof fields become [tBox]) and its erasure *)
+  (** The tree of [a] (proof fields become [tBox]), reordered by the inductives mapping, and its
+      erasure *)
   Definition tree_in : EAst.term :=
     ErasureFirstorderGen.compile_value_gen (pcuic_env p) (pcuic_term p a) [].
-  Definition a' : EAst.term := EImplementBox.implement_box (unbox_fo Σ' tree_in).
+  Definition tree_in_m : EAst.term := EReorderCstrs.reorder imap tree_in.
+  Definition a' : EAst.term := EImplementBox.implement_box (unbox_fo Σ' tree_in_m).
   (** Output trees: proof fields become [tBox] *)
   Definition tree_out (v : Ast.term) : EAst.term :=
     ErasureFirstorderGen.compile_value_gen (pcuic_env p) (pcuic_term p v) [].
@@ -939,7 +954,6 @@ Section ErasureAppFO.
     (Hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags app_fo ∥)
     (Htyped : enable_typed_erasure (erasure_config o) = false)
     (Hunsafe : inductives_extraction (enable_unsafe (erasure_config o)) = false)
-    (Himap : Pipeline_utils.inductives_mapping o = [])
     (Hax : ErasureFirstorder.axiom_free p.1)
     (Hty : ∥ @Typing.typing config.extraction_checker_flags (Ast.Env.empty_ext p.1) []
               (Ast.tApp p.2 [a]) T_out ∥)
@@ -951,42 +965,61 @@ Section ErasureAppFO.
                  a T_in ∥)
     (Hfo_in : root_ok (pcuic_env p) (pcuic_term p T_in))
     (Hval_in : TemplateProgram.eval_template_program (p.1, a) a).
-  (** A sub-table [sig] containing the input and output types, declared in [Σ']. *)
+  (** A sub-table [sig] containing the input and output types, computed from the source; its
+      reordering by the inductives mapping is declared in [Σ']. *)
   Context (sig : fo_sig)
     (Hsig_sound : sig_sound (pcuic_env p) sig)
-    (Hsig_closed : sig_closed_gen sig)
-    (Hsig_in : isSome (sig_lookup sig k_in))
-    (Hsig_out : isSome (sig_lookup sig k_out))
-    (Hsig_decl : sig_declared Σ' sig).
-  Context (Hwf : wf_eprogram (certirocq_flags env_flags) (erased_wt o p Hwt_p)).
+    (Hsig_all : sig_sound_all (pcuic_env p) sig).
+  Notation sig' := (reorder_sig imap sig).
+  Context
+    (Hsig_closed : sig_closed_gen sig')
+    (Hsig_in : isSome (sig_lookup sig' k_in))
+    (Hsig_out : isSome (sig_lookup sig' k_out))
+    (Hsig_decl : sig_declared Σ' sig').
+  Context (Hwf : wf_eprogram (certirocq_flags env_flags) (erased_wt o p Hwt_p Hmap)).
 
   (** ** Sortedness of the input and output *)
 
-  Lemma tree_in_sorted : fo_sorted_gen sig k_in tree_in.
+  Lemma sig_wf : sig_mapping_wf imap sig.
+  Proof. exact: sig_mapping_wf_wt Hwt_p Hmap Hsig_all. Qed.
+
+  Lemma sig_closed : sig_closed_gen sig.
+  Proof. exact: sig_closed_gen_reorder sig_wf Hsig_closed. Qed.
+
+  Lemma tree_in_sorted : fo_sorted_gen sig' k_in tree_in_m.
   Proof.
-    exact: (template_value_sorted_pf (p.1, a) T_in a sig Hwt_in Hty_in Hfo_in Hsig_sound Hsig_closed
-      Hsig_in Hval_in).
+    apply: fo_sorted_gen_reorder sig_wf _.
+    have hin : ssrbool.isSome (sig_lookup sig k_in).
+    { rewrite -(isSome_sig_lookup_reorder imap). exact: Hsig_in. }
+    exact: (template_value_sorted_pf (p.1, a) T_in a sig Hwt_in Hty_in Hfo_in Hsig_sound sig_closed
+      hin Hval_in).
   Qed.
 
-  Lemma tree_in_bblock : bblock Σ' tree_in.
+  Lemma tree_in_bblock : bblock Σ' tree_in_m.
   Proof. exact: sorted_gen_bblock Hsig_decl tree_in_sorted. Qed.
 
   Lemma a'_wellformed : @wellformed (certirocq_flags env_flags) Σ' 0 a'.
   Proof. exact: bblock_wellformed (unbox_fo_bblock _ _ _ tree_in_bblock). Qed.
 
-  Lemma tree_outp_sorted w : eval_app_fo_pcuic w -> fo_sorted_gen sig k_out (tree_outp w).
-  Proof. exact: (pcuic_value_sorted_pf app_fo T_out w sig Hwt Hty Hfo Hsig_sound Hsig_closed Hsig_out). Qed.
+  Lemma tree_outp_sorted w : eval_app_fo_pcuic w ->
+    fo_sorted_gen sig' k_out (EReorderCstrs.reorder imap (tree_outp w)).
+  Proof.
+    move=> hev. apply: fo_sorted_gen_reorder sig_wf _.
+    have hout : ssrbool.isSome (sig_lookup sig k_out).
+    { rewrite -(isSome_sig_lookup_reorder imap). exact: Hsig_out. }
+    exact: (pcuic_value_sorted_pf app_fo T_out w sig Hwt Hty Hfo Hsig_sound sig_closed hout hev).
+  Qed.
 
   Lemma eval_app_fo_pcuic_template v :
     TemplateProgram.eval_template_program app_fo v -> eval_app_fo_pcuic (pcuic_term p v).
   Proof. exact: template_eval_pcuic app_fo T_out v Hwt Hty. Qed.
 
   Lemma tree_out_sorted v :
-    TemplateProgram.eval_template_program app_fo v -> fo_sorted_gen sig k_out (tree_out v).
+    TemplateProgram.eval_template_program app_fo v ->
+    fo_sorted_gen sig' k_out (EReorderCstrs.reorder imap (tree_out v)).
   Proof. move=> hev. exact: tree_outp_sorted (eval_app_fo_pcuic_template v hev). Qed.
 
   Notation M := (@Erasure.erasure_pipeline_mapping guard (erasure_config o)).
-  Notation imap := (Pipeline_utils.inductives_mapping o).
 
   (** The erasure of [app_fo] by MetaRocq's pipeline, when it evaluates to a value related to a
       tree [s], is simulated by the erased function applied to the erased input, in an extension
@@ -1002,15 +1035,16 @@ Section ErasureAppFO.
         fo_erel_block C (unbox_fo Σa s) v'.
 
   Lemma erased_program_split X
-    (hX : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags X ∥) :
-    exists prM prE, erased_wt o X hX =
+    (hX : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags X ∥)
+    (hmX : wf_template_inductives_mapping X.1 imap) :
+    exists prM prE, erased_wt o X hX hmX =
       Transform.transform (certirocq_post_metarocq_pipeline (erasure_config o) (lbox_optimizations o))
         (Transform.transform M (imap, X) prM) prE.
   Proof.
-    have pr := @certirocq_untyped_pipeline_pre guard (erasure_config o) (lbox_optimizations o) [] X
-      (wf_template_inductives_mapping_nil _) hX.
-    rewrite (erased_wt_run _ _ _ pr). move: pr.
-    rewrite /certirocq_untyped_pipeline Himap => pr.
+    have pr := @certirocq_untyped_pipeline_pre guard (erasure_config o) (lbox_optimizations o) imap X
+      hmX hX.
+    rewrite (erased_wt_run _ _ _ _ pr). move: pr.
+    rewrite /certirocq_untyped_pipeline => pr.
     cbn [Transform.transform Transform.compose]. by do 2 eexists.
   Qed.
 
@@ -1018,19 +1052,20 @@ Section ErasureAppFO.
   Hypothesis erased_program_app_fo : erased_program_app_fo_statement.
 
   (** λbox evaluation of the erased function on the erased input, to a value that agrees with
-      the unboxed output tree of a PCUIC value [w] of [app_fo] outside of erased fields *)
+      the unboxed reordered output tree of a PCUIC value [w] of [app_fo] outside of erased
+      fields *)
   Theorem erased_app_fo_evalp w :
     eval_app_fo_pcuic w ->
     exists w', ∥ @EWcbvEval.eval final_wcbv_flags Σ' (EAst.tApp g' a') w' ∥ /\
-      fo_erel_block fo_ctrue (unbox_fo Σ' (tree_outp w)) w'.
+      fo_erel_block fo_ctrue (unbox_fo Σ' (EReorderCstrs.reorder imap (tree_outp w))) w'.
   Proof.
     move=> hev.
     have hfov := pcuic_value_fo_gen app_fo T_out w Hwt Hty Hfo hev.
-    have [prM [prE e]] := erased_program_split app_fo Hwt.
+    have [prM [prE e]] := erased_program_split app_fo Hwt Hmap.
     have happ := erased_program_app_fo.
-    move: prM prE e happ. rewrite /erased_program_app_fo_statement Himap => prM prE e happ.
+    move: prM prE e happ. rewrite /erased_program_app_fo_statement => prM prE e happ.
     have [vM [hevM hrel]] :=
-      erasure_pipeline_mapping_fo_gen_erel_pcuic (erasure_config o) app_fo prM w hev hfov.
+      erasure_pipeline_mapping_fo_gen_erel_pcuic (erasure_config o) imap app_fo prM w hev hfov.
     have [Σa [v_er [hext [[hev_er] hrel']]]] := happ prM vM _ _ hevM hrel.
     exists v_er. split; last first.
     { by rewrite -(unbox_fo_extends_sorted _ _ _ _ _ hext Hsig_decl (tree_outp_sorted w hev)). }
@@ -1041,18 +1076,18 @@ Section ErasureAppFO.
 
   (** Template-level version *)
   Theorem erased_app_fo_eval v :
-    eval_template_program_mapping (Pipeline_utils.inductives_mapping o, app_fo) v ->
+    eval_template_program_mapping (imap, app_fo) v ->
     exists w, ∥ @EWcbvEval.eval final_wcbv_flags Σ' (EAst.tApp g' a') w ∥ /\
-      fo_erel_block fo_ctrue (unbox_fo Σ' (tree_out v)) w.
+      fo_erel_block fo_ctrue (unbox_fo Σ' (EReorderCstrs.reorder imap (tree_out v))) w.
   Proof. move=> hev. exact: erased_app_fo_evalp (eval_app_fo_pcuic_template v hev). Qed.
   End FromApp.
   (** ** From the MetaRocq pipeline to [erased_program_app_fo_statement] *)
 
   Section FromMapping.
-  (** MetaRocq's (mapping) pipeline maps [app_fo] to its output on [p] applied to [tree_in]. *)
+  (** MetaRocq's (mapping) pipeline maps [app_fo] to its output on [p] applied to [tree_in_m]. *)
   Hypothesis mapping_app : forall prA prP,
     (Transform.transform M (imap, app_fo) prA).2 =
-      EAst.tApp (Transform.transform M (imap, p) prP).2 tree_in /\
+      EAst.tApp (Transform.transform M (imap, p) prP).2 tree_in_m /\
     extends (Transform.transform M (imap, p) prP).1 (Transform.transform M (imap, app_fo) prA).1.
 
   (** The evaluation of the application, in the erasure of [app_fo], also takes place in the
@@ -1062,15 +1097,15 @@ Section ErasureAppFO.
     rewrite /erased_program_app_fo_statement /a'.
     move=> prA vM C s [hevM] hrel.
     have := Hsig_decl. have := Hwf.
-    have [prP [prP' ->]] := erased_program_split p Hwt_p.
+    have [prP [prP' ->]] := erased_program_split p Hwt_p Hmap.
     move=> _ hdecl.
     have [heq hext] := mapping_app prA prP.
     set q0 := Transform.transform M (imap, p) prP in prP' heq hext hdecl |- *.
-    have hfob : bblock q0.1 tree_in.
+    have hfob : bblock q0.1 tree_in_m.
     { refine (bblock_ext _ _ _ (fun i n => _) (sorted_gen_bblock _ _ _ _ hdecl tree_in_sorted)).
       exact: post_lcpa Hunsafe. }
     have [hwf0 _] := prP'.
-    have wapp := @wf_app_bblock post_efl q0 tree_in eq_refl eq_refl eq_refl eq_refl hwf0 hfob.
+    have wapp := @wf_app_bblock post_efl q0 tree_in_m eq_refl eq_refl eq_refl eq_refl hwf0 hfob.
     rewrite heq in hevM.
     have hev0 := @eval_strengthen post_efl q0.1 _ _ _ eq_refl eq_refl eq_refl
       (proj1 hwf0) hext (proj2 wapp) hevM.
@@ -1087,7 +1122,7 @@ Section ErasureAppFO.
   Notation tP := (PX p).2.
   Notation tA := (PX (p.1, a)).2.
   (** Non-erasability of the (let-expanded) application: its type is a first-order inductive;
-      needed by [lbox_eta_erasure_pipeline_extends_app_gen]. *)
+      needed by [lbox_eta_erasure_pipeline_mapping_extends_app_gen_m]. *)
   Lemma app_not_erasable :
     ~ ∥ Extract.isErasable (PCUICProgram.global_env_ext_map_global_env_ext
         (PCUICExpandLets.expand_lets_program (Δ, PCUICAst.tApp tP tA)).1) []
@@ -1108,30 +1143,32 @@ Section ErasureAppFO.
   Hypothesis fun_expanded :
     PCUICEtaExpand.expanded (PCUICProgram.global_env_ext_map_global_env_ext Δ).1 [] tP.
   (** Step D, syntactically: the λbox-eta pipeline maps the first-order value [a] to its
-      [compile_value_gen] tree, proof fields to [tBox]. *)
+      [compile_value_gen] tree, proof fields to [tBox], reordered by the mapping. *)
   Lemma lbox_input pr :
-    (Transform.transform (VLE (erasure_config o)) (Δ, tA) pr).2 = tree_in.
+    (Transform.transform (VLEM (erasure_config o)) (imap, (Δ, tA)) pr).2 = tree_in_m.
   Proof.
     have hfov := template_value_fo_gen (p.1, a) T_in a Hwt_in Hty_in Hfo_in Hval_in.
-    have hpv := template_value_pval (p.1, a) T_in a sig Hwt_in Hty_in Hfo_in Hsig_sound Hsig_closed
-      Hsig_in Hval_in.
+    have hin : ssrbool.isSome (sig_lookup sig k_in).
+    { rewrite -(isSome_sig_lookup_reorder imap). exact: Hsig_in. }
+    have hpv := template_value_pval (p.1, a) T_in a sig Hwt_in Hty_in Hfo_in Hsig_sound sig_closed
+      hin Hval_in.
     move: Hwt_in => [[wfp _]].
     have wfΣ1 := TemplateToPCUICCorrectness.template_to_pcuic_env_ext _ wfp.
-    rewrite (erasure_fo_exact.lbox_eta_firstorder_gen_value_exact (erasure_config o) _ wfΣ1 _ hfov hpv pr).
-    by apply ErasureFirstorderGen.compile_value_gen_ext.
+    rewrite (lbox_eta_firstorder_gen_value_exact_m (erasure_config o) _ wfΣ1 _ hfov hpv imap pr).
+    rewrite /tree_in_m /tree_in. by f_equal; apply ErasureFirstorderGen.compile_value_gen_ext.
   Qed.
 
   Theorem mapping_app_proof : forall prA prP,
     (Transform.transform M (imap, app_fo) prA).2 =
-      EAst.tApp (Transform.transform M (imap, p) prP).2 tree_in /\
+      EAst.tApp (Transform.transform M (imap, p) prP).2 tree_in_m /\
     extends (Transform.transform M (imap, p) prP).1 (Transform.transform M (imap, app_fo) prA).1.
   Proof.
     move=> prA prP.
-    have [qA ->] := mapping_to_lbox _ imap app_fo prA Himap.
-    have [qP ->] := mapping_to_lbox _ imap p prP Himap.
+    have [qA ->] := mapping_to_lbox _ imap app_fo prA.
+    have [qP ->] := mapping_to_lbox _ imap p prP.
     move: qA. rewrite /app_fo trans_app => qA.
     have [pre' [pre'' [[hext _] heq]]] :=
-      lbox_eta_erasure_pipeline_extends_app_gen_g Δ tP tA qA (erasure_config o)
+      lbox_eta_erasure_pipeline_mapping_extends_app_gen_m Δ tP tA imap qA (erasure_config o)
         app_not_erasable fun_expanded.
     have e : pre' = qP := ProofIrrelevance.proof_irrelevance _ _ _. subst pre'.
     rewrite heq. split => //. congr EAst.tApp. exact: lbox_input.
@@ -1141,7 +1178,7 @@ Section ErasureAppFO.
     eval_template_program_mapping (imap, app_fo) v ->
     erased_program_app_fo_statement /\
     exists w, ∥ @EWcbvEval.eval final_wcbv_flags Σ' (EAst.tApp g' a') w ∥ /\
-      fo_erel_block fo_ctrue (unbox_fo Σ' (tree_out v)) w.
+      fo_erel_block fo_ctrue (unbox_fo Σ' (EReorderCstrs.reorder imap (tree_out v))) w.
   Proof.
     move=> hev. have happ := erased_program_app_fo_proof mapping_app_proof.
     split => //. exact: erased_app_fo_eval happ v hev.

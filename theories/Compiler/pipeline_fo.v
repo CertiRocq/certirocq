@@ -135,27 +135,30 @@ Section GuardFo.
 Context {guard : PCUICWfEnvImpl.abstract_guard_impl}.
 #[local] Remove Hints fake_guard_impl : typeclass_instances.
 
-(** Erasure on the untyped route without inductives mapping, failing otherwise *)
+(** Erasure on the untyped route, with the inductives mapping [imap] *)
 Definition compile_LambdaBoxEAst_wt (econf : Erasure.erasure_configuration)
   (opts : LboxOptimizations) (imap : EProgram.inductives_mapping) (p : Ast.Env.program)
   (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+  (hmap : is_true (wf_template_inductives_mapping (fst p) imap))
   : pipelineM LambdaBoxEAstTerm :=
   debug_msg "Erasing to LambdaBox (EAst)" ;;
   if Erasure.enable_typed_erasure econf then failwith "Typed erasure is not supported"
-  else match imap with
-  | [] => LiftCertiRocqTrans "LambdaBoxEAst" (fun _ => erase_program_wt econf opts p hwt) p
-  | _ :: _ => failwith "Inductives mappings are not supported"
-  end.
+  else LiftCertiRocqTrans "LambdaBoxEAst" (fun _ => erase_program_wt econf opts imap p hwt hmap) p.
 
-(** [main : A -> B] for closed first-order types [A], [B]. *)
-Definition CertiRocq_pipeline_fo (next_id : positive) (A B : Ast.term) (p : Ast.Env.program)
+(** [main : A -> B] for closed first-order types [A], [B], with the options [o] (as
+    [CertiRocq_pipeline]: [hmap] says that their inductives mapping is well-formed). The table
+    of [A] and [B] is reordered by the mapping, as the erased environment ([reorder_sig]). *)
+Definition CertiRocq_pipeline_fo (o : Options) (next_id : positive) (A B : Ast.term)
+  (p : Ast.Env.program)
   (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+  (hmap : is_true (wf_template_inductives_mapping (fst p) o.(inductives_mapping)))
   : pipelineM LambdaANF_FullTerm :=
-  o <- get_options ;;
-  q <- compile_LambdaBoxEAst_wt o.(erasure_config) o.(lbox_optimizations) o.(inductives_mapping) p hwt ;;
+  q <- compile_LambdaBoxEAst_wt o.(erasure_config) o.(lbox_optimizations) o.(inductives_mapping)
+         p hwt hmap ;;
   check_wellformed (certirocq_check_flags false) q ;;
   match fo_table p A B with
-  | Some sg =>
+  | Some sg0 =>
+    let sg := reorder_sig o.(inductives_mapping) sg0 in
     if fo_gen_checks q.1 sg (fo_key p A) (fo_key p B)
     then CertiRocq_pipeline_lbox next_id (wrap_env q.1, fo_gen.wrap sg (fo_key p A) (fo_key p B) q.2)
     else failwith "Unsupported first-order signature"
