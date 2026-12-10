@@ -1,7 +1,8 @@
 ; Tests of CertiRocq Eval (Readback.v), compiled with each plugin: the examples check
 ; the values that it reads back, and the values that CertiRocq Eval prints must be
 ; those of readback.expected. As in ../primitives, the rule uses the
-; plugins from the build directory, without installing them.
+; plugins from the build directory, without installing them. The vanilla plugin finds
+; the runtime next to the CertiRocq.Plugin theory, bound for it too.
 (rule
  (alias runtest)
  (deps
@@ -25,4 +26,4 @@
   readback.expected)
  (action
   (system
-   "mkdir -p _build && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -rifrom CertiRocq.Plugin CertiRocq Readback.v > plugin.log && grep '^ *=' plugin.log > plugin.out && diff readback.expected plugin.out && rocq c -Q %{workspace_root}/plugins/cplugin CertiRocq.VanillaPlugin -rifrom CertiRocq.VanillaPlugin CertiRocqVanilla Readback.v > vanilla.log && grep '^ *=' vanilla.log > vanilla.out && diff readback.expected vanilla.out")))
+   "mkdir -p _build && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -rifrom CertiRocq.Plugin CertiRocq Readback.v > plugin.log && grep '^ *=' plugin.log > plugin.out && diff readback.expected plugin.out && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q %{workspace_root}/plugins/cplugin CertiRocq.VanillaPlugin -rifrom CertiRocq.VanillaPlugin CertiRocqVanilla Readback.v > vanilla.log && grep '^ *=' vanilla.log > vanilla.out && diff readback.expected vanilla.out")))
