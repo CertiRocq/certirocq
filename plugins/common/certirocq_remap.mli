@@ -7,12 +7,13 @@
     read back by a trusted C function, which builds the Rocq term of a value
     ([read_with]). *)
 
-(** The target type of an inductive type remapped to constants, and the C function that
-    reads its values back, if any *)
+(** The target type of an inductive type remapped to constants, the C function that
+    reads its values back, if any, and the description of its literals, if any *)
 type remap_target = {
   remap_ind : Names.inductive;
   remap_type : Names.GlobRef.t;
   remap_readback : string option;
+  remap_literals : ERemapLiteralSpec.type_literals option;
 }
 
 (** [check_remapping env targets mind trs] checks the mappings [trs] of the inductive
@@ -31,6 +32,12 @@ type remap_target = {
     supported. *)
 val check_remapping : Environ.env -> remap_target list -> Names.MutInd.t ->
   (Names.Constant.t list * Names.Constant.t) list -> unit
+
+(** [read_literals env ind c] is the description of the literals of [ind] that the
+    constant [c] gives (of type [ERemapLiteralSpec.type_literals]): its normal form, which
+    must be a closed value describing each of the constructors of [ind]. *)
+val read_literals : Environ.env -> Names.inductive -> Names.Constant.t ->
+  ERemapLiteralSpec.type_literals
 
 (** {6 Readback}
 

@@ -5,11 +5,13 @@
 ; values.
 ;
 ; As in ../ffi, the rule uses the plugin from the build directory, without installing
-; it.
+; it, and the description of literals of CertiRocq's theories that RemapBig and
+; RemapString use (ERemapLiteralSpec).
 (rule
  (alias runtest)
  (deps
   (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  %{workspace_root}/theories/Compiler/ERemapLiteralSpec.vo
   (glob_files %{workspace_root}/plugins/plugin/runtime/*)
   %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
   %{lib:rocq-certirocq.toolchain:certirocq_toolchain.cmxs}
@@ -25,4 +27,4 @@
   readback.v)
  (action
   (system
-   "mkdir -p _build && %{cc} -I %{workspace_root}/plugins/plugin/runtime -fPIC -O2 -c -o num_readback.o num_readback.c && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin remap.v && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin literals.v && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin readback.v")))
+   "mkdir -p _build && %{cc} -I %{workspace_root}/plugins/plugin/runtime -fPIC -O2 -c -o num_readback.o num_readback.c && rocq c -Q %{workspace_root}/theories CertiRocq -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin remap.v && rocq c -Q %{workspace_root}/theories CertiRocq -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin literals.v && rocq c -Q %{workspace_root}/theories CertiRocq -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin readback.v")))

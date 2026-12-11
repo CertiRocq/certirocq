@@ -96,11 +96,14 @@ let interp_inductives_to_constants inds =
       | _ -> CErrors.user_err ~loc Pp.(Libnames.pr_qualid gr ++ str " is not an inductive type.")
     in
     let kn = (inductive_of_qualid ~loc gr).Kernames.inductive_mind in
-    let trs = List.mapi (fun i (loc, cstrs, elim, ty, rb) ->
+    let trs = List.mapi (fun i (loc, cstrs, elim, ty, (rb, lits)) ->
       let extr = { cstrs = List.map (constant_of_qualid ~loc) cstrs;
                    elim = constant_of_qualid ~loc elim } in
+      let lits = Option.map (fun l ->
+        Certirocq_remap.read_literals (Global.env ()) (mind, i) (constant ~loc l)) lits in
       let target = { Certirocq_remap.remap_ind = (mind, i);
-                     remap_type = globref_of_qualid ~loc ty; remap_readback = rb } in
+                     remap_type = globref_of_qualid ~loc ty; remap_readback = rb;
+                     remap_literals = lits } in
       (extr, target, (List.map (constant ~loc) cstrs, constant ~loc elim))) trs in
     ((kn, List.map (fun (e, _, _) -> e) trs), List.map (fun (_, t, _) -> t) trs,
      (mind, List.map (fun (_, _, c) -> c) trs))) inds
@@ -202,17 +205,22 @@ VERNAC ARGUMENT EXTEND certirocq_register_extract_inductive
   { (loc, gr, (ty, cstrs)) }
 END
 
-VERNAC ARGUMENT EXTEND certirocq_remap_readback
-| [ "|" string(f) ] -> { Some f }
-| [ ] -> { None }
+(* The C function that reads back the values, and the constant that describes the
+   literals, each optional *)
+VERNAC ARGUMENT EXTEND certirocq_remap_extra
+| [ "|" string(f) "|" reference(l) ] -> { (Some f, Some l) }
+| [ "|" string(f) ] -> { (Some f, None) }
+| [ "|" reference(l) ] -> { (None, Some l) }
+| [ ] -> { (None, None) }
 END
 
 (* The target type of an inductive type, the constants of its constructors and of its
-   eliminator, and the C function that reads back its values *)
+   eliminator, the C function that reads back its values and the description of its
+   literals *)
 VERNAC ARGUMENT EXTEND certirocq_register_extract_inductive_to_constants
 | [ reference(ty) "[" reference_list(cstrs) "|" reference(elim)
-    certirocq_remap_readback(rb) "]" ] ->
-  { (loc, cstrs, elim, ty, rb) }
+    certirocq_remap_extra(extra) "]" ] ->
+  { (loc, cstrs, elim, ty, extra) }
 END
 
 VERNAC ARGUMENT EXTEND certirocq_register_extract_inductives_to_constants

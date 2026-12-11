@@ -20,6 +20,9 @@
    - The usual operations on these types (Pos.add, Z.compare, ...) are implemented in C
      on the integers (remap_int.c), by [CertiRocq Register], so that they do not go
      through the constructors and eliminators.
+   - The closed numbers of the program in [-2^62, 2^62) become primitive integer
+     literals ([lits_positive], ..., CertiRocq's ERemapLiteralSpec.v), instead of
+     applications of the constants of their constructors.
 
    The constructors and eliminators are Gallina definitions on primitive integers, that
    CertiRocq inlines. As the remapping happens after erasure, the code of the
@@ -39,6 +42,7 @@ From Stdlib Require Import ZArith.
 From Stdlib Require Strings.Byte.
 From MetaRocq.Utils Require ByteCompare.
 From CertiRocq.VanillaPlugin Require Import CertiRocqVanilla.
+From CertiRocq.Compiler Require Import ERemapLiteralSpec.
 
 Local Open Scope uint63_scope.
 
@@ -63,10 +67,19 @@ Definition Z_elim {P : Type} (z : int) (f0 : unit -> P) (fpos fneg : int -> P) :
   else if PrimInt63.ltsb z 0 then fneg (PrimInt63.sub 0 z)
   else fpos z.
 
+(* The literals: the integers that the constructors build, in [-2^62, 2^62) *)
+Definition int_repr : literal_repr := ReprInt (- 2 ^ 62)%Z (2 ^ 62)%Z.
+Definition lits_positive : type_literals :=
+  {| lit_cstrs := LitAffine 2 1 :: LitAffine 2 0 :: LitConst 1 :: nil; lit_repr := int_repr |}.
+Definition lits_N : type_literals :=
+  {| lit_cstrs := LitConst 0 :: LitAffine 1 0 :: nil; lit_repr := int_repr |}.
+Definition lits_Z : type_literals :=
+  {| lit_cstrs := LitConst 0 :: LitAffine 1 0 :: LitAffine (-1) 0 :: nil; lit_repr := int_repr |}.
+
 CertiRocq Extract Inductive To Constants [
-  positive => [ int [ pos_xI pos_xO pos_xH | pos_elim ] ],
-  N => [ int [ N_N0 N_Npos | N_elim ] ],
-  Z => [ int [ Z_Z0 Z_Zpos Z_Zneg | Z_elim ] ] ].
+  positive => [ int [ pos_xI pos_xO pos_xH | pos_elim | lits_positive ] ],
+  N => [ int [ N_N0 N_Npos | N_elim | lits_N ] ],
+  Z => [ int [ Z_Z0 Z_Zpos Z_Zneg | Z_elim | lits_Z ] ] ].
 
 CertiRocq Register [
   (* positive *)

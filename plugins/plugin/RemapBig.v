@@ -18,6 +18,9 @@
      stands for each of them.
    - CertiRocq Eval reads the numbers back as terms of their types, by the C functions
      of runtime/remap_big_readback.c, which are trusted.
+   - The closed numbers of the program become integer literals ([lits_positive], ...,
+     ERemapLiteralSpec.v), those in [-2^62, 2^62) that the plugin can represent as
+     primitive integers: a larger one is built by the constants of its constructors.
    - The usual operations on these types (Pos.add, Z.compare, Nat.sub, ...) are
      implemented in C, by [CertiRocq Register], so that they do not go through the
      constructors and eliminators. Those that can return a new big number allocate it,
@@ -37,6 +40,7 @@ From Corelib Require Numbers.Cyclic.Int63.Uint63Axioms.
 From Stdlib Require Import ZArith Arith.
 From Stdlib Require Strings.Byte.
 From MetaRocq.Utils Require ByteCompare.
+From CertiRocq.Compiler Require Import ERemapLiteralSpec.
 
 Local Open Scope uint63_scope.
 
@@ -81,11 +85,23 @@ Definition nat_elim {P : Type} (n : bigint) (fO : unit -> P) (fS : bigint -> P) 
   let n := n in
   if rb_is_zero n then fO tt else let m := rb_pred n in fS m.
 
+(* The literals: the integers that the constructors build, those in [-2^62, 2^62) being
+   unboxed primitive integers *)
+Definition big_repr : literal_repr := ReprInt (- 2 ^ 62)%Z (2 ^ 62)%Z.
+Definition lits_positive : type_literals :=
+  {| lit_cstrs := LitAffine 2 1 :: LitAffine 2 0 :: LitConst 1 :: nil; lit_repr := big_repr |}.
+Definition lits_N : type_literals :=
+  {| lit_cstrs := LitConst 0 :: LitAffine 1 0 :: nil; lit_repr := big_repr |}.
+Definition lits_Z : type_literals :=
+  {| lit_cstrs := LitConst 0 :: LitAffine 1 0 :: LitAffine (-1) 0 :: nil; lit_repr := big_repr |}.
+Definition lits_nat : type_literals :=
+  {| lit_cstrs := LitConst 0 :: LitAffine 1 1 :: nil; lit_repr := big_repr |}.
+
 CertiRocq Extract Inductive To Constants [
-  positive => [ bigint [ pos_xI pos_xO pos_xH | pos_elim | "rb_readback_positive" ] ],
-  N => [ bigint [ N_N0 N_Npos | N_elim | "rb_readback_N" ] ],
-  Z => [ bigint [ Z_Z0 Z_Zpos Z_Zneg | Z_elim | "rb_readback_Z" ] ],
-  nat => [ bigint [ nat_O nat_S | nat_elim | "rb_readback_nat" ] ] ]
+  positive => [ bigint [ pos_xI pos_xO pos_xH | pos_elim | "rb_readback_positive" | lits_positive ] ],
+  N => [ bigint [ N_N0 N_Npos | N_elim | "rb_readback_N" | lits_N ] ],
+  Z => [ bigint [ Z_Z0 Z_Zpos Z_Zneg | Z_elim | "rb_readback_Z" | lits_Z ] ],
+  nat => [ bigint [ nat_O nat_S | nat_elim | "rb_readback_nat" | lits_nat ] ] ]
   Include [ Library "remap_big_readback.h" ].
 
 CertiRocq Register [

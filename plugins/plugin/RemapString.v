@@ -17,6 +17,9 @@
      eliminator of String.t, where PrimString.string stands for String.t.
    - CertiRocq Eval reads the strings back as bytestrings, by the C function
      [bs_readback] (runtime/remap_string_readback.c), which is trusted.
+   - The closed strings of the program become string literals ([lits_string],
+     ERemapLiteralSpec.v), of the codes of their bytes (RemapStringSpec.v proves that
+     [bs_String] and [bs_Empty] build them, [to_pstring_of_list]).
    - The usual operations (comparisons, append, length, concat, and the printing of
      trees of strings) are implemented in C (runtime/prim_bytes.h, runtime/remap_string.h)
      by [CertiRocq Register], so that they do not take strings apart byte by byte.
@@ -48,6 +51,7 @@ From Stdlib Require Import ZArith.
 From Stdlib Require Strings.Byte.
 From MetaRocq.Utils Require bytestring.
 From MetaRocq.Common Require Levels.
+From CertiRocq.Compiler Require Import ERemapLiteralSpec.
 
 Local Open Scope uint63_scope.
 
@@ -82,9 +86,13 @@ Definition bs_elim {P : Type} (s : PrimString.string) (fE : unit -> P)
     let t := PrimString.sub s 1 (PrimInt63.sub n 1) in
     fS b t.
 
+(* The literals: the primitive strings of the bytes *)
+Definition lits_string : type_literals :=
+  {| lit_cstrs := LitStringNil :: LitStringCons :: nil; lit_repr := ReprString |}.
+
 CertiRocq Extract Inductive To Constants [
   MetaRocq.Utils.bytestring.String.t =>
-    [ PrimString.string [ bs_Empty bs_String | bs_elim | "bs_readback" ] ] ]
+    [ PrimString.string [ bs_Empty bs_String | bs_elim | "bs_readback" | lits_string ] ] ]
   Include [ Library "remap_string_readback.h" ].
 
 CertiRocq Register [

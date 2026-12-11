@@ -332,11 +332,25 @@ let quote_prims l =
                                      prim_arity = nat_of_caml_int ar;
                                      prim_alloc = b}) l
 
-(* The λ□ optimisations: the inlining of the recursors and MetaRocq's; CertiRocq always
-   implements boxes and lazy/force itself *)
+(* The descriptions of the literals of the remapped inductive types (CertiRocq Extract
+   Inductive To Constants) *)
+let quote_remap_literals () : ERemapLiterals.literal_remapping =
+  List.filter_map (fun t ->
+    Option.map (fun lits ->
+      let ind = match Metarocq_template_plugin.Ast_quoter.quote_global_reference
+                        (Names.GlobRef.IndRef t.Certirocq_remap.remap_ind) with
+        | Metarocq_template_plugin.Kernames.IndRef i -> (Obj.magic i : Kernames.inductive)
+        | _ -> assert false
+      in
+      (ind, lits)) t.Certirocq_remap.remap_literals)
+    (get_global_remap_targets ())
+
+(* The λ□ optimisations: the inlining of the recursors and MetaRocq's (CertiRocq always
+   implements boxes and lazy/force itself), and the literals of the remapped types *)
 let quote_lbox_optimizations (o : Certirocq_options.lbox_optimizations)
   : Recursor_inlining.coq_LboxOptimizations =
   { Recursor_inlining.inline_recursors = o.Certirocq_options.inline_recursors;
+    Recursor_inlining.remap_literals = quote_remap_literals ();
     Recursor_inlining.metarocq_optimizations =
       { Optimizations.specialize_instances = o.Certirocq_options.specialize_instances;
         Optimizations.common_subexpressions = o.Certirocq_options.common_subexpressions;

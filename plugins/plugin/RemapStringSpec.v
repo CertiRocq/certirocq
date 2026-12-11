@@ -194,9 +194,8 @@ Proof.
     apply repr_String; [apply IH, Nat.lt_le_incl|]; exact h.
 Qed.
 
-(** The literal of a string (the literal function of [bs_String] and [bs_Empty] in
-    CertiRocq's remap_literals.v gives [of_list] of its bytes) is the string that the
-    constructors build *)
+(** The literal of a string (which [lits_string] describes, as [of_list] of its bytes,
+    see ERemapLiterals.v) is the string that the constructors build *)
 Lemma to_pstring_of_list s : small s -> to_pstring s = PrimStringAxioms.of_list (chars s).
 Proof.
   intros h. rewrite <- (repr_to_pstring s h). symmetry. apply of_to_list.

@@ -18,6 +18,8 @@
   %{workspace_root}/theories/Common/compM.vo
   %{workspace_root}/theories/Common/exceptionMonad.vo
   %{workspace_root}/theories/Compiler/recursor_inlining.vo
+  %{workspace_root}/theories/Compiler/ERemapLiterals.vo
+  %{workspace_root}/theories/Compiler/ERemapLiteralSpec.vo
   ; The theories of the reader that Libraries.vo loads (not their correctness proofs)
   %{workspace_root}/bootstrap/voreader/theories/Cursor.vo
   %{workspace_root}/bootstrap/voreader/theories/Decode.vo

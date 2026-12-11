@@ -82,12 +82,14 @@ No other constructor of the inductive may be unboxed or take no arguments.\n\
 \n\
 To represent the values of inductive types without parameters nor indices by those of\n\
 target types T1, ..., Tn (with --allow-unverified-remappings), use:\n\
-   CertiRocq Extract Inductive To Constants [ ind1 => [ T1 [ c1 ... ck | elim | \"readback\" ] ], ... ] Include [ \"file.h\", ... ].\n\
+   CertiRocq Extract Inductive To Constants [ ind1 => [ T1 [ c1 ... ck | elim | \"readback\" | lits ] ], ... ] Include [ \"file.h\", ... ].\n\
 The constants c1 ... ck have the types of the constructors and elim the type\n\
 forall P : Type, T1 -> B1 -> ... -> Bk -> P, where Bj is (arguments of the constructor j) -> P,\n\
 or unit -> P for a constructor without arguments, the remapped inductives standing for their\n\
 targets. The optional C function readback (constr readback(value v), see rocq_readback.h,\n\
-defined in the included files) reads back their values in CertiRocq Eval.\n\
+defined in the included files) reads back their values in CertiRocq Eval. The optional\n\
+constant lits, of type CertiRocq.Compiler.ERemapLiteralSpec.type_literals, describes the\n\
+values of the constructors, so that closed values become primitive literals.\n\
 \n\
 See https://github.com/CertiRocq/certirocq/wiki/The-CertiRocq-plugin for more detailed information."
 

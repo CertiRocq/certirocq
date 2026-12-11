@@ -5,6 +5,7 @@ type remap_target = {
   remap_ind : inductive;
   remap_type : GlobRef.t;
   remap_readback : string option;
+  remap_literals : ERemapLiteralSpec.type_literals option;
 }
 
 (* The checks of the mappings *)
@@ -100,6 +101,81 @@ let check_remapping env (targets : remap_target list) (mind : MutInd.t)
     in
     ignore (check sigma (str "The eliminator of " ++ pr_ind i ++ str ",") elim expected))
     trs
+
+(* The descriptions of literals: the normal form of the constant, read constructor by
+   constructor (indices from 1, in the order of the declarations of
+   ERemapLiteralSpec.v, BinNums and lists) *)
+
+let read_literals env (ind : inductive) (c : Constant.t) : ERemapLiteralSpec.type_literals =
+  let sigma = Evd.from_env env in
+  let sigma, t = Evd.fresh_global env sigma (GlobRef.ConstRef c) in
+  let expected = EConstr.of_constr (UnivGen.constr_of_monomorphic_global env
+    (Rocqlib.lib_ref "certirocq.remap.type_literals")) in
+  let ty = Retyping.get_type_of env sigma t in
+  if not (Reductionops.is_conv env sigma ty expected) then
+    CErrors.user_err (str "The literals " ++ Printer.pr_constant env c ++
+      str " of " ++ Printer.pr_inductive env ind ++ str " have type" ++ fnl () ++
+      str "  " ++ Printer.pr_leconstr_env env sigma ty ++ fnl () ++
+      str "instead of " ++ Printer.pr_leconstr_env env sigma expected ++ str ".");
+  let nf = EConstr.Unsafe.to_constr (Reductionops.nf_all env sigma t) in
+  let fail sub =
+    CErrors.user_err (str "The literals " ++ Printer.pr_constant env c ++
+      str " do not compute to a closed description:" ++ fnl () ++ str "  " ++
+      Printer.pr_lconstr_env env sigma sub ++ str " is not a value.")
+  in
+  let cstr t =
+    let hd, args = Constr.decompose_app_list t in
+    match Constr.kind hd with
+    | Constr.Construct ((_, k), _) -> k, args
+    | _ -> fail t
+  in
+  let rec positive t : BinNums.positive =
+    match cstr t with
+    | 1, [p] -> BinNums.Coq_xI (positive p)
+    | 2, [p] -> BinNums.Coq_xO (positive p)
+    | 3, [] -> BinNums.Coq_xH
+    | _ -> fail t
+  in
+  let z t : BinNums.coq_Z =
+    match cstr t with
+    | 1, [] -> BinNums.Z0
+    | 2, [p] -> BinNums.Zpos (positive p)
+    | 3, [p] -> BinNums.Zneg (positive p)
+    | _ -> fail t
+  in
+  let rec list f t =
+    match cstr t with
+    | 1, [_] -> []
+    | 2, [_; x; l] -> f x :: list f l
+    | _ -> fail t
+  in
+  let spec t : ERemapLiteralSpec.literal_spec =
+    match cstr t with
+    | 1, [a] -> ERemapLiteralSpec.LitConst (z a)
+    | 2, [a; b] -> ERemapLiteralSpec.LitAffine (z a, z b)
+    | 3, [] -> ERemapLiteralSpec.LitStringNil
+    | 4, [] -> ERemapLiteralSpec.LitStringCons
+    | 5, [] -> ERemapLiteralSpec.LitNone
+    | _ -> fail t
+  in
+  let repr t : ERemapLiteralSpec.literal_repr =
+    match cstr t with
+    | 1, [lo; hi] -> ERemapLiteralSpec.ReprInt (z lo, z hi)
+    | 2, [] -> ERemapLiteralSpec.ReprString
+    | 3, [] -> ERemapLiteralSpec.ReprNone
+    | _ -> fail t
+  in
+  let lits = match cstr nf with
+    | 1, [cs; r] -> { ERemapLiteralSpec.lit_cstrs = list spec cs; lit_repr = repr r }
+    | _ -> fail nf
+  in
+  let ncstrs = Array.length (Inductive.lookup_mind_specif env ind |> snd).Declarations.mind_consnames in
+  let n = List.length lits.ERemapLiteralSpec.lit_cstrs in
+  if n <> ncstrs then
+    CErrors.user_err (str "The literals " ++ Printer.pr_constant env c ++ str " describe " ++
+      int n ++ str " constructors, but " ++ Printer.pr_inductive env ind ++ str " has " ++
+      int ncstrs ++ str ".");
+  lits
 
 (* The readback *)
 
