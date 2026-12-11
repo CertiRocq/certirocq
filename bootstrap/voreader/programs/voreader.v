@@ -73,7 +73,8 @@ Fixpoint report_segments (file : cursor) (l : list segment) : unit :=
   | s :: l => match report_segment file s with tt => report_segments file l end
   end.
 
-(* A hash of the decoded terms, to compare with that of the kernel's values, as read
+(* A hash of the decoded terms (with an option -h or -v), to compare with that of the
+   kernel's values, as read
    by OCaml (see ref/refterms.ml) *)
 Definition mix (h x : int) : int := h * 31 + x.
 
@@ -242,7 +243,8 @@ Fixpoint report_opaques (i : int) (t : opaque_table) : unit :=
     match print (dec i ++ ": " ++ hex hh) with tt => report_opaques (i + 1) t end
   end.
 
-Definition report_terms (verbose : bool) (file : cursor) (segs : list segment) : unit :=
+(* Without [hashes], only the failures are reported *)
+Definition report_terms (hashes verbose : bool) (file : cursor) (segs : list segment) : unit :=
   match find_segment "opaques" segs with
   | None => print "opaques terms: no segment"
   | Some s =>
@@ -252,9 +254,11 @@ Definition report_terms (verbose : bool) (file : cursor) (segs : list segment) :
       match dec_opaque_table h (heap_fuel n) root empty_memo with
       | None => print "opaques terms: cannot be decoded"
       | Some (t, _) =>
-        match (if verbose then report_opaques 0 t else tt) with
-        | tt => print ("opaques terms: " ++ hex (hopaques t))
-        end
+        if hashes then
+          match (if verbose then report_opaques 0 t else tt) with
+          | tt => print ("opaques terms: " ++ hex (hopaques t))
+          end
+        else tt
       end
     end
   end.
@@ -445,7 +449,7 @@ Fixpoint report_fields (s : structure_body) : unit :=
   | (l, b) :: s => match print (l ++ ": " ++ hex (hsfb 0 b)) with tt => report_fields s end
   end.
 
-Definition report_library (verbose : bool) (file : cursor) (segs : list segment) : unit :=
+Definition report_library (hashes verbose : bool) (file : cursor) (segs : list segment) : unit :=
   match find_segment "library" segs with
   | None => print "library: no segment"
   | Some s =>
@@ -455,12 +459,14 @@ Definition report_library (verbose : bool) (file : cursor) (segs : list segment)
       match dec_library h (heap_fuel n) root empty_memo with
       | None => print "library: cannot be decoded"
       | Some (c, _) =>
-        let fields :=
-          match comp_mod c with
-          | ModBody _ (NoFunctor s) _ _ _ => if verbose then report_fields s else tt
-          | _ => tt
-          end in
-        match fields with tt => print ("library: " ++ hex (hlibrary c)) end
+        if hashes then
+          let fields :=
+            match comp_mod c with
+            | ModBody _ (NoFunctor s) _ _ _ => if verbose then report_fields s else tt
+            | _ => tt
+            end in
+          match fields with tt => print ("library: " ++ hex (hlibrary c)) end
+        else tt
       end
     end
   end.
@@ -530,13 +536,14 @@ Definition main : unit :=
     match read_vo file with
     | None => print (path ++ ": not a .vo file")
     | Some (version, segs) =>
-        let verbose := match opts with [] => false | _ => true end in
+        let verbose := existsb (fun o => is_option o "-v") opts in
+        let hashes := orb verbose (existsb (fun o => is_option o "-h") opts) in
         match print ("version " ++ dec version) with
         | tt =>
           match report_segments file segs with
-          | tt => match report_terms verbose file segs with tt => report_library verbose file segs end
+          | tt => match report_terms hashes verbose file segs with tt => report_library hashes verbose file segs end
           end
         end
     end
-  | _ => print "usage: voreader FILE.vo [-v] | voreader -t FILE.vo ... | voreader -d FILE.vo"
+  | _ => print "usage: voreader FILE.vo [-h | -v] | voreader -t FILE.vo ... | voreader -d FILE.vo"
   end.
