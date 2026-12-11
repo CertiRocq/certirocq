@@ -1,10 +1,12 @@
-(* The reader of .vo files as a quoter (the plugin rocq-voreader.plugin, which the
-   certirocq command loads with --quoting verified): [quote bypass prims lp dp r] is the
+(* The reader of .vo files as a quoter, and its reports (the plugin rocq-voreader.plugin,
+   which the certirocq command loads with --quoting verified, and for check vo):
+   [entry] answers a request, to quote a reference ([quote]) or to report on .vo files
+   ([Reports.run]). [quote bypass prims lp dp r] is the
    MetaRocq program of the reference [r] of the library [dp], in the global environment
    of [dp] and of its dependencies, which it reads from the files of the load path [lp]
    (Libraries.v), the constants [prims] that are implemented in C losing their bodies,
    and the opaque constants theirs unless [bypass].
-   The dune rule compiles it to C with certirocq emit; voreader_stubs.c calls it, and
+   The dune rule compiles [entry] to C with certirocq emit; voreader_stubs.c calls it, and
    gives its result to the compiled compiler and checker as it is, in the heap of the
    compiled reader: it must not point to the arguments, which are OCaml values, so the
    term is built from the names of the environment. *)
@@ -15,7 +17,7 @@ From MetaRocq.Utils Require Import ReflectEq bytestring.
 From MetaRocq.Common Require Import Kernames Levels Universes.
 From MetaRocq.Template Require Import Ast.
 From CertiRocq.Common Require Pipeline_utils.
-From CertiRocq.VoReader Require Kernel Library Libraries Translate.
+From CertiRocq.VoReader Require Kernel Library Libraries Translate Reports.
 Import ListNotations.
 (* The quoted program uses primitives (of PrimInt63, PrimFloat, PrimString), which
    MetaRocq quotes as axioms: CertiRocq implements them *)
@@ -108,4 +110,24 @@ Definition quote (bypass : bool) (prims : Pipeline_utils.primitives) (lp : Libra
     | Some p => inl (Pipeline_utils.strip_prim_bodies prims p)
     | None => inr Not_found
     end
+  end.
+
+(** ** The requests of the plugin *)
+
+Inductive request :=
+| QuoteRef (bypass : bool) (prims : Pipeline_utils.primitives) (lp : Libraries.loadpath)
+    (dp : Kernel.dirpath) (r : reference)
+(** The lines of the report on the arguments of the reader (Reports.v) *)
+| Report (args : list PrimString.string).
+
+Inductive response :=
+| Program (p : Env.program)
+| Failed (e : error)
+| Lines (l : list PrimString.string).
+
+Definition entry (r : request) : response :=
+  match r with
+  | QuoteRef bypass prims lp dp r =>
+    match quote bypass prims lp dp r with inl p => Program p | inr e => Failed e end
+  | Report args => Lines (Reports.run read_file args)
   end.

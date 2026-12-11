@@ -11,14 +11,20 @@ open Names
 open Certirocq_vanilla_plugin
 open Metarocq_template_plugin
 
-(* The arguments and the result of [Quote.quote], whose representations are those of
+(* The requests and the responses of [Quote.entry], whose representations are those of
    the inductive types of Quote.v *)
 type reference = Const of Kernames.kername | Ind of Kernames.kername * int
 type error = Unreadable of string list | Not_found
-type result = Program of Ast0.Env.program (* raw *) | Error of error
+type request =
+  | Quote_ref of bool * Pipeline_utils.primitives * (string list * string) list * string list *
+                 reference
+  | Report of string list
+type response =
+  | Program of Ast0.Env.program (* raw *)
+  | Error of error
+  | Lines of string list
 
-external quote : bool -> Pipeline_utils.primitives -> (string list * string) list -> string list ->
-  reference -> result = "voreader_quote_stub"
+external entry : request -> response = "voreader_entry_stub"
 
 (* The copy of a raw program in the OCaml heap, in the representation of the compiled
    code *)
@@ -61,7 +67,7 @@ let quoter ~bypass ~opaque_access:_ ~prims env sigma c : Ast0.Env.program =
     | _ -> assert false
   in
   let t0 = Unix.gettimeofday () in
-  let res = quote bypass prims (loadpath ()) (dirpath lib) reference in
+  let res = entry (Quote_ref (bypass, prims, loadpath (), dirpath lib, reference)) in
   Feedback.msg_debug
     Pp.(str "Read " ++ DirPath.print lib ++ str " and its dependencies in " ++
         str (Printf.sprintf "%.2fs" (Unix.gettimeofday () -. t0)) ++ str ".");
@@ -74,8 +80,16 @@ let quoter ~bypass ~opaque_access:_ ~prims env sigma c : Ast0.Env.program =
   | Error Not_found ->
     CErrors.user_err
       Pp.(str "The reader does not find " ++ Printer.pr_global gr ++ str " in its library.")
+  | Lines _ -> assert false
+
+(* The lines of the report of the reader on its arguments (Reports.v) *)
+let report args =
+  match entry (Report args) with
+  | Lines l -> l
+  | Program _ | Error _ -> assert false
 
 let () =
   Plugin_utils.register_verified_quoter quoter;
+  Certirocq_registry.register_vo_report report;
   Plugin_utils.register_raw_to_ml
     (fun p -> Certirocq.unfix_program (raw_to_ml p))

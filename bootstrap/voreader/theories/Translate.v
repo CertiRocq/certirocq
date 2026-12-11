@@ -270,14 +270,15 @@ Definition cast_kind (k : K.cast_kind) : cast_kind :=
   match k with K.VMcast => VmCast | K.NATIVEcast => NativeCast | K.DEFAULTcast => Cast end.
 
 (** The float of IEEE 754 binary64 [bits] *)
-Definition float_of_bits (bits : Z) : float :=
-  let m := Z.land bits (Z.ones 52) in
-  let e := Z.land (Z.shiftr bits 52) (Z.ones 11) in
+Definition float_of_bits (bits : Marshal.word64) : float :=
+  let hi := Marshal.hi32 bits in
+  let m := Z.lor (Z.shiftl (Z.land hi (Z.ones 20)) 32) (Marshal.lo32 bits) in
+  let e := Z.land (Z.shiftr hi 20) (Z.ones 11) in
   let x :=
     if Z.eqb e 0 then ldshiftexp (of_uint63 (Uint63.of_Z m)) 1027
     else if Z.eqb e 2047 then (if Z.eqb m 0 then infinity else nan)
     else ldshiftexp (of_uint63 (Uint63.of_Z (Z.lor m (Z.shiftl 1 52)))) (Uint63.of_Z (e + 1026)) in
-  if Z.testbit bits 63 then PrimFloat.opp x else x.
+  if Z.testbit hi 31 then PrimFloat.opp x else x.
 
 (** The number of assumptions of the products and let-ins in front of [t], as
     Term.decompose_prod_decls and Context.Rel.nhyps *)

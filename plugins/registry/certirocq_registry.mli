@@ -142,3 +142,15 @@ val register_checker : checker -> unit
 
 (** The registered checker; fails if its plugin is not loaded *)
 val checker : unit -> checker
+
+(** {1 The reader of .vo files} *)
+
+(** The report of the verified reader of .vo files (bootstrap/voreader/theories/Reports.v)
+    on its arguments, as lines: [FILE.vo] (the segments of the file and the failures to
+    decode it), with [-h] or [-v] the hashes of what it decodes; [-t FILE.vo ...] the
+    hashes of the translation to MetaRocq of the last library, in the environment of
+    the others; [-d FILE.vo] the dependencies of the library *)
+val register_vo_report : (string list -> string list) -> unit
+
+(** The registered report; fails if the plugin of the reader is not loaded *)
+val vo_report : unit -> string list -> string list

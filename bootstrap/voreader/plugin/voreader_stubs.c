@@ -1,5 +1,6 @@
-/* The stubs of the plugin of the reader (voreader_plugin.ml): they run [Quote.quote]
-   (Quote.v), compiled to C by CertiRocq (voreader_quote.c).
+/* The stubs of the plugin of the reader (voreader_plugin.ml): they run [Quote.entry]
+   (Quote.v), compiled to C by CertiRocq (voreader_quote.c), which quotes a reference
+   or reports on .vo files.
 
    The program that it gives stays in the heap of the reader, as a raw program
    (certirocq_raw.h), which the compiled compiler and checker read as it is; the
@@ -250,8 +251,8 @@ static value on_large_stack(value (*f)(void *), void *arg) {
 
 /* ** The stubs */
 
-struct quote_args {
-  value bypass, prims, lp, dp, ref;
+struct entry_args {
+  value request;
   struct certirocq_raw *raw; /* The program, if the reader gives one */
 };
 
@@ -344,18 +345,15 @@ static struct heap *compact(struct thread_info *tinfo, value *root) {
   return c;
 }
 
-/* Runs the reader: on success, [a->raw] is the program, in a compacted copy of the
-   heap of the reader, which is kept; otherwise the error is copied, and the heap freed */
-static value run_quote(void *p) {
-  struct quote_args *a = p;
+/* Runs the reader: when it gives a program (the response Program, of tag 0), [a->raw]
+   is the program, in a compacted copy of the heap of the reader, which is kept;
+   otherwise the response (an error or lines) is copied, and the heap freed */
+static value run_entry(void *p) {
+  struct entry_args *a = p;
   struct thread_info *tinfo = make_tinfo();
   struct certirocq_raw r;
   value f = body(tinfo), res;
-  f = call(tinfo, f, a->bypass);
-  f = call(tinfo, f, a->prims);
-  f = call(tinfo, f, a->lp);
-  f = call(tinfo, f, a->dp);
-  res = call(tinfo, f, a->ref);
+  res = call(tinfo, f, a->request);
   find_code();
   if (Tag_val(res) == 0 && getenv("VOREADER_NO_COMPACT") == NULL)
     compact(tinfo, &res);
@@ -369,36 +367,32 @@ static value run_quote(void *p) {
     *a->raw = r;
     return Val_unit;
   }
-  res = copy_restore(&r, r.program);
+  res = copy_restore(&r, res);
   free_heap(tinfo->heap);
   return res;
 }
 
-/* external quote : bool -> Pipeline_utils.primitives -> (string list * string) list ->
-     string list -> reference -> result
-   ([Quote.quote]; result: Program of a raw program, or Error of error) */
+/* external entry : request -> response
+   ([Quote.entry]; response: Program of a raw program, Error of error, or Lines of
+   strings, whose representations are those of Quote.v: an OCaml bool is a CertiRocq
+   one, false and true being 1 and 3 (mk_bool)) */
 __attribute__((visibility("default")))
-CAMLprim value voreader_quote_stub(value bypass, value prims, value lp, value dp, value ref) {
-  CAMLparam5(bypass, prims, lp, dp, ref);
-  CAMLlocal2(err, res);
-  struct quote_args a;
+CAMLprim value voreader_entry_stub(value request) {
+  CAMLparam1(request);
+  CAMLlocal2(copied, res);
+  struct entry_args a;
 
   /* The reader reads its arguments, which must not move while it runs */
   caml_minor_collection();
-  /* An OCaml bool is a CertiRocq one: false and true are 1 and 3 (mk_bool) */
-  a.bypass = bypass;
-  a.prims = prims;
-  a.lp = lp;
-  a.dp = dp;
-  a.ref = ref;
+  a.request = request;
   a.raw = NULL;
-  err = on_large_stack(run_quote, &a);
+  copied = on_large_stack(run_entry, &a);
   if (a.raw != NULL) {
-    err = alloc_raw(a.raw);
+    copied = alloc_raw(a.raw);
     res = caml_alloc_small(1, 0);
+    Field(res, 0) = copied;
   } else
-    res = caml_alloc_small(1, 1);
-  Field(res, 0) = err;
+    res = copied;
   CAMLreturn(res);
 }
 

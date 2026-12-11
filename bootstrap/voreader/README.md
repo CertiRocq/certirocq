@@ -33,34 +33,41 @@ finds a difference.
 
 ## The reader
 
-- `voreader.v`: the reader, a Rocq program that prints what it reads.
-  `voreader_ffi.c` implements its I/O primitives: reading a file and the
-  command-line arguments, and printing.
+- `voreader.v`: the reader, a Rocq program that prints the lines of the report
+  of its arguments (`theories/Reports.v`). `voreader_ffi.c` implements its I/O
+  primitives: reading a file and the command-line arguments, and printing.
 - `build_voreader.sh` compiles `voreader.main` to C (`build/voreader.main.c`)
   with `certirocq emit -O 2`. At that level its loops run in constant stack
   space.
-- `asthash.v`: the hashes of MetaRocq's declarations, which the reader and
+- `theories/Hashes.v`: the hashes of the decoded opaque proofs and library;
+  `theories/AstHash.v`: the hashes of MetaRocq's declarations, which the reader and
   the reference both print.
 - `build_voreader.sh` builds `build/voreader`, which `run.sh` tests.
 
 It has three commands:
 
-- `build/voreader FILE.vo [-v]` reads the file through every layer of
+- `build/voreader FILE.vo [-h | -v]` reads the file through every layer of
   `bootstrap/voreader/theories` and prints:
   - for each segment, its number of objects, a digest of its heap, and the
     schemas it is valid for (parsing, `Marshal.v`, and validation,
     `Schema.v`);
-  - a hash of the decoded opaque proofs and a hash of the decoded library
-    (`Decode.v`). With `-v`, also the hash of each proof and of each field
-    of the library.
+  - the failures to decode the opaque proofs and the library (`Decode.v`);
+  - with `-h`, a hash of the decoded opaque proofs and a hash of the decoded
+    library, to compare with Rocq's kernel (`ref/refterms.ml`); with `-v`, also
+    the hash of each proof and of each field of the library.
 - `build/voreader -t A.vo ... Z.vo` translates the libraries to MetaRocq in
   this order, each one in the environment of the ones before it
   (`Library.v`). It prints a line for each declaration of the last one:
-  its name and three hashes (asthash.v): of the declaration, of the
+  its name and three hashes (`AstHash.v`): of the declaration, of the
   declaration without the universe instances of inductive types, and of the
   declaration without the names of binders.
 - `build/voreader -d FILE.vo` prints the logical names of the direct
   dependencies of the library.
+
+The `certirocq` command gives the same reports, with the reader of its plugin
+(`plugin/`, verified mode), in `certirocq check vo [-Q ...] FILE.vo`, with
+`--hashes` (`-h`), `--all-hashes` (`-v`), `--translate` (`-t`) or `--deps` (`-d`).
+It fails when a file cannot be read, parsed or decoded.
 
 The decoding of terms recurses as deep as the terms go (up to 33000 in Rocq,
 Stdlib, MetaRocq, CompCert, ...). The reader needs a large stack:

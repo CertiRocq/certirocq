@@ -19,6 +19,17 @@ From Stdlib Require Import Bool ZArith Lia List Uint63 PrimString PrimStringAxio
 From CertiRocq.VoReader Require Import Run IntMap Cursor.
 Import ListNotations.
 
+(** ** 64-bit words *)
+
+(** A 64-bit word (the bits of a double, or an [Int64.t]), by its halves of 32 bits:
+    a single number would not fit in the integers of the fast readers, below 2^62. *)
+Record word64 := W64 { hi32 : Z; lo32 : Z }.
+
+(** The word of 8 bytes, big-endian *)
+Definition word64_of_bytes (bs : list char63) : word64 :=
+  let be bs := fold_left (fun acc b => (acc * 256 + to_Z b)%Z) bs 0%Z in
+  W64 (be (firstn 4 bs)) (be (skipn 4 bs)).
+
 (** ** Heap graphs *)
 
 (** A field of a block, or the root: an immediate integer, a pointer to the [p]-th
@@ -35,8 +46,8 @@ Inductive data : Type :=
 Inductive obj_ (S : Type) : Type :=
 | OBlock (tag : int) (fields : list data)
 | OString (s : S)
-| ODouble (bits : Z)   (** the bits of an IEEE 754 double *)
-| OInt64 (v : Z).      (** a boxed [Int64.t], unsigned *)
+| ODouble (bits : word64)   (** the bits of an IEEE 754 double *)
+| OInt64 (v : word64).      (** a boxed [Int64.t] *)
 Arguments OBlock {S}. Arguments OString {S}. Arguments ODouble {S}. Arguments OInt64 {S}.
 
 Definition obj := obj_ (list char63).
@@ -63,8 +74,8 @@ Inductive token_ (S : Type) : Type :=
 | TShared (ofs : int)
 | TBlock (tag : int) (size : int)
 | TString (s : S)
-| TDouble (bits : Z)
-| TInt64 (v : Z).
+| TDouble (bits : word64)
+| TInt64 (v : word64).
 Arguments TInt {S}. Arguments TShared {S}. Arguments TBlock {S}. Arguments TString {S}.
 Arguments TDouble {S}. Arguments TInt64 {S}.
 
@@ -150,14 +161,14 @@ Section TokenSpec.
       token_enc (TString s) (b :: bs ++ s)
   (* CODE_DOUBLE_BIG, CODE_DOUBLE_LITTLE *)
   | enc_double_big b bs : byte 11 b -> List.length bs = 8%nat ->
-      token_enc (TDouble (be bs)) (b :: bs)
+      token_enc (TDouble (word64_of_bytes bs)) (b :: bs)
   | enc_double_little b bs : byte 12 b -> List.length bs = 8%nat ->
-      token_enc (TDouble (be (rev bs))) (b :: bs)
+      token_enc (TDouble (word64_of_bytes (rev bs))) (b :: bs)
   (* CODE_CUSTOM, CODE_CUSTOM_FIXED: the identifier "_j" of [Int64.t], then the 8
      bytes of the integer *)
   | enc_custom_int64 b i0 i1 i2 bs : (byte 18 b \/ byte 25 b) ->
       byte 95 i0 -> byte 106 i1 -> byte 0 i2 -> List.length bs = 8%nat ->
-      token_enc (TInt64 (be bs)) (b :: i0 :: i1 :: i2 :: bs).
+      token_enc (TInt64 (word64_of_bytes bs)) (b :: i0 :: i1 :: i2 :: bs).
 
 End TokenSpec.
 
@@ -226,9 +237,6 @@ Section ReadToken.
 
   Definition block_of_header (w : int) : token := TBlock (w land 255) (w >> 10).
 
-  Definition be_Z (bs : list char63) : Z :=
-    fold_left (fun acc b => (acc * 256 + to_Z b)%Z) bs 0%Z.
-
   Definition read_code (code : int) (c : cursor) : option (token * cursor) :=
     if code =? 4 then with_int TShared (read_be 1 0 c)
     else if code =? 0 then with_int (fun v => TInt (sext8 v)) (read_be 1 0 c)
@@ -247,14 +255,14 @@ Section ReadToken.
     else if code =? 21 then
       match read_u64 c with None => None | Some (len, c) => read_string len c end
     else if code =? 11 then
-      match read_bytes 8 c with None => None | Some (bs, c) => Some (TDouble (be_Z bs), c) end
+      match read_bytes 8 c with None => None | Some (bs, c) => Some (TDouble (word64_of_bytes bs), c) end
     else if code =? 12 then
-      match read_bytes 8 c with None => None | Some (bs, c) => Some (TDouble (be_Z (rev bs)), c) end
+      match read_bytes 8 c with None => None | Some (bs, c) => Some (TDouble (word64_of_bytes (rev bs)), c) end
     else if orb (code =? 18) (code =? 25) then
       match read_bytes 3 c with
       | Some ([i0; i1; i2], c) =>
         if andb (i0 =? 95) (andb (i1 =? 106) (i2 =? 0)) then
-          match read_bytes 8 c with None => None | Some (bs, c) => Some (TInt64 (be_Z bs), c) end
+          match read_bytes 8 c with None => None | Some (bs, c) => Some (TInt64 (word64_of_bytes bs), c) end
         else None
       | _ => None
       end

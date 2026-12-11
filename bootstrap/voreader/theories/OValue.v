@@ -18,8 +18,8 @@ Inductive oval : Type :=
 | VInt (i : int)
 | VBlock (tag : int) (fields : list oval)
 | VString (s : list char63)
-| VDouble (bits : Z)
-| VInt64 (v : Z).
+| VDouble (bits : word64)
+| VInt64 (v : word64).
 
 Section Rep.
 

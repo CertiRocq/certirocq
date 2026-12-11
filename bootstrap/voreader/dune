@@ -12,6 +12,7 @@
   (alias_rec %{workspace_root}/bootstrap/certirocqc/all)
   %{bin:certirocq}
   %{workspace_root}/bootstrap/voreader/theories/Library.vo
+  %{workspace_root}/bootstrap/voreader/theories/Reports.vo
   %{workspace_root}/bootstrap/voreader/theories/Decode.vo
   %{workspace_root}/bootstrap/voreader/theories/VoFile.vo
   %{workspace_root}/bootstrap/voreader/theories/Schemas.vo

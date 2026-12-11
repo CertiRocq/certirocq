@@ -2,7 +2,8 @@
 # Builds the .vo reader (voreader.v) with the bootstrapped CertiRocq compiler, and
 # compares, on the .vo files given as arguments, its output (for each segment, the
 # number of objects, a digest of the heap and the segments whose schema it is valid for,
-# and hashes of the decoded opaque proofs and library) with that of the parser and the
+# the failures to decode the opaque proofs and the library, and with -h their hashes)
+# with that of the parser and the
 # validator of Rocq (checker/analyze.ml and validate.ml, in
 # the git checkout $ROCQ_SRC, default ../rocq, at the revision $ROCQ_REV, default V9.1.1,
 # the version whose .vo files the reader reads), and of its kernel (ref/refterms.ml).
@@ -41,17 +42,17 @@ if [ -n "$REF_ENV" ]; then
   (. "$REF_ENV" && cd build/refterms && ocamlfind ocamlopt -package rocq-runtime.kernel \
      -linkpkg refterms.ml -o refterms)
   reference() { build/refdigest "$1"; build/refterms/refterms "$1"; }
-  filter() { grep -v '^Time taken'; }
+  hashes=-h
 else
   echo "REF_ENV is not set: the decoded values are not compared"
   reference() { build/refdigest "$1"; }
-  filter() { grep -v '^Time taken' | grep -v '^opaques terms:' | grep -v '^library:'; }
+  hashes=
 fi
 # The decoding of terms recurses on their depth (up to 33000 in the corpus).
 ulimit -s 65520 2>/dev/null || ulimit -s hard
 ok=0; fail=0
 for vo in "$@"; do
-  if [ "$(build/voreader "$vo" | filter)" = "$(reference "$vo")" ]; then
+  if [ "$(build/voreader "$vo" $hashes | grep -v '^Time taken')" = "$(reference "$vo")" ]; then
     ok=$((ok + 1))
   else
     fail=$((fail + 1)); echo "MISMATCH: $vo"

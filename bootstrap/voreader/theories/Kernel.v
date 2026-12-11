@@ -255,7 +255,7 @@ Inductive constr :=
 | CoFix (i : int) (names : list (binder_annot name)) (types bodies : list constr)
 | Proj (p : projection) (r : relevance) (c : constr)
 | Int (i : int)
-| Float (bits : Z)
+| Float (bits : Marshal.word64)
 | String (s : string)
 | Array (u : instance) (elems : list constr) (default ty : constr).
 
