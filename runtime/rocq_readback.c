@@ -4,6 +4,9 @@
    integer, and the values that the readback functions are given are passed to OCaml as
    they are, as CertiRocq Eval does with the value of the program. */
 
+/* Only the caml_ names: without it, OCaml 4's compatibility.h defines callback, alloc,
+   ... as macros */
+#define CAML_NAME_SPACE
 #include <stdlib.h>
 #include <stdint.h>
 #include <caml/mlvalues.h>
@@ -14,7 +17,7 @@
 
 typedef value constr;
 
-static const value *callback(const value **cache, const char *name) {
+static const value *named_callback(const value **cache, const char *name) {
   if (*cache == NULL) {
     *cache = caml_named_value(name);
     if (*cache == NULL) caml_failwith("CertiRocq readback: the plugin is not loaded");
@@ -24,7 +27,7 @@ static const value *callback(const value **cache, const char *name) {
 
 #define CALLBACK(name) \
   static const value *cache = NULL; \
-  const value *f = callback(&cache, name)
+  const value *f = named_callback(&cache, name)
 
 constr rocq_global(const char *name) {
   CAMLparam0();
