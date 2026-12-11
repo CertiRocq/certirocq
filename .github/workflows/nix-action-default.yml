@@ -548,11 +548,14 @@ env:
 name: Nix CI for bundle default
 on:
   # Edited by hand after genNixActions: see the note in .nix/config.nix.
+  # "edited" reruns CI when the description changes: a rerun of the jobs
+  # would see the description of the event that started them.
   pull_request:
     types:
     - opened
     - synchronize
     - reopened
+    - edited
   push:
     branches:
     - main
