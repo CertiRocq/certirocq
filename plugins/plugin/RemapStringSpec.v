@@ -42,7 +42,7 @@ Proof. destruct b; reflexivity. Qed.
 
 Lemma to_Z_char_of_byte b : to_Z (char_of_byte b) = Z.of_N (Byte.to_N b).
 Proof.
-  unfold char_of_byte. rewrite Uint63.of_Z_spec.
+  rewrite char_of_byte_to_N, Uint63.of_Z_spec.
   apply Z.mod_small. pose proof (to_N_bound b).
   split; [lia|]. unfold wB, size. cbn. lia.
 Qed.

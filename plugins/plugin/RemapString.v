@@ -61,13 +61,25 @@ Local Open Scope uint63_scope.
 Definition bs_flat (s : PrimString.string) : PrimString.string := s.
 
 (* The character of a byte, its number, and the byte of a character (of a string: below
-   256); both are the identity on their representations *)
+   256, the byte of its 8 low bits); both are the identity on their representations, in
+   C. They are defined by the bits of the byte, rather than by its number (Byte.to_N):
+   the remapping of the numbers (RemapBig) would otherwise apply to their code, which
+   comes before the constants of that remapping in the compiled programs. *)
 Definition char_of_byte (b : Byte.byte) : int :=
-  Uint63Axioms.of_Z (Z.of_N (Byte.to_N b)).
+  let '(b0, (b1, (b2, (b3, (b4, (b5, (b6, b7))))))) := Byte.to_bits b in
+  let bit (x : bool) (k : int) := if x then PrimInt63.lsl 1 k else 0 in
+  PrimInt63.lor (PrimInt63.lor (PrimInt63.lor (bit b0 0) (bit b1 1))
+                               (PrimInt63.lor (bit b2 2) (bit b3 3)))
+                (PrimInt63.lor (PrimInt63.lor (bit b4 4) (bit b5 5))
+                               (PrimInt63.lor (bit b6 6) (bit b7 7))).
 Definition byte_of_char (c : int) : Byte.byte :=
-  match Byte.of_N (Z.to_N (Uint63Axioms.to_Z c)) with Some b => b | None => Byte.x00 end.
+  let bit (k : int) := PrimInt63.eqb (PrimInt63.land (PrimInt63.lsr c k) 1) 1 in
+  Byte.of_bits (bit 0, (bit 1, (bit 2, (bit 3, (bit 4, (bit 5, (bit 6, bit 7))))))).
 
 Lemma byte_of_char_of_byte b : byte_of_char (char_of_byte b) = b.
+Proof. destruct b; vm_compute; reflexivity. Qed.
+
+Lemma char_of_byte_to_N b : char_of_byte b = Uint63Axioms.of_Z (Z.of_N (Byte.to_N b)).
 Proof. destruct b; vm_compute; reflexivity. Qed.
 
 Definition bs_Empty : PrimString.string := PrimString.make 0 0.

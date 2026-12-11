@@ -122,9 +122,13 @@ let bind_remapping_constants env sigma ~(exclude : Kernames.kername list)
       (Metarocq_template_plugin.Ast_denoter.BaseExtractionDenoter.unquote_kn (Obj.magic kn))
   in
   let exclude = List.map to_constant exclude in
+  (* In the order of the registrations ([extr] has the latest first): the constants of a
+     library can use types that earlier registrations remap (RemapString's use bytes and
+     numbers, which RemapBig remaps), whose constants must then be declared before them *)
   let kns =
     List.concat_map (fun (_, inds) ->
-      List.concat_map (fun { Certirocq_options.cstrs; elim } -> cstrs @ [elim]) inds) extr
+      List.concat_map (fun { Certirocq_options.cstrs; elim } -> cstrs @ [elim]) inds)
+      (List.rev extr)
   in
   let csts = List.fold_left (fun acc kn ->
     let cst = to_constant kn in
