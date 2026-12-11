@@ -66,12 +66,15 @@ It has four commands:
 - `build/voreader -w FILE.vo` writes the file back from the values that the
   reader parses (`VoWrite.v`), and prints, for each segment and then for the
   whole file, whether the bytes written are identical to the file's, or the
-  first byte where they differ.
+  first byte where they differ. With `-o OUT`, it writes them to the file `OUT`
+  instead, to compare with `cmp FILE.vo OUT`: the comparison then does not rely
+  on the reader's own (`VoWrite.first_diff`).
 
 The `certirocq` command gives the same reports, with the reader of its plugin
 (`plugin/`, verified mode), in `certirocq check vo [-Q ...] FILE.vo`, with
 `--hashes` (`-h`), `--all-hashes` (`-v`), `--translate` (`-t`), `--deps` (`-d`)
-or `--rewrite` (`-w`). It fails when a file cannot be read, parsed or decoded, or
+or `--rewrite` (`-w`), and `--rewrite -o OUT`, after which it runs
+`cmp FILE.vo OUT`. It fails when a file cannot be read, parsed or decoded, or
 is not written back as it is.
 
 ### The writer

@@ -440,11 +440,13 @@ let vo_failure line =
   List.exists (fun s -> String.ends_with ~suffix:s line)
     [": cannot be read"; ": not a .vo file"; ": cannot be parsed"; ": cannot be decoded";
      ": no segment"; ": cannot be rewritten"]
-  || contains ": differs at byte " 0
+  || contains ": differs at byte " 0 || contains ": cannot write " 0
 
 let vo files =
   List.iter (fun f -> if not (Sys.file_exists f) then die "%s: no such file" f) files;
   let args = match !vo_report, files with
+    | (Vo_file | Vo_translate | Vo_deps), _ when !output <> None ->
+      die "check vo: -o goes with --rewrite"
     | Vo_file, [file] -> file :: !vo_hashes
     | Vo_file, _ -> die "check vo: one file, but with --translate"
     | (Vo_translate | Vo_deps | Vo_rewrite), _ when !vo_hashes <> [] ->
@@ -452,13 +454,26 @@ let vo files =
     | Vo_translate, _ -> "-t" :: files
     | Vo_deps, [file] -> ["-d"; file]
     | Vo_deps, _ -> die "check vo --deps: one file"
-    | Vo_rewrite, [file] -> ["-w"; file]
+    | Vo_rewrite, [file] ->
+      "-w" :: file :: (match !output with Some out -> ["-o"; out] | None -> [])
     | Vo_rewrite, _ -> die "check vo --rewrite: one file"
   in
   with_loader ~loader:reader_loader (fun () ->
       let lines = (O.vo_report ()) args in
       List.iter result lines;
-      if List.exists vo_failure lines then exit 1)
+      if List.exists vo_failure lines then exit 1;
+      (* With -o, the file written back is compared with FILE.vo by cmp, outside the
+         reader *)
+      match !output, files with
+      | Some out, [file] ->
+        if !verbose then Printf.eprintf "%s\n%!" (Filename.quote_command "cmp" [file; out]);
+        (* On the results: the standard output is redirected (redirect_stdout) *)
+        let pid = Unix.create_process "cmp" [|"cmp"; file; out|] Unix.stdin
+            (Unix.descr_of_out_channel !results) Unix.stderr in
+        (match Unix.waitpid [] pid with
+         | _, Unix.WEXITED 0 -> result (file ^ ": identical to " ^ out)
+         | _ -> exit 1)
+      | _ -> ())
 
 (* Compiles the definitions of the library to C, as [CertiRocqC Compile], and
    generates the glue code, as [CertiRocqC Generate Glue] *)
@@ -673,7 +688,9 @@ let vo_t = all [
           "Write FILE.vo back from the values that the reader parses, with the verified \
            writer of marshalled values and of .vo files (VoWrite.v), and compare: print, \
            for each segment and then for the whole file, whether the bytes written are \
-           identical, or the first byte where they differ. Fails if they differ."]);
+           identical, or the first byte where they differ. Fails if they differ. With \
+           $(b,-o), writes the file to OUT instead, and compares it with FILE.vo with \
+           $(b,cmp)."]);
     set vo_hashes Arg.(value & vflag [] [
         ["-h"], info ["hashes"] ~doc:
           "Also print a hash of the decoded opaque proofs and one of the decoded library, \
@@ -681,6 +698,8 @@ let vo_t = all [
         ["-v"], info ["all-hashes"] ~doc:
           "As $(b,--hashes), and also the hash of each opaque proof and of each field of \
            the library."]);
+    output_t "With $(b,--rewrite): write the file written back to $(docv), and compare \
+              it with FILE.vo with $(b,cmp) (not in memory).";
   ]
 
 (* A subcommand of check, which Cmdliner cannot add to check: a group of commands takes

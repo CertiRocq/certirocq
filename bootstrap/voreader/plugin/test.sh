@@ -44,6 +44,22 @@ else
     check "check --scope library" failed; cat "$TMP/check.out" "$TMP/check.err" >&2
 fi
 
+# The file written back by the verified writer of .vo files: compared in memory, then
+# written to a file and compared with cmp
+# shellcheck disable=SC2086
+if "$CERTIROCQ" check vo --rewrite $FLAGS "$CLI/Programs.vo" > "$TMP/rewrite.out" 2> "$TMP/rewrite.err"; then
+    check "check vo --rewrite" ok
+else
+    check "check vo --rewrite" failed; cat "$TMP/rewrite.out" "$TMP/rewrite.err" >&2
+fi
+# shellcheck disable=SC2086
+if "$CERTIROCQ" check vo --rewrite -o "$TMP/Programs.vo" $FLAGS "$CLI/Programs.vo" > "$TMP/rewrite-o.out" 2> "$TMP/rewrite-o.err" \
+    && cmp "$CLI/Programs.vo" "$TMP/Programs.vo"; then
+    check "check vo --rewrite -o" ok
+else
+    check "check vo --rewrite -o" failed; cat "$TMP/rewrite-o.out" "$TMP/rewrite-o.err" >&2
+fi
+
 # The same C code with both quotations
 for d in demo2 poly_demo; do
     for q in metarocq verified; do

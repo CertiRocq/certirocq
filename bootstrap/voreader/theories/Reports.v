@@ -12,8 +12,10 @@
      one (AstHash.v), to compare with MetaRocq's quotation (ref/quoteref.sh);
    - [-d FILE.vo]: the logical names of the dependencies of the library;
    - [-w FILE.vo]: the file written back from what the parser reads (VoWrite.v), compared
-     with the file: each segment, then the whole file, is identical or differs from a
-     byte on. *)
+     with the file in memory: each segment, then the whole file, is identical or differs
+     from a byte on;
+   - [-w FILE.vo -o OUT]: the file written back, written to the file OUT by a function
+     [write_file], to compare with FILE.vo outside (cmp). *)
 
 From Stdlib Require Import ZArith List Uint63 PrimString.
 From CertiRocq.VoReader Require Import IntMap Cursor Marshal VoFile VoWrite Schema Schemas Kernel Decode
@@ -173,6 +175,9 @@ Definition report_rewrite (path : string) (file : cursor) : list string :=
 Section Reports.
 
 Variable read_file : string -> list string.
+(* [write_file path chunks] writes [chunks] to the file [path]: [[]] if it succeeds,
+   otherwise the message of the error *)
+Variable write_file : string -> list string -> list string.
 
 (* The library and the table of opaque proofs of a .vo file *)
 Definition read_library : string -> option (compiled_library * opaque_table) :=
@@ -205,6 +210,18 @@ Definition report_deps (path : string) : list string :=
   | Some (c, _) => map (fun '(dp, _) => logical_name dp) (comp_deps c)
   end.
 
+(* The file written back, written to [out] *)
+Definition report_write (path out : string) (file : cursor) : list string :=
+  [path ++ ": " ++
+   match rewrite_vo file with
+   | None => "cannot be rewritten"
+   | Some chunks =>
+     match write_file out chunks with
+     | [] => "written to " ++ out
+     | e :: _ => "cannot write " ++ out ++ ": " ++ e
+     end
+   end].
+
 (** The lines of the report of the arguments [args] (see the top of this file) *)
 Definition run (args : list string) : list string :=
   match args with
@@ -212,7 +229,12 @@ Definition run (args : list string) : list string :=
     if is_option o "-t" then report_translation Library.empty_env paths else
     if is_option o "-d" then match paths with [path] => report_deps path | _ => [] end else
     if is_option o "-w" then
-      match paths with [path] => report_rewrite path (of_chunks (read_file path)) | _ => [] end else
+      match paths with
+      | [path] => report_rewrite path (of_chunks (read_file path))
+      | [path; o; out] =>
+        if is_option o "-o" then report_write path out (of_chunks (read_file path)) else []
+      | _ => []
+      end else
     let path := o in
     let opts := paths in
     let file := of_chunks (read_file path) in
@@ -226,7 +248,7 @@ Definition run (args : list string) : list string :=
              (List.app (report_terms hashes verbose file segs)
                 (report_library hashes verbose file segs))
     end
-  | _ => ["usage: voreader FILE.vo [-h | -v] | voreader -t FILE.vo ... | voreader -d FILE.vo | voreader -w FILE.vo"]
+  | _ => ["usage: voreader FILE.vo [-h | -v] | voreader -t FILE.vo ... | voreader -d FILE.vo | voreader -w FILE.vo [-o OUT]"]
   end.
 
 End Reports.

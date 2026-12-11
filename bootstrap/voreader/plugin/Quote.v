@@ -28,8 +28,11 @@ Set Warnings "-primitive-turned-into-axiom".
 CertiRocq Extract Inline [ Corelib.Init.Wf.Fix, Corelib.Init.Wf.Fix_F ].
 
 Axiom read_file : PrimString.string -> list PrimString.string.
+Axiom write_file : PrimString.string -> list PrimString.string -> list PrimString.string.
 
-CertiRocq Register [ read_file => "voreader_read_file" with tinfo ]
+CertiRocq Register [
+  read_file => "voreader_read_file" with tinfo,
+  write_file => "voreader_write_file" ]
 Include [ Library "voreader_ffi.h" ].
 
 (** The reference to quote: a constant, or the [i]th inductive type of a block *)
@@ -129,5 +132,5 @@ Definition entry (r : request) : response :=
   match r with
   | QuoteRef bypass prims lp dp r =>
     match quote bypass prims lp dp r with inl p => Program p | inr e => Failed e end
-  | Report args => Lines (Reports.run read_file args)
+  | Report args => Lines (Reports.run read_file write_file args)
   end.

@@ -20,6 +20,11 @@ extern value voreader_argv(struct thread_info *tinfo, value unit);
    and exits with code 2. */
 extern const char *voreader_take_mode(const char *const *modes, const char *prog);
 
+/* [write_file path chunks]: writes the primitive strings [chunks], one after the other,
+   to the file [path], which it creates or truncates: the empty list if it succeeds,
+   otherwise the list of the message of the error */
+extern value voreader_write_file(value path, value chunks);
+
 /* [print s]: prints the primitive string [s] and a newline on the standard output */
 extern value voreader_print(value s);
 
