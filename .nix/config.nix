@@ -2,8 +2,10 @@
 ## line of the PR's description, e.g. "MetaRocq: #1401" (a MetaRocq PR) or
 ## "MetaRocq: lbox-value-shape" (a branch).  The workflow passes the
 ## description in PR_BODY; without such a line (pushes to main, local
-## nix-shell) it is MetaRocq's 9.1 branch.  Edit the description, then rerun
-## the jobs: an edit alone does not start CI.
+## nix-shell) it is MetaRocq's 9.1 branch.  An edit of the description
+## reruns CI (rerunning the jobs would not do: they see the description of
+## the event that started them).  MetaRocq does the same for CertiRocq, with
+## a link to a CertiRocq PR on the first line of its PRs' descriptions.
 let
   prBody = builtins.getEnv "PR_BODY";
   prLines = builtins.filter builtins.isString (builtins.split "\r?\n" prBody);
@@ -74,9 +76,10 @@ in
   ## .github/workflows/nix-action-default.yml, replace its pull_request and
   ## pull_request_target triggers by a plain, unfiltered pull_request one, as
   ## in MetaRocq, so that each PR runs the workflow of its own branch (fork
-  ## PRs then cannot push to the cachix caches, but are still built), and add
-  ## back its top-level env PR_BODY (the PR's description, which chooses the
-  ## MetaRocq version: see metarocqVersion above).
+  ## PRs then cannot push to the cachix caches, but are still built), with
+  ## the "edited" type, and add back its top-level env PR_BODY (the PR's
+  ## description, which chooses the MetaRocq version: see metarocqVersion
+  ## above).
 
   ## Cachix caches to use in CI
   ## Below we list some standard ones
