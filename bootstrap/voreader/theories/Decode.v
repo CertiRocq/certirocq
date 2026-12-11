@@ -400,7 +400,7 @@ Section Decode.
   Definition dec_projection : data -> option projection :=
     dec_pair dec_projection_repr dec_bool.
 
-  Definition dec_double (d : data) : option Z :=
+  Definition dec_double (d : data) : option word64 :=
     match d with
     | DPtr p => match get h p with Some (ODouble z) => Some z | _ => None end
     | _ => None

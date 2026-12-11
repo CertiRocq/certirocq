@@ -199,7 +199,9 @@ Fixpoint hc (h : int) (c : constr) : int :=
                  (proj_name pr) in
     hc (hrel (mix h (if b then 1 else 0)) r) c
   | Int i => mix (mix h 17) i
-  | Float z => mix (mix h 18) (of_Z z)
+  (* the bits modulo 2^63, as Int64.to_int in the reference *)
+  | Float w =>
+    mix (mix h 18) (PrimInt63.lor (PrimInt63.lsl (of_Z (Marshal.hi32 w)) 32) (of_Z (Marshal.lo32 w)))
   | String s => hstr (mix h 19) s
   | Array u es d t =>
     let h := hinst (mix h 20) u in
