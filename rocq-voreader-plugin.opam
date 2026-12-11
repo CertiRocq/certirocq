@@ -27,7 +27,7 @@ depends: [
   "rocq-certirocq" {= version}
   "rocq-certirocq-vanilla" {= version}
   "rocq-certirocqc" {= version}
-  "rocq-voreader" {= version}
+  "rocq-metarocq-vo-checker"
   "rocq-certirocq-cli" {= version}
 ]
 

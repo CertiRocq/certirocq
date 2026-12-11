@@ -145,8 +145,8 @@ val checker : unit -> checker
 
 (** {1 The reader of .vo files} *)
 
-(** The report of the verified reader of .vo files (bootstrap/voreader/theories/Reports.v)
-    on its arguments, as lines: [FILE.vo] (the segments of the file and the failures to
+(** The report of the verified reader of .vo files (Reports.v of MetaRocq/vo-checker) on
+    its arguments, as lines: [FILE.vo] (the segments of the file and the failures to
     decode it), with [-h] or [-v] the hashes of what it decodes; [-t FILE.vo ...] the
     hashes of the translation to MetaRocq of the last library, in the environment of
     the others; [-d FILE.vo] the dependencies of the library *)

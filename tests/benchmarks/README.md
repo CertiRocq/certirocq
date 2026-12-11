@@ -38,7 +38,7 @@ Build first, e.g.:
 ```sh
 dune build rocq-certirocq.install rocq-certirocq-vanilla.install rocq-certirocq-cli.install \
   rocq-certirocqc.install \
-  rocq-certirocqchk.install rocq-voreader.install rocq-voreader-plugin.install
+  rocq-certirocqchk.install rocq-voreader-plugin.install
 ```
 
 The generated C is compiled with `-fno-omit-frame-pointer`, so that samply sees the call

@@ -1,10 +1,11 @@
-# The .vo reader
+# The .vo reader, compiled by CertiRocq
 
-The reader of Rocq's .vo files and its translation to MetaRocq, compiled to C by
-CertiRocq, and vochk, which checks the translated libraries with MetaRocq's safe
-checker. The directory holds:
-- `theories/`: the theory `CertiRocq.VoReader` (package `rocq-voreader`), with the
-  correctness proofs; it only depends on MetaRocq;
+The reader of Rocq's .vo files, its translation to MetaRocq, and its writer of .vo
+files are in [MetaRocq/vo-checker](https://github.com/MetaRocq/vo-checker): the theory
+`MetaRocq.VoChecker` (package `rocq-metarocq-vo-checker`), with their correctness
+proofs, and the programs `voreader` and `vochk`, extracted to OCaml. This directory
+compiles them with CertiRocq instead, to C, and makes the reader the verified quoter
+of the `certirocq` command:
 - `programs/`: the programs, Rocq libraries that the scripts compile to C (in
   `build/`) with `certirocq emit` (`bootstrap/certirocq`), the command that runs the
   bootstrapped compiler;
@@ -12,48 +13,48 @@ checker. The directory holds:
   the reader as a plugin (package `rocq-voreader-plugin`);
 - `runtime/`: their C code: the I/O primitives (`voreader_ffi.c`), the arithmetic of
   the fast modes (`remap_int.h`) and the `main` functions;
-- `build_voreader.sh`, `build_vochk.sh`, `run.sh`: the builds and the tests, run from
-  this directory or with its path.
-
-The reader is compared with Rocq, which reads the same files, and with MetaRocq,
-which quotes the libraries they contain.
+- `build_voreader.sh`, `build_vochk.sh`: the builds, run from this directory or with
+  its path.
 
 ```sh
 make voreader-deps                          # this checkout's build, without its proofs
-bootstrap/voreader/run.sh $(find "$(rocq c -where)" -name '*.vo')
+bootstrap/voreader/build_vochk.sh           # build/voreader and build/vochk
 ```
 
 `make voreader-deps`, the alias `deps` of `bootstrap/voreader/dune`, builds what
-the scripts of this directory load, without the correctness proofs: the
-theories of the reader, the plugins, the bootstrapped compiler, which they
-read from the build directory, and the `certirocq` command.
+the scripts of this directory load, without the correctness proofs: the plugins,
+the bootstrapped compiler, which they read from the build directory, and the
+`certirocq` command. The theories of the reader are those of vo-checker, installed
+(the nix environment of this repository has them: see `.nix/config.nix`), or those
+of the directory `$VOCHECKER`, e.g. the `_build/default/theories` of a checkout of
+vo-checker (`build_common.sh`).
 
-`run.sh` builds the reader and runs two comparisons. It fails if either one
-finds a difference.
+The programs compiled here are tested and compared with Rocq and MetaRocq by the
+scripts of vo-checker, which take the programs to test: its tests
+(`VOREADER=build/voreader VOCHK=build/vochk tests/test.sh`) and its comparisons
+(`VOREADER=build/voreader run.sh FILE.vo ...`, see its README). They give the same
+reports as the extracted ones.
 
 ## The reader
 
 - `voreader.v`: the reader, a Rocq program that prints the lines of the report
-  of its arguments (`theories/Reports.v`). `voreader_ffi.c` implements its I/O
-  primitives: reading a file and the command-line arguments, and printing.
+  of its arguments (`Reports.v` of vo-checker). `voreader_ffi.c` implements its I/O
+  primitives: reading and writing a file, the command-line arguments, and printing.
 - `build_voreader.sh` compiles `voreader.main` to C (`build/voreader.main.c`)
   with `certirocq emit -O 2`. At that level its loops run in constant stack
   space.
-- `theories/Hashes.v`: the hashes of the decoded opaque proofs and library;
-  `theories/AstHash.v`: the hashes of MetaRocq's declarations, which the reader and
-  the reference both print.
-- `build_voreader.sh` builds `build/voreader`, which `run.sh` tests.
+- `build_voreader.sh` builds `build/voreader`.
 
-It has three commands:
+It has the commands of vo-checker's `voreader`:
 
-- `build/voreader FILE.vo [-h | -v]` reads the file through every layer of
-  `bootstrap/voreader/theories` and prints:
+- `build/voreader FILE.vo [-h | -v]` reads the file through every layer of the
+  reader and prints:
   - for each segment, its number of objects, a digest of its heap, and the
     schemas it is valid for (parsing, `Marshal.v`, and validation,
     `Schema.v`);
   - the failures to decode the opaque proofs and the library (`Decode.v`);
   - with `-h`, a hash of the decoded opaque proofs and a hash of the decoded
-    library, to compare with Rocq's kernel (`ref/refterms.ml`); with `-v`, also
+    library, to compare with Rocq's kernel (`ref/refterms.ml` of vo-checker); with `-v`, also
     the hash of each proof and of each field of the library.
 - `build/voreader -t A.vo ... Z.vo` translates the libraries to MetaRocq in
   this order, each one in the environment of the ones before it
@@ -63,11 +64,18 @@ It has three commands:
   declaration without the names of binders.
 - `build/voreader -d FILE.vo` prints the logical names of the direct
   dependencies of the library.
+- `build/voreader -w FILE.vo [-o OUT]` writes the file back from the values that
+  the reader parses, with the verified writer of marshalled values and of .vo files
+  (`VoWrite.v`), and prints, for each segment and for the whole file, whether the
+  bytes written are identical (and the MD5 digests of the segments match), or the
+  first byte where they differ; with `-o`, it writes them to `OUT`, to compare with
+  `cmp`.
 
 The `certirocq` command gives the same reports, with the reader of its plugin
 (`plugin/`, verified mode), in `certirocq check vo [-Q ...] FILE.vo`, with
-`--hashes` (`-h`), `--all-hashes` (`-v`), `--translate` (`-t`) or `--deps` (`-d`).
-It fails when a file cannot be read, parsed or decoded.
+`--hashes` (`-h`), `--all-hashes` (`-v`), `--translate` (`-t`), `--deps` (`-d`) or
+`--rewrite` (`-w`, with `-o OUT`). It fails when a file cannot be read, parsed or
+decoded, or is not written back identical.
 
 The decoding of terms recurses as deep as the terms go (up to 33000 in Rocq,
 Stdlib, MetaRocq, CompCert, ...). The reader needs a large stack:
@@ -87,7 +95,8 @@ The symbols of each compiled reader are prefixed with its name
 ## vochk
 
 `build_vochk.sh` builds `build/vochk`, which checks the libraries of .vo files
-with MetaRocq's safe checker (`vochk.v`):
+with MetaRocq's safe checker (`vochk.v`, on `Check.v` of vo-checker, whose `vochk`
+is extracted to OCaml):
 
 ```sh
 bootstrap/voreader/build_vochk.sh
@@ -144,7 +153,7 @@ when it compiles the library (and rocqchk -norec). MetaRocq's quotation only giv
 declarations that the library needs, and `--scope all` refuses it. The check goes on
 after a declaration that does not typecheck, without it, and reports all of them.
 
-- `theories/Libraries.v`: reading a .vo file, finding the file of a library in a
+- `Libraries.v` (of vo-checker): reading a .vo file, finding the file of a library in a
   load path, and the environment of a library and of its dependencies, given the
   function that reads files.
 - `plugin/Quote.v`: `quote prims lp dp r`, the program of the reference `r` (built
@@ -174,77 +183,3 @@ the dependencies of the library, `check` checks the whole environment of the
 library and of its dependencies at once. Reading takes about 70 ms per library:
 5 s for the 87 libraries that `tests/cli/Programs.v` needs. `plugin/test.sh`
 compares its results with those of MetaRocq's quotation.
-
-## Comparison with Rocq, on the .vo files given
-
-For each file given, the output of `build/voreader FILE.vo` must be the same as:
-
-- `ref/refdigest.ml`: the same digests and validity, computed with Rocq's
-  own parser and validator (`checker/analyze.ml`, `validate.ml`,
-  `values.ml`). They are taken from the git checkout `$ROCQ_SRC` (default
-  `../rocq`, next to this checkout), at revision `$ROCQ_REV` (default
-  `V9.1.1`, the version whose .vo files the reader reads).
-- `ref/refterms.ml`: the same hashes of the opaque proofs and of the
-  library, computed on the values that Rocq's kernel reads. It must be
-  built against the kernel of that version of Rocq, so its OCaml libraries
-  generally belong to another opam switch. Set `$REF_ENV` to a script that
-  sets `PATH` and `OCAMLPATH` for an `ocamlfind` that has
-  `rocq-runtime.kernel`. Without `$REF_ENV`, the hashes of the decoded
-  values are not compared.
-
-All 1667 .vo files of Rocq, Stdlib, MetaRocq, CompCert, Flocq, ... agree.
-
-## Comparison with MetaRocq, on the libraries `$METAROCQ_LIBS`
-
-For each library in `$METAROCQ_LIBS` (logical names; default
-`Corelib.Init.Logic Corelib.Init.Specif Corelib.Classes.CMorphisms`; empty
-to skip):
-
-1. `ref/quoteref.sh LIB` requires the library in Rocq and quotes each of
-   its declarations with MetaRocq: `tmQuoteConstant` and
-   `tmQuoteInductive`. It prints the same lines as `voreader -t`.
-2. `run.sh` finds the library's dependencies with `voreader -d` and their
-   files with `Locate Library`. It sorts them so that dependencies come
-   first, then runs `voreader -t` on them.
-3. Each declaration must have the same hash on both sides. Declarations
-   that differ only in the names of binders are reported but are not
-   failures. Any other difference fails: a declaration missing on one side,
-   or one that differs beyond the names of binders.
-
-Files go to `build/quoteref/`: `LIB.ref` (MetaRocq), `LIB.out` (the reader)
-and `LIB.diff` (the differences).
-
-What is compared, and why:
-
-- Only declarations whose name is canonical are compared. Rocq's
-  environment also holds copies under other names: declarations copied by
-  `Include`, and aliases. MetaRocq's terms refer to canonical names only,
-  so the translation leaves those copies out, and so does
-  `quoteref.sh` (by `tmLocate`).
-- The names of binders can differ for the eta-expansions of partial
-  applications of template polymorphic inductive types, such as `cons`.
-  MetaRocq's quoter takes those names from the type that Rocq's retyping
-  infers. Rocq renames that type with `Arguments`, which is not part of the
-  kernel's values. The terms are the same up to the names of binders.
-- `tmQuoteConstant` fails on primitive constants (`PrimInt63`,
-  `PrimFloat`, ...), so libraries that declare them cannot be compared.
-
-Quoting and translating a large library takes minutes. For
-`Stdlib.Arith.PeanoNat`, about 2 minutes to quote and 4 to translate (with
-its dependencies). To also check some Stdlib libraries:
-
-```sh
-METAROCQ_LIBS="Stdlib.Arith.PeanoNat Stdlib.Lists.List" bootstrap/voreader/run.sh
-```
-
-Results:
-
-- Corelib.Init.Logic, Corelib.Init.Datatypes, Corelib.Classes.CMorphisms,
-  Corelib.Classes.RelationClasses and Stdlib.Arith.PeanoNat agree fully.
-- Corelib.Init.Specif and Stdlib.Lists.List agree up to the names of
-  binders: 1 and 29 declarations differ in them.
-
-## Schemas
-
-`schema/genschema.sh` regenerates `bootstrap/voreader/theories/Schemas.v` from Rocq's
-`checker/values.ml`, at `$ROCQ_REV`.

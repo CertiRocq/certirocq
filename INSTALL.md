@@ -91,8 +91,9 @@ rerun it anyway.
 `make compiler` (`dune build @@compiler`) builds only the theories that the plugins
 need, the plugins and the runtime.
 `make voreader-deps` (`dune build @bootstrap/voreader/deps`) also builds the bootstrapped
-compiler and the theories of the .vo reader, without their proofs: the scripts of
-`bootstrap/voreader` load them from the build directory.
+compiler, without its proofs: the scripts of `bootstrap/voreader` load it from the build
+directory, with the theories of the .vo reader, those of
+[MetaRocq/vo-checker](https://github.com/MetaRocq/vo-checker), installed.
 
 The Wasm tests under `tests/wasm/` additionally require `node` (the CI uses
 Node.js 22).

@@ -2,18 +2,24 @@
 ## line of the PR's description, e.g. "MetaRocq: #1401" (a MetaRocq PR) or
 ## "MetaRocq: lbox-value-shape" (a branch).  The workflow passes the
 ## description in PR_BODY; without such a line (pushes to main, local
-## nix-shell) it is MetaRocq's 9.1 branch.  An edit of the description
+## nix-shell) it is MetaRocq's 9.1 branch.  Likewise the vo-checker
+## (MetaRocq/vo-checker, the theories of bootstrap/voreader): a
+## "VoChecker: <version>" line, e.g. "VoChecker: #3", or its main branch.  An edit of the description
 ## reruns CI (rerunning the jobs would not do: they see the description of
 ## the event that started them).  MetaRocq does the same for CertiRocq, with
 ## a link to a CertiRocq PR on the first line of its PRs' descriptions.
 let
   prBody = builtins.getEnv "PR_BODY";
   prLines = builtins.filter builtins.isString (builtins.split "\r?\n" prBody);
-  versionOf = line: builtins.match
-    "[[:space:]]*[Mm]eta[Rr]ocq:[[:space:]]*([^[:space:]]+)[[:space:]]*" line;
-  prVersions = builtins.concatMap
-    (line: let m = versionOf line; in if m == null then [ ] else m) prLines;
-  metarocqVersion = if prVersions == [ ] then "9.1" else builtins.head prVersions;
+  versionFor = name: default:
+    let
+      versionOf = line: builtins.match
+        "[[:space:]]*${name}:[[:space:]]*([^[:space:]]+)[[:space:]]*" line;
+      versions = builtins.concatMap
+        (line: let m = versionOf line; in if m == null then [ ] else m) prLines;
+    in if versions == [ ] then default else builtins.head versions;
+  metarocqVersion = versionFor "[Mm]eta[Rr]ocq" "9.1";
+  vocheckerVersion = versionFor "[Vv]o-?[Cc]hecker" "main";
 in
 {
   ## DO NOT CHANGE THIS
@@ -58,6 +64,12 @@ in
       # caches) the packages they depend on.
       metarocq-erasure.job = true;
       metarocq-safechecker.job = true;
+      # The theories of the .vo reader, which bootstrap/voreader compiles: the
+      # main branch of MetaRocq/vo-checker, or the version a PR's description asks
+      # for (see vocheckerVersion above), built by its overlay in
+      # .nix/coq-overlays/metarocq-vo-checker (a copy of vo-checker's).
+      metarocq-vo-checker.job = true;
+      metarocq-vo-checker.override.version = vocheckerVersion;
       # theories/ alone, into dune's shared cache, from which the CertiRocq and
       # CertiRocq-bootstrap jobs start: a PR that does not change theories/ reuses the
       # cached build (see the CertiRocq overlay).
@@ -78,8 +90,10 @@ in
   ## in MetaRocq, so that each PR runs the workflow of its own branch (fork
   ## PRs then cannot push to the cachix caches, but are still built), with
   ## the "edited" type, and add back its top-level env PR_BODY (the PR's
-  ## description, which chooses the MetaRocq version: see metarocqVersion
-  ## above).
+  ## description, which chooses the MetaRocq and vo-checker versions: see
+  ## metarocqVersion above).  The metarocq-vo-checker job, and the dependencies of the
+  ## CertiRocq and CertiRocq-bootstrap jobs on it and on CertiRocq-theories, are
+  ## also added by hand.
 
   ## Cachix caches to use in CI
   ## Below we list some standard ones

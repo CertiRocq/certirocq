@@ -10,8 +10,9 @@
 # compiled separately to C by the certirocq command (the bootstrapped CertiRocq
 # compiler), which imports voreader.v for its primitives, and their symbols
 # are prefixed with their names (vochk_fast_checker_body, ...). The checker of a mode is
-# compiled again only when it is older than vochk.v, the compiler or the files of its
-# mode (not when MetaRocq changes: remove build/*.checker.c then); the input, which
+# compiled again only when it is older than vochk.v, Check.vo (of vo-checker), the
+# compiler or the files of its mode (not when MetaRocq changes: remove build/*.checker.c
+# then); the input, which
 # holds the reader, always.
 #
 # This checkout must be built: dune build @bootstrap/voreader/deps (see dune).
@@ -30,7 +31,7 @@ mode() {
   local base=$1 glue= u; shift
   [ "$base" = vochk ] && glue="--glue vochk_glue"
   # shellcheck disable=SC2086
-  if newer_than "build/$base.checker.c" programs/vochk.v programs/vochk_fast.v programs/remap_int.v programs/remap_nat.v $COMPILER \
+  if newer_than "build/$base.checker.c" programs/vochk.v "$VOCHECKER/Check.vo" programs/vochk_fast.v programs/remap_int.v programs/remap_nat.v $COMPILER \
      || { [ -n "$glue" ] && [ ! -f build/vochk_glue.c ]; }; then
     emit -ri voreader $glue "$@" -o "$base.checker" programs/vochk.vo checker
   fi
