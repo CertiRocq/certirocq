@@ -6,7 +6,14 @@ bootstrapped plugins (`bootstrap/`), through the `certirocq` command.
 - `suite.sh LABEL`: the whole suite: rounds of certirocqc compiling itself and of the
   checkers on `Stdlib.ZArith.BinInt`, samply profiles of the remap compiler and checker,
   and the medians as CSV files. Its header lists the variables that configure it.
-- `bench.sh MODE TAG ...`: one run (`self`, `check`, `prof` or `chkprof`).
+- `bench.sh MODE TAG ...`: one run (`self`, `check`, `prof` or `chkprof`), or one stress
+  test (`stress`, `stressprof`).
+- `stress/Monads.v`, `stress.txt`: stress tests of the monadic style, for the
+  optimisations of the calls through instances (instance specialization and its static
+  argument transformation): loops of binds in `compM`. `bench.sh stress TAG PROGRAM
+  OPTIONS...` compiles one with the extracted compiler, prints the median of the times of
+  `RUNS` runs (default 5), and counts the binds, closures and functions of its IR
+  (`certirocq compile show-ir`); `stressprof` records one run with samply.
 - `workloads.txt`: the self-compiles, `certirocq emit -v --time` of certirocqc with the
   options of each:
   - `ext_O1`, `ext_O2`: the extracted compiler, CertiRocq.Plugin (`--compiler ocaml`);
