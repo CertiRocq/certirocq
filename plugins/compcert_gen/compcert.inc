@@ -44,7 +44,7 @@
   EOptimizePropDiscr EPretty EPrimitive EProgram EPushForce
   EqDecInstances eqtype Equalities EquivDec Erasure Erasure0
   ErasureFunction ErasureFunctionProperties ERecursorInlining EReflect ERemapInductives ERemapLiterals
-  ERemoveParams EReorderCstrs Errors ESpineView eta_rec EtaExpand
+  ERemoveParams EReorderCstrs Errors ESpineView EStaticArgs eta_rec EtaExpand
   ETransform EUnboxing eval Events EWcbvEval EWellformed ExAst Extract
   ExtractionCorrectness Fin FloatOps Floats FMapAVL FMapFacts
   FMapInterface FMapList fo_gen fo_io_checks fo_print fo_sig fo_table
