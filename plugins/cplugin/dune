@@ -20,7 +20,7 @@
   EnvMap EOptimizePropDiscr EPretty EPrimitive EProgram EPushForce
   EqDecInstances Equalities Erasure Erasure0 ErasureFirstorder ErasureFunction
   ErasureFunctionProperties EReflect ERecursorInlining ERemapInductives ERemapLiterals ERemoveParams
-  EReorderCstrs Errors0 ESpineView eta_rec EtaExpand ETransform EUnboxing
+  EReorderCstrs Errors0 ESpineView EStaticArgs eta_rec EtaExpand ETransform EUnboxing
   eval EWcbvEval EWellformed ExAst Extract ExtractionCorrectness Fin
   FloatOps Floats FMapAVL FMapFacts FMapInterface FMapList freshen
   Globalenvs glue glue_utils GuardedToUnguardedFix Hexadecimal hoisting
