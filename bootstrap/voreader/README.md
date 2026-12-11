@@ -44,7 +44,7 @@ finds a difference.
   the reference both print.
 - `build_voreader.sh` builds `build/voreader`, which `run.sh` tests.
 
-It has three commands:
+It has four commands:
 
 - `build/voreader FILE.vo [-h | -v]` reads the file through every layer of
   `bootstrap/voreader/theories` and prints:
@@ -63,11 +63,29 @@ It has three commands:
   declaration without the names of binders.
 - `build/voreader -d FILE.vo` prints the logical names of the direct
   dependencies of the library.
+- `build/voreader -w FILE.vo` writes the file back from the values that the
+  reader parses (`VoWrite.v`), and prints, for each segment and then for the
+  whole file, whether the bytes written are identical to the file's, or the
+  first byte where they differ.
 
 The `certirocq` command gives the same reports, with the reader of its plugin
 (`plugin/`, verified mode), in `certirocq check vo [-Q ...] FILE.vo`, with
-`--hashes` (`-h`), `--all-hashes` (`-v`), `--translate` (`-t`) or `--deps` (`-d`).
-It fails when a file cannot be read, parsed or decoded.
+`--hashes` (`-h`), `--all-hashes` (`-v`), `--translate` (`-t`), `--deps` (`-d`)
+or `--rewrite` (`-w`). It fails when a file cannot be read, parsed or decoded, or
+is not written back as it is.
+
+### The writer
+
+The writer of marshalled values (`MarshalWrite.v`) writes each object at its
+first occurrence, in preorder, with the shortest encoding of each token, as
+OCaml's `Marshal` does. It is proved to write a marshalling of every value
+that has one (`MarshalWriteCorrect.write_encodes`). With the soundness and the
+completeness of the parser, the round trip: what the parser reads, the writer
+writes back, no longer, and the parser reads it back
+(`MarshalWriteCorrect.parse_write`). The writer of .vo files (`VoWrite.v`) lays
+out the segments and their summary as Rocq's `lib/objFile.ml`, with the digests
+given: `read_vo` reads back the summary and the bytes of each segment
+(`VoWriteCorrect.read_write_vo`).
 
 The decoding of terms recurses as deep as the terms go (up to 33000 in Rocq,
 Stdlib, MetaRocq, CompCert, ...). The reader needs a large stack:

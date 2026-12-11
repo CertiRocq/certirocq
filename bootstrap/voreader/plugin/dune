@@ -31,6 +31,7 @@
   %{workspace_root}/bootstrap/voreader/theories/Libraries.vo
   %{workspace_root}/bootstrap/voreader/theories/Library.vo
   %{workspace_root}/bootstrap/voreader/theories/Marshal.vo
+  %{workspace_root}/bootstrap/voreader/theories/MarshalWrite.vo
   %{workspace_root}/bootstrap/voreader/theories/OValue.vo
   %{workspace_root}/bootstrap/voreader/theories/Reports.vo
   %{workspace_root}/bootstrap/voreader/theories/Retyping.vo
@@ -40,6 +41,7 @@
   %{workspace_root}/bootstrap/voreader/theories/TemplateInst.vo
   %{workspace_root}/bootstrap/voreader/theories/Translate.vo
   %{workspace_root}/bootstrap/voreader/theories/VoFile.vo
+  %{workspace_root}/bootstrap/voreader/theories/VoWrite.vo
   %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
   %{lib:rocq-certirocq.toolchain:certirocq_toolchain.cmxs}
   %{lib:rocq-certirocq.plugin:../META}
