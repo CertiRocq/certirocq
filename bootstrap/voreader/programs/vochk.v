@@ -39,7 +39,7 @@ From MetaRocq.TemplatePCUIC Require TemplateToPCUIC.
 From MetaRocq.SafeChecker Require Import PCUICErrors PCUICWfEnv PCUICWfEnvImpl PCUICSafeChecker.
 From MetaRocq.SafeCheckerPlugin Require Import SafeTemplateChecker.
 From MetaRocq.ErasurePlugin Require Import Erasure.
-From CertiRocq.VoReader Require Library.
+From CertiRocq.VoReader Require Library Reports.
 Require voreader.
 Import MonadNotation.
 
@@ -52,7 +52,7 @@ Local Open Scope pstring_scope.
 Notation "a ++ b" := (cat a b) : pstring_scope.
 
 Definition count (n : int) (what : PrimString.string) : PrimString.string :=
-  voreader.dec n ++ " " ++ what.
+  Reports.dec n ++ " " ++ what.
 
 (* The length of a list, as a primitive integer *)
 Definition ilength {A} (l : list A) : int := fold_left (fun n _ => PrimInt63.add n 1) l 0%uint63.
@@ -80,10 +80,10 @@ Definition set_flag (o : PrimString.string) (cf : config.checker_flags)
   let mk cu ps im eta :=
     {| config.check_univs := cu; config.prop_sub_type := ps; config.indices_matter := im;
        config.lets_in_constructor_types := lc; config.with_eta := eta |} in
-  if voreader.is_option o "--eta" then Some (mk cu ps im true)
-  else if voreader.is_option o "--no-check-univs" then Some (mk false ps im eta)
-  else if voreader.is_option o "--no-prop-sub-type" then Some (mk cu false im eta)
-  else if voreader.is_option o "--indices-matter" then Some (mk cu ps true eta)
+  if Reports.is_option o "--eta" then Some (mk cu ps im true)
+  else if Reports.is_option o "--no-check-univs" then Some (mk false ps im eta)
+  else if Reports.is_option o "--no-prop-sub-type" then Some (mk cu false im eta)
+  else if Reports.is_option o "--indices-matter" then Some (mk cu ps true eta)
   else None.
 
 (* Whether --assume is given, the flags of the checker, and the files of the command
@@ -92,8 +92,8 @@ Fixpoint options (args : list PrimString.string) (assume : bool) (cf : config.ch
   : bool * config.checker_flags * list PrimString.string :=
   match args with
   | cons o args' =>
-    if voreader.is_option o "--assume" then options args' true cf
-    else if voreader.is_option o "-j" then (* the number of workers, for vochk_main.c *)
+    if Reports.is_option o "--assume" then options args' true cf
+    else if Reports.is_option o "-j" then (* the number of workers, for vochk_main.c *)
       match args' with cons _ args'' => options args'' assume cf | nil => (assume, cf, nil) end
     else
       match set_flag o cf with
@@ -249,6 +249,6 @@ Definition checker (inp : option (pcuic_env * int * config.checker_flags)) (j n 
                  | IllFormedDecl id e =>
                    ("type error: " ^ string_of_type_error Σ e ^ ", while checking " ^ id)%bs
                  end in
-      match voreader.print (cat "error: " (voreader.ps_of_bs msg)) with tt => 1 end
+      match voreader.print (cat "error: " (Reports.ps_of_bs msg)) with tt => 1 end
     end
   end.

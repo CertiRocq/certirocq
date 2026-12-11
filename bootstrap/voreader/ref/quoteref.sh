@@ -1,11 +1,12 @@
 #!/bin/sh
 # The reference of the translation to MetaRocq: prints, for the library LIB (a logical
-# name), the lines "name hash" of MetaRocq's quotation of its declarations (asthash.v),
+# name), the lines "name hash" of MetaRocq's quotation of its declarations (AstHash.v),
 # with MetaRocq's quoter, from Rocq's environment. Only the declarations whose names
 # are canonical are printed: the others (copied by Include, or aliases) are not
 # declarations of MetaRocq's environments, whose terms refer to canonical names. Run
-# from bootstrap/voreader, after programs/asthash.v is compiled (rocq c -R programs "" programs/asthash.v).
+# from bootstrap/voreader, after theories/AstHash.v is built (dune build @bootstrap/voreader/deps).
 set -e
+B=$(cd "$(dirname "$0")/../../.." && pwd)/_build/default
 LIB=$1
 OUT=${2:-build/quoteref}
 mkdir -p "$OUT"
@@ -13,7 +14,7 @@ F="$OUT/Q_$(echo "$LIB" | tr . _).v"
 cat > "$F" <<EOV
 From MetaRocq.Template Require Import All.
 From MetaRocq.Utils Require Import bytestring.
-Require Import asthash.
+From CertiRocq.VoReader Require Import AstHash.
 Require $LIB.
 Import MonadNotation.
 Local Open Scope list_scope.
@@ -46,5 +47,5 @@ MetaRocq Run (refs <- tmQuoteModule "$LIB" ;;
      | _ => ret tt end) refs).
 EOV
 # The lines "name hash hash hash", or Rocq's output if it fails
-rocq c -R programs "" "$F" > "$F.log" 2>&1 || { cat "$F.log" >&2; exit 1; }
+rocq c -Q "$B/bootstrap/voreader/theories" CertiRocq.VoReader "$F" > "$F.log" 2>&1 || { cat "$F.log" >&2; exit 1; }
 grep -E '^[^ ]+( [0-9a-f]+){3}$' "$F.log"

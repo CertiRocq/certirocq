@@ -182,3 +182,12 @@ let checker () =
   match !the_checker with
   | Some c -> c
   | None -> CErrors.user_err Pp.(str "The checker is not loaded.")
+
+let the_vo_report = ref None
+
+let register_vo_report f = the_vo_report := Some f
+
+let vo_report () =
+  match !the_vo_report with
+  | Some f -> f
+  | None -> CErrors.user_err Pp.(str "The reader of .vo files is not loaded.")

@@ -20,17 +20,23 @@
   %{workspace_root}/theories/Compiler/recursor_inlining.vo
   %{workspace_root}/theories/Compiler/ERemapLiterals.vo
   %{workspace_root}/theories/Compiler/ERemapLiteralSpec.vo
-  ; The theories of the reader that Libraries.vo loads (not their correctness proofs)
+  ; The theories of the reader that Libraries.vo and Reports.vo load (not their
+  ; correctness proofs)
+  %{workspace_root}/bootstrap/voreader/theories/AstHash.vo
   %{workspace_root}/bootstrap/voreader/theories/Cursor.vo
   %{workspace_root}/bootstrap/voreader/theories/Decode.vo
+  %{workspace_root}/bootstrap/voreader/theories/Hashes.vo
   %{workspace_root}/bootstrap/voreader/theories/IntMap.vo
   %{workspace_root}/bootstrap/voreader/theories/Kernel.vo
   %{workspace_root}/bootstrap/voreader/theories/Libraries.vo
   %{workspace_root}/bootstrap/voreader/theories/Library.vo
   %{workspace_root}/bootstrap/voreader/theories/Marshal.vo
   %{workspace_root}/bootstrap/voreader/theories/OValue.vo
+  %{workspace_root}/bootstrap/voreader/theories/Reports.vo
   %{workspace_root}/bootstrap/voreader/theories/Retyping.vo
   %{workspace_root}/bootstrap/voreader/theories/Run.vo
+  %{workspace_root}/bootstrap/voreader/theories/Schema.vo
+  %{workspace_root}/bootstrap/voreader/theories/Schemas.vo
   %{workspace_root}/bootstrap/voreader/theories/TemplateInst.vo
   %{workspace_root}/bootstrap/voreader/theories/Translate.vo
   %{workspace_root}/bootstrap/voreader/theories/VoFile.vo
@@ -51,7 +57,7 @@
    -Q %{workspace_root}/bootstrap/voreader/theories CertiRocq.VoReader
    -Q %{workspace_root}/theories/Common CertiRocq.Common
    -Q %{workspace_root}/theories/Compiler CertiRocq.Compiler
-   -d . -o quote --glue quote_glue Quote.v quote)))
+   -d . -o quote --glue quote_glue Quote.v entry)))
 
 ; Under the names of the foreign stubs of the library
 (rule
@@ -90,6 +96,7 @@
   unix
   rocq-runtime.vernac
   rocq-metarocq-template.extractable
+  rocq-certirocq.registry
   rocq-certirocq-vanilla.plugin)
  (foreign_stubs
   (language c)

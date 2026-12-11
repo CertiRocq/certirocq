@@ -250,24 +250,25 @@ let the_compiler () : O.compiler =
 let reader_loader = "CertiRocq.VoReader.Plugin", "Loader"
 
 (* The arguments of Rocq: the load path and the libraries of -ri, the loader of the
-   plugin, and the library, required and imported or, for a source file, the name of
-   the library that the toplevel defines *)
+   plugin, and the library, if any, required and imported or, for a source file, the
+   name of the library that the toplevel defines *)
 let rocq_args ~loader lib =
   let root, file = loader in
   List.concat_map (fun (f, args) -> f :: args) !rocq_flags @
   ["-rifrom"; root; file] @
   (if !verified_quoting then ["-rifrom"; fst reader_loader; snd reader_loader] else []) @
   (match lib with
-   | Compiled name -> ["-ri"; name]
-   | Source (_, name) -> ["-top"; (if name = "" then "Top" else name)])
+   | None -> []
+   | Some (Compiled name) -> ["-ri"; name]
+   | Some (Source (_, name)) -> ["-top"; (if name = "" then "Top" else name)])
 
 let print_error e =
   Topfmt.print_err_exn e;
   flush_all ();
   exit 1
 
-(* Starts Rocq, loads the library and runs [f] on it *)
-let with_library ~loader lib f =
+(* Starts Rocq, loads the plugin of [loader] and the library [lib], if any, and runs [f] *)
+let start_rocq ~loader lib f =
   let toplevel = {
     Coqtop.parse_extra = (fun _ extra -> ((), Stm.AsyncOpts.default_opts ~spawn_args:[]), extra);
     usage = { Boot.Usage.executable_name = prog; extra_args = ""; extra_options = "" };
@@ -282,15 +283,16 @@ let with_library ~loader lib f =
         ignore (Feedback.add_feeder feeder);
         try
           (match lib with
-           | Compiled _ -> ()
-           | Source (file, _) -> ignore (Vernac.load_vernac ~echo:false ~check:true ~state file));
+           | None | Some (Compiled _) -> ()
+           | Some (Source (file, _)) ->
+             ignore (Vernac.load_vernac ~echo:false ~check:true ~state file));
           O.verified_quoting := !verified_quoting;
           O.quote_sharing := !quote_sharing;
           (* With --time, MetaRocq's timings too (its erasure) *)
           if List.mem_assoc "time" !compiler_args then
             (try Goptions.set_bool_option_value ["MetaRocq"; "Timing"] true
              with e when CErrors.noncritical e -> ());
-          f lib;
+          f ();
           Format.pp_print_flush !Topfmt.std_ft ();
           flush_all ()
         with e when CErrors.noncritical e -> print_error e);
@@ -299,6 +301,12 @@ let with_library ~loader lib f =
   log (String.concat " " ("rocq" :: List.map Filename.quote args));
   redirect_stdout ();
   Coqtop.start_coq toplevel args
+
+(* Runs [f] on the library [lib], once loaded *)
+let with_library ~loader lib f = start_rocq ~loader (Some lib) (fun () -> f lib)
+
+(* Runs [f] once the plugin of [loader] is loaded, without a library *)
+let with_loader ~loader f = start_rocq ~loader None f
 
 (* The global [name] of the library *)
 let global lib name =
@@ -415,6 +423,35 @@ let eval lib def =
           let pp = Pp.(str " = " ++ Printer.pr_constr_env (Global.env ()) Evd.empty value) in
           let s = render pp in
           result (String.sub s 1 (String.length s - 1))))
+
+(* check vo: the report of the verified reader of .vo files (the plugin of
+   bootstrap/voreader, Reports.v), as the program bootstrap/voreader/programs/voreader.v
+   prints it *)
+type vo_report = Vo_file | Vo_translate | Vo_deps
+let vo_report = ref Vo_file
+let vo_hashes = ref []          (* [] or the option -h or -v of the reader *)
+
+(* The lines of the reader that tell that a file cannot be read or decoded *)
+let vo_failure line =
+  List.exists (fun s -> String.ends_with ~suffix:s line)
+    [": cannot be read"; ": not a .vo file"; ": cannot be parsed"; ": cannot be decoded";
+     ": no segment"]
+
+let vo files =
+  List.iter (fun f -> if not (Sys.file_exists f) then die "%s: no such file" f) files;
+  let args = match !vo_report, files with
+    | Vo_file, [file] -> file :: !vo_hashes
+    | Vo_file, _ -> die "check vo: one file, but with --translate"
+    | (Vo_translate | Vo_deps), _ when !vo_hashes <> [] ->
+      die "check vo: --hashes and --all-hashes go without --translate and --deps"
+    | Vo_translate, _ -> "-t" :: files
+    | Vo_deps, [file] -> ["-d"; file]
+    | Vo_deps, _ -> die "check vo --deps: one file"
+  in
+  with_loader ~loader:reader_loader (fun () ->
+      let lines = (O.vo_report ()) args in
+      List.iter result lines;
+      if List.exists vo_failure lines then exit 1)
 
 (* Compiles the definitions of the library to C, as [CertiRocqC Compile], and
    generates the glue code, as [CertiRocqC Generate Glue] *)
@@ -605,11 +642,50 @@ let compile_cmd =
             Arg.(value & pos 1 string "main" & info [] ~docv:"NAME")))
     [show_ir_cmd]
 
+let check_doc = "Check the definitions of LIB, including the bodies of the opaque ones \
+                 (closed with Qed). $(b,certirocq check vo) reads .vo files with the \
+                 verified reader instead (see $(b,certirocq check vo --help))."
+
 let check_cmd =
-  command "check" ~doc:"Check the definitions of LIB, including the bodies of the opaque \
-                        ones (closed with Qed)."
-    [common_t; checker_t]
+  command "check" ~doc:check_doc [common_t; checker_t]
     Term.(const (fun lib () -> check (library lib)) $ lib_t)
+
+let vo_t = all [
+    set verbose Arg.(value & flag & info ["v"] ~doc:"Print the commands run and the messages of Rocq.");
+    set vo_report Arg.(value & vflag Vo_file [
+        Vo_translate, info ["translate"] ~doc:
+          "Translate the libraries FILE.vo... to MetaRocq, in this order, each in the \
+           environment of those before it (their dependencies first), and print a line \
+           for each declaration of the last one: its name and three hashes, of the \
+           declaration, of the declaration without the universe instances of inductive \
+           types, and of the declaration without the names of binders, to compare with \
+           MetaRocq's quotation (bootstrap/voreader/ref/quoteref.sh).";
+        Vo_deps, info ["deps"] ~doc:
+          "Print the logical names of the direct dependencies of the library FILE.vo."]);
+    set vo_hashes Arg.(value & vflag [] [
+        ["-h"], info ["hashes"] ~doc:
+          "Also print a hash of the decoded opaque proofs and one of the decoded library, \
+           to compare with those of Rocq's kernel (bootstrap/voreader/ref/refterms.ml).";
+        ["-v"], info ["all-hashes"] ~doc:
+          "As $(b,--hashes), and also the hash of each opaque proof and of each field of \
+           the library."]);
+  ]
+
+(* A subcommand of check, which Cmdliner cannot add to check: a group of commands takes
+   no positional argument of its own, such as the LIB of check. The command line
+   [check vo ...] is parsed with check as a group (see below). *)
+let vo_cmd =
+  Cmd.v (Cmd.info "vo" ~doc:
+           "Read the .vo file FILE.vo with the verified reader of .vo files (the plugin of \
+            bootstrap/voreader, CertiRocq.VoReader.Plugin), through all its layers, and \
+            print, for each segment of the file, its number of objects, a digest of its \
+            heap and the schemas it is valid for; then whether the opaque proofs and the \
+            library decode. Fails if the file cannot be read, parsed or decoded. The \
+            options give the reports of bootstrap/voreader/programs/voreader.v."
+           ~man:[`S "LOAD PATH";
+                 `P "As rocq, $(b,-Q), $(b,-R) and $(b,-I), for the plugin of the reader."])
+    Term.(const (fun () files -> ensure_large_stack (); vo files) $ vo_t $
+          Arg.(non_empty & pos_all file [] & info [] ~docv:"FILE.vo"))
 
 let eval_cmd =
   command "eval" ~doc:"Evaluate the definition NAME of LIB and print its value (a \
@@ -638,5 +714,9 @@ let () =
   let info = Cmd.info prog ~man:man_library
       ~doc:"Compile, check and evaluate the definitions of a Rocq library with the \
             extracted or bootstrapped compiler (certirocqc) and checker (certirocqchk)" in
+  let check = match Array.to_list argv with
+    | _ :: "check" :: "vo" :: _ -> Cmd.group (Cmd.info "check" ~doc:check_doc) [vo_cmd]
+    | _ -> check_cmd
+  in
   exit (Cmd.eval ~argv (Cmd.group ~default:Term.(ret (const (`Help (`Auto, None)))) info
-                          [compile_cmd; check_cmd; eval_cmd; emit_cmd]))
+                          [compile_cmd; check; eval_cmd; emit_cmd]))
