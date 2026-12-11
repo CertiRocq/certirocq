@@ -80,6 +80,9 @@ type compiler = {
       returns *)
   eval_gr : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> Constr.t;
   (** Evaluates a definition of a first-order type, and returns its value *)
+  show_ir : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> string;
+  (** Writes the last IR (λANF) of a definition, as [CertiRocq Show IR], in the file of
+      [compile_only] but with the extension [.ir], whose path it returns *)
 }
 
 (** The compiler of a plugin, from its functions on its own options ['o]: [options args
@@ -93,6 +96,7 @@ val make_compiler :
   glue:(opaque_access:Global.indirect_accessor -> 'o -> Names.GlobRef.t list -> unit) ->
   build_C:(opaque_access:Global.indirect_accessor -> 'o -> Names.GlobRef.t -> string) ->
   eval_gr:(opaque_access:Global.indirect_accessor -> 'o -> Names.GlobRef.t -> Constr.t) ->
+  show_ir:(opaque_access:Global.indirect_accessor -> 'o -> Names.GlobRef.t -> unit) ->
   compiler
 
 (** The compilers, by name: [ocaml] (CertiRocq.Plugin), [vanilla-ocaml] (the vanilla

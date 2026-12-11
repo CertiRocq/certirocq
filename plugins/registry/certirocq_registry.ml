@@ -133,16 +133,21 @@ type compiler = {
   glue : opaque_access:Global.indirect_accessor -> options -> unit;
   build_C : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> string;
   eval_gr : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> Constr.t;
+  show_ir : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> string;
 }
 
-let make_compiler ~options ~c_file ~get_name ~compile_only ~glue ~build_C ~eval_gr =
+let make_compiler ~options ~c_file ~get_name ~compile_only ~glue ~build_C ~eval_gr ~show_ir =
   { compile_only = (fun ~opaque_access args gr ->
         let o = options args (get_name gr) in
         compile_only ~opaque_access o gr;
         c_file o);
     glue = (fun ~opaque_access args -> glue ~opaque_access (options args "glue") []);
     build_C = (fun ~opaque_access args gr -> build_C ~opaque_access (options args (get_name gr)) gr);
-    eval_gr = (fun ~opaque_access args gr -> eval_gr ~opaque_access (options args (get_name gr)) gr) }
+    eval_gr = (fun ~opaque_access args gr -> eval_gr ~opaque_access (options args (get_name gr)) gr);
+    show_ir = (fun ~opaque_access args gr ->
+        let o = options args (get_name gr) in
+        show_ir ~opaque_access o gr;
+        Filename.remove_extension (c_file o) ^ ".ir") }
 
 let compilers : (string, compiler) Hashtbl.t = Hashtbl.create 3
 
