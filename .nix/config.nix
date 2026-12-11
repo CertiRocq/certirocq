@@ -67,9 +67,9 @@ in
       # The theories of the .vo reader, which bootstrap/voreader compiles: the
       # main branch of MetaRocq/vo-checker, or the version a PR's description asks
       # for (see vocheckerVersion above), built by its overlay in
-      # .nix/coq-overlays/vo-checker (a copy of vo-checker's).
-      vo-checker.job = true;
-      vo-checker.override.version = vocheckerVersion;
+      # .nix/coq-overlays/metarocq-vo-checker (a copy of vo-checker's).
+      metarocq-vo-checker.job = true;
+      metarocq-vo-checker.override.version = vocheckerVersion;
       # theories/ alone, into dune's shared cache, from which the CertiRocq and
       # CertiRocq-bootstrap jobs start: a PR that does not change theories/ reuses the
       # cached build (see the CertiRocq overlay).
@@ -91,7 +91,7 @@ in
   ## PRs then cannot push to the cachix caches, but are still built), with
   ## the "edited" type, and add back its top-level env PR_BODY (the PR's
   ## description, which chooses the MetaRocq and vo-checker versions: see
-  ## metarocqVersion above).  The vo-checker job, and the dependencies of the
+  ## metarocqVersion above).  The metarocq-vo-checker job, and the dependencies of the
   ## CertiRocq and CertiRocq-bootstrap jobs on it and on CertiRocq-theories, are
   ## also added by hand.
 
