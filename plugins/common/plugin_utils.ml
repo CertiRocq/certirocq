@@ -80,12 +80,25 @@ To represent a constructor with one argument by its argument when that argument 
    CertiRocq Unbox Constructors [ constructor1, ..., constructorN ].\n\
 No other constructor of the inductive may be unboxed or take no arguments.\n\
 \n\
+To represent the values of inductive types without parameters nor indices by those of\n\
+target types T1, ..., Tn (with --allow-unverified-remappings), use:\n\
+   CertiRocq Extract Inductive To Constants [ ind1 => [ T1 [ c1 ... ck | elim | \"readback\" ] ], ... ] Include [ \"file.h\", ... ].\n\
+The constants c1 ... ck have the types of the constructors and elim the type\n\
+forall P : Type, T1 -> B1 -> ... -> Bk -> P, where Bj is (arguments of the constructor j) -> P,\n\
+or unit -> P for a constructor without arguments, the remapped inductives standing for their\n\
+targets. The optional C function readback (constr readback(value v), see rocq_readback.h,\n\
+defined in the included files) reads back their values in CertiRocq Eval.\n\
+\n\
 See https://github.com/CertiRocq/certirocq/wiki/The-CertiRocq-plugin for more detailed information."
 
 (** The constants that [CertiRocq Extract Inductive To Constants] maps constructors and
     eliminators to are bound in front of the program to compile, as
-    [let _ := c1 in ... let _ := cn in p], when the remapping is enabled
-    (--allow-unverified-remappings).
+    [let _ := fun xs1 => c1 xs1 in ... let _ := fun xsn => cn xsn in p], when the
+    remapping is enabled (--allow-unverified-remappings). Each constant is applied to
+    all its arguments: typed erasure removes the type arguments of constants, such as
+    the motive of an eliminator, only if they are applied to them everywhere (otherwise
+    it leaves the program as it is, and the remapping, which leaves the motive out,
+    calls the eliminator with the wrong arguments).
 
     The remapping happens after erasure, which keeps only the declarations that the
     program uses: without these bindings, constants that the program does not mention
@@ -123,6 +136,9 @@ let bind_remapping_constants env sigma ~(exclude : Kernames.kername list)
   List.fold_left (fun (sigma, body) cst ->
     let sigma, f = Evd.fresh_global env sigma (Names.GlobRef.ConstRef cst) in
     let ty = Retyping.get_type_of env sigma f in
+    let ctx, _ = Reductionops.whd_decompose_prod_decls env sigma ty in
+    let args = Context.Rel.instance EConstr.mkRel 0 ctx in
+    let f = EConstr.it_mkLambda_or_LetIn (EConstr.mkApp (f, args)) ctx in
     sigma, EConstr.mkLetIn (EConstr.annotR Names.Anonymous, f, ty, EConstr.Vars.lift 1 body))
     (sigma, c) csts
 

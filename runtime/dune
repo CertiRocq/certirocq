@@ -101,6 +101,27 @@
   (system
    "%{cc} $(cat gmp_cflags) -I . -I %{ocaml_where} -fPIC -O2 -g -c -o %{targets} remap_string.c")))
 
+(rule
+ (targets rocq_readback.o)
+ (deps rocq_readback.c (glob_files *.h) gmp_cflags)
+ (action
+  (system
+   "%{cc} $(cat gmp_cflags) -I . -I %{ocaml_where} -fPIC -O2 -g -c -o %{targets} rocq_readback.c")))
+
+(rule
+ (targets remap_big_readback.o)
+ (deps remap_big_readback.c (glob_files *.h) gmp_cflags)
+ (action
+  (system
+   "%{cc} $(cat gmp_cflags) -I . -I %{ocaml_where} -fPIC -O2 -g -c -o %{targets} remap_big_readback.c")))
+
+(rule
+ (targets remap_string_readback.o)
+ (deps remap_string_readback.c (glob_files *.h) gmp_cflags)
+ (action
+  (system
+   "%{cc} $(cat gmp_cflags) -I . -I %{ocaml_where} -fPIC -O2 -g -c -o %{targets} remap_string_readback.c")))
+
 (install
  (section lib_root)
  (package rocq-certirocq)
@@ -122,6 +143,9 @@
   (prim_bytes.h as coq/user-contrib/CertiRocq/Plugin/runtime/prim_bytes.h)
   (remap_big.h as coq/user-contrib/CertiRocq/Plugin/runtime/remap_big.h)
   (remap_string.h as coq/user-contrib/CertiRocq/Plugin/runtime/remap_string.h)
+  (rocq_readback.h as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_readback.h)
+  (remap_big_readback.h as coq/user-contrib/CertiRocq/Plugin/runtime/remap_big_readback.h)
+  (remap_string_readback.h as coq/user-contrib/CertiRocq/Plugin/runtime/remap_string_readback.h)
   (gc_stack.c as coq/user-contrib/CertiRocq/Plugin/runtime/gc_stack.c)
   (certirocq_gc.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gc.c)
   (certirocq_run_main.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_run_main.c)
@@ -135,6 +159,9 @@
   (certirocq_gmp.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gmp.c)
   (remap_big.c as coq/user-contrib/CertiRocq/Plugin/runtime/remap_big.c)
   (remap_string.c as coq/user-contrib/CertiRocq/Plugin/runtime/remap_string.c)
+  (rocq_readback.c as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_readback.c)
+  (remap_big_readback.c as coq/user-contrib/CertiRocq/Plugin/runtime/remap_big_readback.c)
+  (remap_string_readback.c as coq/user-contrib/CertiRocq/Plugin/runtime/remap_string_readback.c)
   (certirocq_io.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_io.c)
   (gc_stack.o as coq/user-contrib/CertiRocq/Plugin/runtime/gc_stack.o)
   (certirocq_gc.o as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gc.o)
@@ -148,4 +175,7 @@
   (get_ordinal.o as coq/user-contrib/CertiRocq/Plugin/runtime/get_ordinal.o)
   (certirocq_gmp.o as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gmp.o)
   (remap_big.o as coq/user-contrib/CertiRocq/Plugin/runtime/remap_big.o)
-  (remap_string.o as coq/user-contrib/CertiRocq/Plugin/runtime/remap_string.o)))
+  (remap_string.o as coq/user-contrib/CertiRocq/Plugin/runtime/remap_string.o)
+  (rocq_readback.o as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_readback.o)
+  (remap_big_readback.o as coq/user-contrib/CertiRocq/Plugin/runtime/remap_big_readback.o)
+  (remap_string_readback.o as coq/user-contrib/CertiRocq/Plugin/runtime/remap_string_readback.o)))

@@ -152,9 +152,11 @@ Program Definition certirocq_post_metarocq_pipeline econf (opts : LboxOptimizati
   ETransform.optional_self_transform econf.(enable_unsafe).(inductives_extraction)
     (rebuild_wf_env_transform (efl := efl') false false ▷
        (* The extraction, where the closed literals of the remapped types become
-          primitive literals (see [ERemapLiterals] and [remap_literals]) *)
+          primitive literals (see [ERemapLiterals] and [remap_literals]); the eliminators
+          take the erasure of their motive first, but after typed erasure, which removes
+          its binder from them *)
        extract_literal_inductive_transformation efl' final_wcbv_flags
-         econf.(extracted_inductives) certirocq_literals ▷
+         econf.(extracted_inductives) certirocq_literals (negb econf.(enable_typed_erasure)) ▷
        forget_inductive_extraction_info_transformation efl' final_wcbv_flags ▷
        (* The constants of the constructors and eliminators are bound before the rest of
           the program (see [Plugin_utils.bind_remapping_constants]): their definitions

@@ -14,10 +14,10 @@ Local Open Scope uint63_scope.
 
 Definition nat_O : int := 0.
 Definition nat_S (n : int) : int := PrimInt63.add n 1.
-Definition nat_elim (n : int) (fO fS : int -> int) : int :=
-  if PrimInt63.eqb n 0 then fO 0 else fS (PrimInt63.sub n 1).
+Definition nat_elim {P : Type} (n : int) (fO : unit -> P) (fS : int -> P) : P :=
+  if PrimInt63.eqb n 0 then fO tt else fS (PrimInt63.sub n 1).
 
-CertiRocq Extract Inductive To Constants [ nat => [ [ nat_O nat_S | nat_elim ] ] ].
+CertiRocq Extract Inductive To Constants [ nat => [ int [ nat_O nat_S | nat_elim ] ] ].
 
 CertiRocq Register [
   Nat.succ => "ri_succ",

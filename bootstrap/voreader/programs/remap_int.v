@@ -12,9 +12,11 @@
      overflow), cheaply.
    - Each constructor becomes the constant below, and each [match] on these types the
      application of its eliminator to the scrutinee and to the branches, as functions of
-     the arguments of their constructors (a constant constructor's branch takes one
-     argument, which it ignores): [CertiRocq Extract Inductive To Constants], applied by
-     the erasure pipeline when it is given --allow-unverified-remappings.
+     the arguments of their constructors (a constant constructor's branch takes [tt]):
+     [CertiRocq Extract Inductive To Constants], applied by the erasure pipeline when it
+     is given --allow-unverified-remappings. The plugin checks that the constants have
+     the types of the constructors and of eliminators of these types, where [int]
+     stands for each of them.
    - The usual operations on these types (Pos.add, Z.compare, ...) are implemented in C
      on the integers (remap_int.c), by [CertiRocq Register], so that they do not go
      through the constructors and eliminators.
@@ -24,9 +26,8 @@
    operations on positive, N and Z comes before them in the program's environment, while
    CertiRocq's backend requires each constant to be defined before it is used: the
    plugin binds them in front of the program that it compiles, so that they come first.
-   Their types do not matter (they are erased before the remapping): their results are
-   typed [int] and the eliminators take no type argument, which the remapped [match]es
-   would not give.
+   The eliminators are polymorphic in the type of their result, which the erasure
+   pipeline erases.
 
    The data that the two units of vochk exchange (the PCUIC environment: its universe
    sets are AVL trees whose heights are Z, its terms have nat indices) must be
@@ -44,28 +45,28 @@ Local Open Scope uint63_scope.
 Definition pos_xI (p : int) : int := PrimInt63.lor (PrimInt63.lsl p 1) 1.
 Definition pos_xO (p : int) : int := PrimInt63.lsl p 1.
 Definition pos_xH : int := 1.
-Definition pos_elim (p : int) (fI fO fH : int -> int) : int :=
-  if PrimInt63.eqb p 1 then fH 0
+Definition pos_elim {P : Type} (p : int) (fI fO : int -> P) (fH : unit -> P) : P :=
+  if PrimInt63.eqb p 1 then fH tt
   else if PrimInt63.eqb (PrimInt63.land p 1) 1 then fI (PrimInt63.lsr p 1)
   else fO (PrimInt63.lsr p 1).
 
 Definition N_N0 : int := 0.
 Definition N_Npos (p : int) : int := p.
-Definition N_elim (n : int) (f0 fpos : int -> int) : int :=
-  if PrimInt63.eqb n 0 then f0 0 else fpos n.
+Definition N_elim {P : Type} (n : int) (f0 : unit -> P) (fpos : int -> P) : P :=
+  if PrimInt63.eqb n 0 then f0 tt else fpos n.
 
 Definition Z_Z0 : int := 0.
 Definition Z_Zpos (p : int) : int := p.
 Definition Z_Zneg (p : int) : int := PrimInt63.sub 0 p.
-Definition Z_elim (z : int) (f0 fpos fneg : int -> int) : int :=
-  if PrimInt63.eqb z 0 then f0 0
+Definition Z_elim {P : Type} (z : int) (f0 : unit -> P) (fpos fneg : int -> P) : P :=
+  if PrimInt63.eqb z 0 then f0 tt
   else if PrimInt63.ltsb z 0 then fneg (PrimInt63.sub 0 z)
   else fpos z.
 
 CertiRocq Extract Inductive To Constants [
-  positive => [ [ pos_xI pos_xO pos_xH | pos_elim ] ],
-  N => [ [ N_N0 N_Npos | N_elim ] ],
-  Z => [ [ Z_Z0 Z_Zpos Z_Zneg | Z_elim ] ] ].
+  positive => [ int [ pos_xI pos_xO pos_xH | pos_elim ] ],
+  N => [ int [ N_N0 N_Npos | N_elim ] ],
+  Z => [ int [ Z_Z0 Z_Zpos Z_Zneg | Z_elim ] ] ].
 
 CertiRocq Register [
   (* positive *)

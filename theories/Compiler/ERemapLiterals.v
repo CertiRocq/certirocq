@@ -16,7 +16,15 @@
     of the constants of the constructors, which compute the value of a constructor from
     the values of its arguments ([literal]), and the primitive literal of a value, when
     it has one. A constructor whose constant has no literal function is not part of a
-    literal. Without literal functions, [remap_lit] is [ERemapInductives.remap].
+    literal.
+
+    The eliminators of the remapped types are polymorphic in the type of their result, the
+    motive ([forall P : Type, T -> ... -> P], see [Plugin_utils.check_remapping]). Typed
+    erasure removes the binder of the motive from their erasure (dearging), untyped
+    erasure keeps it: with [motive], the remapping of a [match] applies its eliminator to
+    a box, the erasure of the motive, before the scrutinee and the branches
+    ([remap_case_motive]). Without literal functions and without [motive], [remap_lit] is
+    [ERemapInductives.remap].
 
     What is trusted, besides the remapping itself: a literal function is correct when the
     constant of its constructor, applied to the values of its arguments, builds the value
@@ -94,7 +102,7 @@ Definition prim_int_string (lo hi : Z) (l : literal) : option (prim_val term) :=
 (** ** The remapping *)
 
 Section Remap.
-  Context (mapping : extract_inductives) (lits : literal_remapping).
+  Context (mapping : extract_inductives) (lits : literal_remapping) (motive : bool).
 
   Definition find_literal_function (c : kername) : option literal_function :=
     option_map snd (find (fun p => eq_kername c (fst p)) lits.(lit_functions)).
@@ -128,6 +136,16 @@ Section Remap.
     | None => None
     end.
 
+  (** [ERemapInductives.remap_case], where the eliminator is applied to a box first, the
+      erasure of its motive, with [motive] *)
+  Definition remap_case_motive i c brs :=
+    match lookup_inductive_assoc mapping (fst i) with
+    | None => tCase i c brs
+    | Some tr =>
+        mkApps (tConst tr.(elim))
+          ((if motive then [tBox] else []) ++ c :: map make_branch brs)
+    end.
+
   (** [ERemapInductives.remap], where a maximal literal is its primitive literal *)
   Fixpoint remap_lit (t : term) : term :=
     match t with
@@ -136,7 +154,7 @@ Section Remap.
       | Some t' => t'
       | None => lookup_constructor_remapping mapping ind k (map remap_lit args)
       end
-    | tCase i mch brs => remap_case mapping i (remap_lit mch) (map (on_snd remap_lit) brs)
+    | tCase i mch brs => remap_case_motive i (remap_lit mch) (map (on_snd remap_lit) brs)
     | tLambda nm bod => tLambda nm (remap_lit bod)
     | tLetIn nm dfn bod => tLetIn nm (remap_lit dfn) (remap_lit bod)
     | tApp fn arg => tApp (remap_lit fn) (remap_lit arg)
@@ -162,40 +180,40 @@ Section Remap.
 End Remap.
 
 (** [ERemapInductives.extract_inductive_program], with [remap_lit] *)
-Definition extract_literal_inductive_program mapping lits (p : eprogram_env) :
+Definition extract_literal_inductive_program mapping lits motive (p : eprogram_env) :
   inductives_extraction_program :=
-  (remap_lit_env mapping lits p.1 (GlobalContextMap.global_decls p.1), mapping,
-   remap_lit mapping lits p.2).
+  (remap_lit_env mapping lits motive p.1 (GlobalContextMap.global_decls p.1), mapping,
+   remap_lit mapping lits motive p.2).
 
 (** The axioms of [ERemapInductives.extract_inductive_transformation], for [remap_lit] *)
 Axiom trust_literal_inductive_extraction_wf :
   forall efl : EEnvFlags,
   WcbvFlags ->
-  forall (inductive_extraction : extract_inductives) (lits : literal_remapping),
+  forall (inductive_extraction : extract_inductives) (lits : literal_remapping) (motive : bool),
   forall (input : Transform.program _ term),
   wf_eprogram_env efl input ->
-  wf_eprogram efl (extract_literal_inductive_program inductive_extraction lits input).
+  wf_eprogram efl (extract_literal_inductive_program inductive_extraction lits motive input).
 
 Axiom trust_literal_inductive_extraction_pres :
-  forall (efl : EEnvFlags) (wfl : WcbvFlags) inductive_extraction lits
+  forall (efl : EEnvFlags) (wfl : WcbvFlags) inductive_extraction lits motive
     (p : Transform.program _ term) (v : term),
   wf_eprogram_env efl p ->
   eval_eprogram_env wfl p v ->
   exists v' : term,
-  let ip := extract_literal_inductive_program inductive_extraction lits p in
-  eval_eprogram wfl ip v' /\ v' = remap_lit ip lits v.
+  let ip := extract_literal_inductive_program inductive_extraction lits motive p in
+  eval_eprogram wfl ip v' /\ v' = remap_lit ip lits motive v.
 
 Import Transform.
 
 Program Definition extract_literal_inductive_transformation (efl : EEnvFlags) (wfl : WcbvFlags)
-  inductive_extraction (lits : literal_remapping) :
+  inductive_extraction (lits : literal_remapping) (motive : bool) :
   Transform.t _ _ EAst.term EAst.term _ _
     (eval_eprogram_env wfl) (eval_inductives_extraction_program wfl) :=
   {| name := "inductive_extraction, with literals";
-     transform p _ := extract_literal_inductive_program inductive_extraction lits p;
+     transform p _ := extract_literal_inductive_program inductive_extraction lits motive p;
      pre p := wf_eprogram_env efl p;
      post (p : inductives_extraction_program) := wf_eprogram efl p;
-     obseq p hp (p' : inductives_extraction_program) v v' := v' = remap_lit p' lits v |}.
+     obseq p hp (p' : inductives_extraction_program) v v' := v' = remap_lit p' lits motive v |}.
 Next Obligation.
   now eapply trust_literal_inductive_extraction_wf.
 Qed.

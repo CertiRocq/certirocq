@@ -12,7 +12,11 @@
      (it copies [s]), and a [match] on a string its eliminator [bs_elim], which tests
      whether the string is empty and otherwise gives its first byte and the rest (a
      copy): [CertiRocq Extract Inductive To Constants], applied by the erasure pipeline
-     when it is given --allow-unverified-remappings, which is not verified.
+     when it is given --allow-unverified-remappings, which is not verified. The plugin
+     checks that these constants have the types of the constructors and of an
+     eliminator of String.t, where PrimString.string stands for String.t.
+   - CertiRocq Eval reads the strings back as bytestrings, by the C function
+     [bs_readback] (runtime/remap_string_readback.c), which is trusted.
    - The usual operations (comparisons, append, length, concat, and the printing of
      trees of strings) are implemented in C (runtime/prim_bytes.h, runtime/remap_string.h)
      by [CertiRocq Register], so that they do not take strings apart byte by byte.
@@ -30,14 +34,18 @@
      in RemapStringSpec.v); they are tested, but not verified;
    - [bs_flat], the identity, which the C code implements by turning a list of bytes into
      a primitive string: the inputs of the compiled code, which come from OCaml, may
-     still represent some bytestrings as lists, and every primitive below accepts both.
+     still represent some bytestrings as lists, and every primitive below accepts both;
+   - [char_of_byte] and [byte_of_char], implemented in C by the identity: a byte is
+     represented by its number, as is a character of a primitive string.
 
-   As for RemapBig.v, the remapping happens after erasure, so the types of the constants
-   below do not matter beyond their definitions: the eliminator returns [int], which the
-   remapped [match]es do not. *)
+   As for RemapBig.v, the eliminator is polymorphic in the type of its result, which the
+   erasure pipeline erases. *)
 
 From CertiRocq.Plugin Require Import Loader PrimInt63 PrimString.
 From Corelib Require Import PrimInt63 PrimString.
+From Corelib Require Numbers.Cyclic.Int63.Uint63Axioms.
+From Stdlib Require Import ZArith.
+From Stdlib Require Strings.Byte.
 From MetaRocq.Utils Require bytestring.
 From MetaRocq.Common Require Levels.
 
@@ -48,27 +56,41 @@ Local Open Scope uint63_scope.
    that they are given before PrimString's operations *)
 Definition bs_flat (s : PrimString.string) : PrimString.string := s.
 
+(* The character of a byte, its number, and the byte of a character (of a string: below
+   256); both are the identity on their representations *)
+Definition char_of_byte (b : Byte.byte) : int :=
+  Uint63Axioms.of_Z (Z.of_N (Byte.to_N b)).
+Definition byte_of_char (c : int) : Byte.byte :=
+  match Byte.of_N (Z.to_N (Uint63Axioms.to_Z c)) with Some b => b | None => Byte.x00 end.
+
+Lemma byte_of_char_of_byte b : byte_of_char (char_of_byte b) = b.
+Proof. destruct b; vm_compute; reflexivity. Qed.
+
 Definition bs_Empty : PrimString.string := PrimString.make 0 0.
-Definition bs_String (b : int) (s : PrimString.string) : PrimString.string :=
-  PrimString.cat (PrimString.make 1 b) (bs_flat s).
+Definition bs_String (b : Byte.byte) (s : PrimString.string) : PrimString.string :=
+  PrimString.cat (PrimString.make 1 (char_of_byte b)) (bs_flat s).
 (* The erasure pipeline inlines the constructors and eliminators, then β-reduces them:
    the eliminator binds the scrutinee and the values that it computes with [let]s, so
    that the inlined code computes them once (see RemapBig.v) *)
-Definition bs_elim (s : PrimString.string) (fE : int -> int)
-  (fS : int -> PrimString.string -> int) : int :=
+Definition bs_elim {P : Type} (s : PrimString.string) (fE : unit -> P)
+  (fS : Byte.byte -> PrimString.string -> P) : P :=
   let s := bs_flat s in
   let n := PrimString.length s in
-  if PrimInt63.eqb n 0 then fE 0
+  if PrimInt63.eqb n 0 then fE tt
   else
-    let b := PrimString.get s 0 in
+    let b := byte_of_char (PrimString.get s 0) in
     let t := PrimString.sub s 1 (PrimInt63.sub n 1) in
     fS b t.
 
 CertiRocq Extract Inductive To Constants [
-  MetaRocq.Utils.bytestring.String.t => [ [ bs_Empty bs_String | bs_elim ] ] ].
+  MetaRocq.Utils.bytestring.String.t =>
+    [ PrimString.string [ bs_Empty bs_String | bs_elim | "bs_readback" ] ] ]
+  Include [ Library "remap_string_readback.h" ].
 
 CertiRocq Register [
   bs_flat => "bs_flat" with tinfo,
+  char_of_byte => "bs_byte_id",
+  byte_of_char => "bs_byte_id",
   (* The comparisons of prim_bytes.h (which PrimBytes.v also registers): they accept
      both representations *)
   MetaRocq.Utils.bytestring.String.compare => "prim_bs_compare",

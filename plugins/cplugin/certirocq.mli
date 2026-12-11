@@ -15,7 +15,11 @@ val make_options : command_args list -> prim list -> string -> options
 val register : prim list -> import list -> unit
 
 val register_inductives : inductives_mapping -> unit
-val register_constant_inductives : extract_inductives -> unit
+(* The mappings of [CertiRocq Extract Inductive To Constants], with the target types and
+    readback functions of the inductive types, and the C files of these functions *)
+val register_constant_inductives : extract_inductives -> Certirocq_remap.remap_target list ->
+  import list -> unit
+val get_global_remap_targets : unit -> Certirocq_remap.remap_target list
 val register_unboxed : (string * string) list -> unit
 val register_inlines : Kernames.kername list -> unit
 
@@ -28,12 +32,15 @@ val get_name : Names.GlobRef.t -> string
 val unfix_program : Obj.t -> Obj.t
 
 (* Support for running dynamically linked certirocq-compiled programs *)
-type certirocq_run_function = unit -> Obj.t
+type readback_function = Obj.t -> int
+type certirocq_run_function = (unit -> Obj.t) * (string * readback_function) list
 
-(* [register_certirocq_run global_id fresh_name function]. A same global_id
+(* [register_certirocq_run global_id fresh_name function readbacks]. A same global_id
   can be compiled multiple times with different definitions, fresh_name indicates
-  the version used this time *)
-val register_certirocq_run : string -> string -> certirocq_run_function -> unit
+  the version used this time. [readbacks] are the C readback functions of the remapped
+  inductive types linked with the program, by their names (see Certirocq_remap). *)
+val register_certirocq_run : string -> string -> (unit -> Obj.t) ->
+  (string * readback_function) list -> unit
 val run_certirocq_run : string -> certirocq_run_function
 
 module type CompilerInterface = sig

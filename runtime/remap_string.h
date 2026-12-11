@@ -19,6 +19,10 @@
 #include "prim_int63.h"
 #include "prim_bytes.h"
 
+/* The identity: the conversions between a byte and its number, a character, which
+   CertiRocq both represents by the number (char_of_byte, byte_of_char) */
+static inline value bs_byte_id(value b) { return b; }
+
 /* The number of bytes of a string */
 static inline uintnat bs_len(value s) {
   if (bs_is_flat(s)) return bs_flat_len(s);

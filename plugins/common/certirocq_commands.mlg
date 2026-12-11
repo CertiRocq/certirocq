@@ -81,6 +81,33 @@ let constant_of_qualid ~loc (gr : Libnames.qualid) : Kernames.kername =
   | Kernames.IndRef(i) -> CErrors.user_err ~loc Pp.(str "Expected a constant name but found an inductive.")
   | Kernames.ConstructRef(_, _) -> CErrors.user_err ~loc Pp.(str "Expected a constant name but found a constructor.")
 
+(* The mappings of [CertiRocq Extract Inductive To Constants]: those of the erasure
+   pipeline, the target types and readback functions of the inductive types, and the
+   constants that [Certirocq_remap.check_remapping] checks, for each block *)
+let interp_inductives_to_constants inds =
+  let constant ~loc gr =
+    match globref_of_qualid ~loc gr with
+    | GlobRef.ConstRef c -> c
+    | _ -> CErrors.user_err ~loc Pp.(Libnames.pr_qualid gr ++ str " is not a constant.")
+  in
+  let blocks = List.map (fun (loc, gr, trs) ->
+    let mind = match globref_of_qualid ~loc gr with
+      | GlobRef.IndRef (mind, _) -> mind
+      | _ -> CErrors.user_err ~loc Pp.(Libnames.pr_qualid gr ++ str " is not an inductive type.")
+    in
+    let kn = (inductive_of_qualid ~loc gr).Kernames.inductive_mind in
+    let trs = List.mapi (fun i (loc, cstrs, elim, ty, rb) ->
+      let extr = { cstrs = List.map (constant_of_qualid ~loc) cstrs;
+                   elim = constant_of_qualid ~loc elim } in
+      let target = { Certirocq_remap.remap_ind = (mind, i);
+                     remap_type = globref_of_qualid ~loc ty; remap_readback = rb } in
+      (extr, target, (List.map (constant ~loc) cstrs, constant ~loc elim))) trs in
+    ((kn, List.map (fun (e, _, _) -> e) trs), List.map (fun (_, t, _) -> t) trs,
+     (mind, List.map (fun (_, _, c) -> c) trs))) inds
+  in
+  (List.map (fun (e, _, _) -> e) blocks, List.concat_map (fun (_, t, _) -> t) blocks,
+   List.map (fun (_, _, c) -> c) blocks)
+
 let goal_counter = ref 0
 let next_goal () = let r = !goal_counter in incr goal_counter; r
 
@@ -175,15 +202,27 @@ VERNAC ARGUMENT EXTEND certirocq_register_extract_inductive
   { (loc, gr, (ty, cstrs)) }
 END
 
-VERNAC ARGUMENT EXTEND certirocq_register_extract_inductive_to_constants
-| [ "[" reference_list(cstrs) "|" reference(elim) "]" ] ->
-  { { cstrs = List.map (constant_of_qualid ~loc) cstrs; elim = constant_of_qualid ~loc elim} }
+VERNAC ARGUMENT EXTEND certirocq_remap_readback
+| [ "|" string(f) ] -> { Some f }
+| [ ] -> { None }
 END
 
+(* The target type of an inductive type, the constants of its constructors and of its
+   eliminator, and the C function that reads back its values *)
+VERNAC ARGUMENT EXTEND certirocq_register_extract_inductive_to_constants
+| [ reference(ty) "[" reference_list(cstrs) "|" reference(elim)
+    certirocq_remap_readback(rb) "]" ] ->
+  { (loc, cstrs, elim, ty, rb) }
+END
 
 VERNAC ARGUMENT EXTEND certirocq_register_extract_inductives_to_constants
 | [ reference(gr) "=>" "[" certirocq_register_extract_inductive_to_constants_list_sep(extr, ",") "]" ] ->
-  { ((inductive_of_qualid ~loc gr).Kernames.inductive_mind, extr) }
+  { (loc, gr, extr) }
+END
+
+VERNAC ARGUMENT EXTEND certirocq_readback_includes
+| [ "Include" "[" cinclude_list_sep(imps, ",") "]" ] -> { imps }
+| [ ] -> { [] }
 END
 
 VERNAC COMMAND EXTEND CertiRocq_Register CLASSIFIED AS SIDEFF
@@ -198,8 +237,13 @@ VERNAC COMMAND EXTEND CertiRocq_Register CLASSIFIED AS SIDEFF
         check_inductive_tags ~loc gr cstrs;
         (ind, (ty, cstrs))) inds)
 }
-| [ "CertiRocq" "Extract" "Inductive" "To" "Constants" "[" certirocq_register_extract_inductives_to_constants_list_sep(inds, ",") "]" ] -> {
-    Certirocq.register_constant_inductives inds
+| [ "CertiRocq" "Extract" "Inductive" "To" "Constants" "[" certirocq_register_extract_inductives_to_constants_list_sep(inds, ",") "]" certirocq_readback_includes(imps) ] -> {
+    (* Resolved and checked here, as for Extract Inductives *)
+    let extr, targets, checks = interp_inductives_to_constants inds in
+    let env = Global.env () in
+    let all_targets = targets @ Certirocq.get_global_remap_targets () in
+    List.iter (fun (mind, trs) -> Certirocq_remap.check_remapping env all_targets mind trs) checks;
+    Certirocq.register_constant_inductives extr targets imps
 }
 | [ "CertiRocq" "Unbox" "Constructors" "[" certirocq_unboxed_constructor_list_sep(cs, ",") "]" ] -> {
     Certirocq.register_unboxed cs

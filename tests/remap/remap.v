@@ -6,6 +6,8 @@
 
 From CertiRocq.Plugin Require Import CertiRocq.
 From Corelib Require Import PrimInt63.
+From Stdlib Require Import List.
+Import ListNotations.
 Set CertiRocq Build Directory "_build".
 Set Warnings "-primitive-turned-into-axiom".
 
@@ -27,14 +29,17 @@ Definition test := to_int (double (Succ (Succ (Succ Zero)))).
 (* ... represented by primitive integers *)
 Definition num_Zero : int := 0.
 Definition num_Succ (n : int) : int := PrimInt63.add n 1.
-Definition num_elim (n : int) (fZ fS : int -> int) : int :=
-  if PrimInt63.eqb n 0 then fZ 0 else fS (PrimInt63.sub n 1).
+Definition num_elim {P : Type} (n : int) (fZ : unit -> P) (fS : int -> P) : P :=
+  if PrimInt63.eqb n 0 then fZ tt else fS (PrimInt63.sub n 1).
 
-CertiRocq Extract Inductive To Constants [ num => [ [ num_Zero num_Succ | num_elim ] ] ].
+(* Its values are read back by num_readback, in C (num_readback.c, which dune compiles) *)
+CertiRocq Extract Inductive To Constants [
+  num => [ int [ num_Zero num_Succ | num_elim | "num_readback" ] ] ]
+  Include [ "num_readback.h" ].
 
 (* The program mentions the constants after the code that uses [num]: quotation used
    to declare them after this code ("The erased program is not well-formed") *)
-Definition constants := (num_Zero, num_Succ, num_elim).
+Definition constants := (num_Zero, num_Succ, @num_elim).
 Definition test_after := let r := test in let _ := constants in r.
 
 CertiRocq Compile --allow-unverified-remappings test.
@@ -42,3 +47,20 @@ CertiRocq Compile --allow-unverified-remappings test_after.
 
 Check (eq_refl : (CertiEval test) = 6).
 Check (eq_refl : (CertiEval test_after) = 6).
+
+(* The readback of the values of num, with untyped and typed erasure (where the
+   eliminator does not take the erasure of the type of its result) *)
+Ltac read_back c :=
+  certirocq_eval --allow-unverified-remappings (let x := c in x) (fun v => exact v).
+Notation "'ReadBack' c" := ltac:(read_back c) (at level 0, c at level 200, only parsing).
+Ltac read_back_typed c :=
+  certirocq_eval --typed-erasure --allow-unverified-remappings (let x := c in x) (fun v => exact v).
+Notation "'ReadBackTyped' c" := ltac:(read_back_typed c) (at level 0, c at level 200, only parsing).
+
+Definition nums := (double (Succ (Succ Zero)), Zero, Succ (double (Succ Zero))).
+Example read_nums : (ReadBack nums) = nums := eq_refl.
+Example read_nums_typed : (ReadBackTyped nums) = nums := eq_refl.
+
+(* The values of other types are read back as before, as the values in a num *)
+Example read_mixed : (ReadBack (to_int (Succ Zero), [double (Succ Zero)])) =
+  (1, [Succ (Succ Zero)]) := eq_refl.

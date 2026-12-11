@@ -1,6 +1,8 @@
 ; The remapping of inductive types to constants defined in Gallina (CertiRocq Extract
 ; Inductive To Constants), compiled and evaluated with CertiRocq Eval: compiling
-; remap.v runs the test; literals.v tests the literals of RemapBig and RemapString.
+; remap.v runs the test, with num_readback.c, the readback of its values; literals.v
+; tests the literals of RemapBig and RemapString, readback.v the readback of their
+; values.
 ;
 ; As in ../ffi, the rule uses the plugin from the build directory, without installing
 ; it.
@@ -17,7 +19,10 @@
   %{lib:rocq-certirocq.plugin:certirocq_plugin__Certirocq.cmi}
   %{lib:rocq-certirocq.plugin:certirocq_plugin__Certirocq.cmx}
   remap.v
-  literals.v)
+  num_readback.c
+  num_readback.h
+  literals.v
+  readback.v)
  (action
   (system
-   "mkdir -p _build && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin remap.v && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin literals.v")))
+   "mkdir -p _build && %{cc} -I %{workspace_root}/plugins/plugin/runtime -fPIC -O2 -c -o num_readback.o num_readback.c && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin remap.v && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin literals.v && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin readback.v")))
