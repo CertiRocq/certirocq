@@ -78,11 +78,37 @@ Section Pipeline.
       print_list string_of_kername ", " l)%bs
     end.
 
+  (** [check_wf_glob], which tells which declaration is not well-formed (in the
+      environment of those before it), or declared twice, for the error message of
+      [check_wellformed] *)
+  Fixpoint wf_glob_error {efl : EWellformed.EEnvFlags} (Σ : EAst.global_declarations) :
+    EEnvMap.GlobalContextMap.t + (kername * string) :=
+    match Σ with
+    | [] => inl EEnvMap.GlobalContextMap.empty
+    | (kn, d) :: Σ =>
+      match wf_glob_error Σ with
+      | inr e => inr e
+      | inl m =>
+        match option_None_dec (EEnvMap.GlobalContextMap.lookup_env m kn) with
+        | left hl =>
+          if wf_global_decl_map m d
+          then inl (EEnvMap.GlobalContextMap.add m kn d (lookup_env_map_None_fresh m kn hl))
+          else inr (kn, "is not well-formed")
+        | right _ => inr (kn, "is declared twice")
+        end
+      end
+    end.
+
   (** Checks that the erased program is well-formed w.r.t. the flags [efl], e.g. that it does
       not use features unsupported by CertiRocq (primitive arrays). *)
   Definition check_wellformed (efl : EWellformed.EEnvFlags) (p : toplevel.LambdaBoxEAstTerm) : pipelineM Datatypes.unit :=
     if check_wf_eprogram efl p then ret tt
-    else failwith "The erased program is not well-formed: it uses features unsupported by CertiRocq (e.g. primitive arrays)".
+    else
+      let what := match wf_glob_error (efl := efl) (fst p) with
+        | inr (kn, why) => ("the declaration " ++ string_of_kername kn ++ " " ++ why)%bs
+        | inl _ => "the term of the program is not"%bs
+        end in
+      failwith ("The erased program is not well-formed (" ++ what ++ "): it uses features unsupported by CertiRocq (e.g. primitive arrays), or a remapping (CertiRocq Extract Inductive To Constants) made it refer to declarations that come after it")%bs.
 
   (* Erasure needs [hwt] and [hmap]. Extraction drops these proofs. *)
   Program Definition erase_program (econf : Erasure.erasure_configuration)

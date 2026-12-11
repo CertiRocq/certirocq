@@ -10,8 +10,12 @@ Definition test_gmp :=
 
 CertiRocq Eval --allow-unverified-remappings --time --debug test_gmp.
 
+(* The eliminator of nat is a C function: under untyped erasure, the remapped [match]es
+   apply it to the erasure of the type of their result first, which nat_case_dummy takes
+   (z_nat_case_untyped_erasure), while typed erasure removes this argument (nat_case,
+   below) *)
 CertiRocq Extract Inductive To Constants [
-  nat => [ [ GMP.zero GMP.succ | GMP.nat_case ] ] ].
+  nat => [ GMP.t [ GMP.zero GMP.succ | GMP.nat_case_dummy ] ] ].
 
 Definition testzi :=
   let g := Uint63Axioms.to_Z 1000%uint63 in
@@ -25,7 +29,7 @@ Notation " f $ x " := (f x) (only parsing, at level 100, x at next level, right 
 Eval compute in CertiEval msg_info (show $ Uint63Axioms.to_Z 100%uint63).
 
 CertiRocq Extract Inductive To Constants [
-  nat => [ [ GMP.zero GMP.succ | GMP.nat_case ] ] ].
+  nat => [ GMP.t [ GMP.zero GMP.succ | GMP.nat_case ] ] ].
 
 Definition testzi2 :=
   let g := Uint63Axioms.to_Z 1000%uint63 in

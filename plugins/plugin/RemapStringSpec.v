@@ -22,8 +22,8 @@ Module BS := MetaRocq.Utils.bytestring.String.
 
 (** * Representation *)
 
-(* The character of a byte: its number, as CertiRocq represents the constructor *)
-Definition char_of_byte (b : Byte.byte) : int := Uint63.of_Z (Z.of_N (Byte.to_N b)).
+(* The character of a byte, its number, as CertiRocq represents the constructor, is
+   [RemapString.char_of_byte] *)
 
 Fixpoint chars (s : BS.t) : list int :=
   match s with
@@ -42,7 +42,7 @@ Proof. destruct b; reflexivity. Qed.
 
 Lemma to_Z_char_of_byte b : to_Z (char_of_byte b) = Z.of_N (Byte.to_N b).
 Proof.
-  unfold char_of_byte. rewrite Uint63.of_Z_spec.
+  rewrite char_of_byte_to_N, Uint63.of_Z_spec.
   apply Z.mod_small. pose proof (to_N_bound b).
   split; [lia|]. unfold wB, size. cbn. lia.
 Qed.
@@ -80,7 +80,7 @@ Qed.
 
 Lemma repr_String b s p :
   repr s p -> List.length (chars s) < to_nat max_length ->
-  repr (BS.String b s) (bs_String (char_of_byte b) p).
+  repr (BS.String b s) (bs_String b p).
 Proof.
   unfold repr, bs_String, bs_flat. intros hp hl. cbn [chars].
   rewrite cat_spec, make_spec, hp, land_char_of_byte.
@@ -104,16 +104,16 @@ Proof.
   pose proof (Pos2Nat.is_pos q). lia.
 Qed.
 
-Lemma bs_elim_Empty p fE fS : repr BS.EmptyString p -> bs_elim p fE fS = fE 0%uint63.
+Lemma bs_elim_Empty {P} p fE fS : repr BS.EmptyString p -> @bs_elim P p fE fS = fE tt.
 Proof.
   intros h. unfold bs_elim, bs_flat.
   pose proof (repr_length _ _ h) as hl. cbn in hl.
   now rewrite (length_zero _ hl), Uint63.eqb_refl.
 Qed.
 
-Lemma bs_elim_String b s p fE fS :
+Lemma bs_elim_String {P} b s p fE fS :
   repr (BS.String b s) p ->
-  exists p', repr s p' /\ bs_elim p fE fS = fS (char_of_byte b) p'.
+  exists p', repr s p' /\ @bs_elim P p fE fS = fS b p'.
 Proof.
   intros h. unfold bs_elim, bs_flat.
   pose proof (repr_length _ _ h) as hl. cbn [BS.length] in hl.
@@ -125,7 +125,7 @@ Proof.
     rewrite chars_length. cbn. apply le_n.
   - destruct (PrimInt63.eqb (PrimString.length p) 0%uint63) eqn:e.
     + apply Uint63.eqb_spec in e. rewrite e in hl. discriminate.
-    + f_equal. rewrite get_spec, h. reflexivity.
+    + f_equal. rewrite get_spec, h. apply byte_of_char_of_byte.
 Qed.
 
 (** * The operations *)
@@ -169,7 +169,7 @@ Qed.
 Fixpoint to_pstring (s : BS.t) : PrimString.string :=
   match s with
   | BS.EmptyString => bs_Empty
-  | BS.String b s => bs_String (char_of_byte b) (to_pstring s)
+  | BS.String b s => bs_String b (to_pstring s)
   end.
 
 Lemma repr_to_pstring s : small s -> repr s (to_pstring s).
@@ -189,14 +189,13 @@ Proof.
   unfold small. induction s as [|b s IH]; cbn [chars List.length]; intros h.
   - unfold repr. reflexivity.
   - cbn [MetaRocq.Common.Levels.PStringOT.of_string].
-    rewrite char63_of_byte_eq. change (repr (BS.String b s) (bs_String (char_of_byte b)
+    rewrite char63_of_byte_eq. change (repr (BS.String b s) (bs_String b
       (MetaRocq.Common.Levels.PStringOT.of_string s))).
     apply repr_String; [apply IH, Nat.lt_le_incl|]; exact h.
 Qed.
 
-(** The literal of a string (the literal function of [bs_String] and [bs_Empty] in
-    CertiRocq's remap_literals.v gives [of_list] of its bytes) is the string that the
-    constructors build *)
+(** The literal of a string (which [lits_string] describes, as [of_list] of its bytes,
+    see ERemapLiterals.v) is the string that the constructors build *)
 Lemma to_pstring_of_list s : small s -> to_pstring s = PrimStringAxioms.of_list (chars s).
 Proof.
   intros h. rewrite <- (repr_to_pstring s h). symmetry. apply of_to_list.

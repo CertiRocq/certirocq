@@ -18,7 +18,8 @@ val debug_mappings : (Kernames.kername * Kernames.ident) list -> unit
 (** [bind_remapping_constants env sigma ~exclude extr c] binds the constants with a body
     that [extr] (the mappings of [CertiRocq Extract Inductive To Constants]) maps
     constructors and eliminators to, but those of [exclude], in front of [c]:
-    [let _ := c1 in ... let _ := cn in c]. Quoting this term declares them before any
+    [let _ := fun xs1 => c1 xs1 in ... let _ := fun xsn => cn xsn in c], each applied
+    to all its arguments, so that typed erasure can remove their type arguments. Quoting this term declares them before any
     of the declarations that [c] uses, so that they are declared before their uses
     once the remapping has replaced the constructors and [match]es by them. *)
 val bind_remapping_constants : Environ.env -> Evd.evar_map -> exclude:Kernames.kername list ->

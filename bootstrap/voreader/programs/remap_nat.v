@@ -2,22 +2,29 @@
    unsafe mode of vochk: O = 0, S n = n + 1, and [match n] tests whether n is 0. As for
    the other types, its usual operations are implemented in C (remap_int.c) and only
    the additions, multiplications and powers check that their results stay below
-   2^62. The conversions between nat and the binary numbers become identities. *)
+   2^62. The conversions between nat and the binary numbers become identities. Its
+   closed numbers become primitive integer literals ([lits_nat]), as those of the other
+   types. *)
 
 From Corelib Require Import PrimInt63.
 From Stdlib Require Import ZArith Arith.
 From Stdlib Require Strings.Byte.
 From CertiRocq.VanillaPlugin Require Import CertiRocqVanilla.
 Require Export remap_int.
+From CertiRocq.Compiler Require Import ERemapLiteralSpec.
 
 Local Open Scope uint63_scope.
 
 Definition nat_O : int := 0.
 Definition nat_S (n : int) : int := PrimInt63.add n 1.
-Definition nat_elim (n : int) (fO fS : int -> int) : int :=
-  if PrimInt63.eqb n 0 then fO 0 else fS (PrimInt63.sub n 1).
+Definition nat_elim {P : Type} (n : int) (fO : unit -> P) (fS : int -> P) : P :=
+  if PrimInt63.eqb n 0 then fO tt else fS (PrimInt63.sub n 1).
 
-CertiRocq Extract Inductive To Constants [ nat => [ [ nat_O nat_S | nat_elim ] ] ].
+Definition lits_nat : type_literals :=
+  {| lit_cstrs := LitConst 0 :: LitAffine 1 1 :: nil; lit_repr := int_repr |}.
+
+CertiRocq Extract Inductive To Constants [
+  nat => [ int [ nat_O nat_S | nat_elim | lits_nat ] ] ].
 
 CertiRocq Register [
   Nat.succ => "ri_succ",

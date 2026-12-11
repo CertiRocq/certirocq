@@ -22,6 +22,7 @@ From MetaRocq.Erasure Require Import EAst EProgram EWellformed EWcbvEval EGlobal
   EFirstorder.
 From MetaRocq.Erasure.Optimizations Require ERecursorInlining.
 From MetaRocq.ErasurePlugin.transforms Require Optimizations Inlining.
+From CertiRocq.Compiler Require ERemapLiterals.
 Import Transform.
 
 (** ** The recursors to inline *)
@@ -96,12 +97,15 @@ End RecursorInlining.
 
 (** ** The λ□ optimisations of CertiRocq
 
-    MetaRocq's ([Optimizations.optimizations]), and the inlining of the recursors, which runs
-    before them (see [metarocq_pipeline.certirocq_post_metarocq_pipeline]). *)
+    MetaRocq's ([Optimizations.optimizations]), the inlining of the recursors, which runs
+    before them, and the literals of the remapped types, which their remapping (unsafe)
+    makes primitive literals (see [metarocq_pipeline.certirocq_post_metarocq_pipeline]). *)
 Record LboxOptimizations := {
   metarocq_optimizations : Optimizations.optimizations;
-  inline_recursors : bool }.
+  inline_recursors : bool;
+  remap_literals : ERemapLiterals.literal_remapping }.
 
 Definition no_lbox_optimizations : LboxOptimizations :=
   {| metarocq_optimizations := Optimizations.no_optimizations;
-     inline_recursors := false |}.
+     inline_recursors := false;
+     remap_literals := ERemapLiterals.no_literals |}.

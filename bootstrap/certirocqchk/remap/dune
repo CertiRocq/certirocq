@@ -23,12 +23,13 @@
  (deps
   compile.v
   (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  %{workspace_root}/theories/Compiler/ERemapLiteralSpec.vo
   %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
   %{lib:rocq-certirocq.toolchain:certirocq_toolchain.cmxs}
   %{lib:rocq-certirocq.plugin:../META})
  (action
   (system
-   "rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q . CertiRocq.CertiRocqCheck.Remap compile.v")))
+   "rocq c -Q %{workspace_root}/theories CertiRocq -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q . CertiRocq.CertiRocqCheck.Remap compile.v")))
 
 (rule
  (copy CertiRocq.CertiRocqCheck.Remap.compile.certirocqchk.c certirocqchk_checker.c))

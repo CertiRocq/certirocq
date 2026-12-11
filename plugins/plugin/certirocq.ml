@@ -190,9 +190,19 @@ let global_inductive_constant_registers =
 
 let global_inductive_constant_registers_name = "certirocq-inductive-constants-registration"
 
-let cache_inductive_constant_registers inds =
+(* The target types and readback functions of the remapped inductive types, and the C
+   files that define the readback functions *)
+let global_remap_targets =
+  Summary.ref ([] : Certirocq_remap.remap_target list) ~name:"CertiRocq Remapping Targets"
+
+let global_readback_includes =
+  Summary.ref ([] : import list) ~name:"CertiRocq Readback Includes"
+
+let cache_inductive_constant_registers (inds, targets, imports) =
   let inds' = !global_inductive_constant_registers in
-  global_inductive_constant_registers := inds @ inds'
+  global_inductive_constant_registers := inds @ inds';
+  global_remap_targets := targets @ !global_remap_targets;
+  global_readback_includes := imports @ !global_readback_includes
 
 let global_inductive_constant_registers_input =
   let open Libobject in
@@ -201,13 +211,22 @@ let global_inductive_constant_registers_input =
     ~cache:(fun r -> cache_inductive_constant_registers r)
     ~subst:None)
 
-let register_constant_inductives (extr : extract_inductives) : unit =
-  Lib.add_leaf (global_inductive_constant_registers_input extr)
+let register_constant_inductives (extr : extract_inductives)
+    (targets : Certirocq_remap.remap_target list) (imports : import list) : unit =
+  let curlib = Sys.getcwd () in
+  let imports = List.map (function
+    | FromAbsolutePath s -> FromRelativePath (Filename.concat curlib s)
+    | i -> i) imports in
+  Lib.add_leaf (global_inductive_constant_registers_input (extr, targets, imports))
 
 let get_global_inductives_constant_mapping () = !global_inductive_constant_registers
+let get_global_remap_targets () = !global_remap_targets
+let get_global_readback_includes () = !global_readback_includes
 
-(* Support for dynamically-linked certirocq-compiled programs *)
-type certirocq_run_function = unit -> Obj.t
+(* Support for dynamically-linked certirocq-compiled programs: the function that runs the
+   program, and the readback functions linked with it, by their C names *)
+type readback_function = Obj.t -> int
+type certirocq_run_function = (unit -> Obj.t) * (string * readback_function) list
 
 let certirocq_run_functions =
   Summary.ref ~local:true ~name:"CertiRocq Run Functions Table"
@@ -228,9 +247,9 @@ let certirocq_run_function_input =
     (local_object_nodischarge certirocq_run_functions_name
     ~cache:(fun r -> cache_certirocq_run_function r))
 
-let register_certirocq_run s s' fn =
+let register_certirocq_run s s' fn readbacks =
   (* Feedback.msg_debug Pp.(str"Registering function " ++ str s ++ str " in certirocq_run"); *)
-  Lib.add_leaf (certirocq_run_function_input (s, s', fn))
+  Lib.add_leaf (certirocq_run_function_input (s, s', (fn, readbacks)))
 
 let exists_certirocq_run s =
   (* Feedback.msg_debug Pp.(str"Looking up " ++ str s ++ str " in certirocq_run_functions"); *)
@@ -304,11 +323,25 @@ let quote_prims l =
                                      prim_arity = nat_of_caml_int ar;
                                      prim_alloc = b}) l
 
-(* The λ□ optimisations: the inlining of the recursors and MetaRocq's; CertiRocq always
-   implements boxes and lazy/force itself *)
+(* The descriptions of the literals of the remapped inductive types (CertiRocq Extract
+   Inductive To Constants) *)
+let quote_remap_literals () : ERemapLiterals.literal_remapping =
+  List.filter_map (fun t ->
+    Option.map (fun lits ->
+      let ind = match Metarocq_template_plugin.Ast_quoter.quote_global_reference
+                        (Names.GlobRef.IndRef t.Certirocq_remap.remap_ind) with
+        | Metarocq_template_plugin.Kernames.IndRef i -> (Obj.magic i : Kernames.inductive)
+        | _ -> assert false
+      in
+      (ind, lits)) t.Certirocq_remap.remap_literals)
+    (get_global_remap_targets ())
+
+(* The λ□ optimisations: the inlining of the recursors and MetaRocq's (CertiRocq always
+   implements boxes and lazy/force itself), and the literals of the remapped types *)
 let quote_lbox_optimizations (o : Certirocq_options.lbox_optimizations)
   : Recursor_inlining.coq_LboxOptimizations =
   { Recursor_inlining.inline_recursors = o.Certirocq_options.inline_recursors;
+    Recursor_inlining.remap_literals = quote_remap_literals ();
     Recursor_inlining.metarocq_optimizations =
       { Optimizations.specialize_instances = o.Certirocq_options.specialize_instances;
         Optimizations.common_subexpressions = o.Certirocq_options.common_subexpressions;
@@ -674,7 +707,26 @@ module CompileFunctor (CI : CompilerInterface) = struct
     | Some (_, (_, tags)) -> tags
     | None -> List.init n Fun.id
 
-  let reify opts env sigma ty v : Constr.t =
+  (* The value [v] of the inductive type [hd] remapped to constants, read back at type [ty]
+     by the readback function of [hd], among the functions [readbacks] linked with the
+     program *)
+  let read_remapped readbacks env sigma hd ty v =
+    let name = List.find_map (fun t ->
+        if Names.Ind.CanOrd.equal t.Certirocq_remap.remap_ind hd then t.Certirocq_remap.remap_readback
+        else None) (get_global_remap_targets ()) in
+    match name with
+    | None ->
+      CErrors.user_err Pp.(str "Cannot reify values of " ++ Printer.pr_inductive env hd ++
+        str ", remapped by CertiRocq Extract Inductive To Constants without a readback \
+          function: give one as T [ constructors | eliminator | \"f\" ].")
+    | Some name ->
+      match List.assoc_opt name readbacks with
+      | Some f -> Certirocq_remap.read_with env sigma ~name f v ty
+      | None ->
+        CErrors.anomaly Pp.(str "The readback function " ++ str name ++ str " of " ++
+          Printer.pr_inductive env hd ++ str " is not linked with the program.")
+
+  let reify opts readbacks env sigma ty v : Constr.t =
     let open Declarations in
     let debug s = debug_reify Pp.(fun () -> str s) in
     let rec aux ty v =
@@ -687,8 +739,8 @@ module CompileFunctor (CI : CompilerInterface) = struct
       let qhd = match Metarocq_template_plugin.Ast_quoter.quote_global_reference (Names.GlobRef.IndRef hd) with Metarocq_template_plugin.Kernames.IndRef i -> (Obj.magic i : Kernames.inductive) | _ -> assert false in
       if opts.unverified_remappings && List.exists (fun (kn, _) ->
           Kernames.Kername.eqb kn qhd.Kernames.inductive_mind) opts.extracted_inductives then
-        CErrors.user_err Pp.(str "Cannot reify values of " ++ Printer.pr_inductive env hd ++
-          str ", remapped by CertiRocq Extract Inductive To Constants.");
+        read_remapped readbacks env sigma hd (type_of_reifyable_type ty) v
+      else
       let spec = lookup_mind_specif env hd in
       let npars = inductive_params spec in
       let params, _indices = CList.chop npars args in
@@ -725,11 +777,23 @@ module CompileFunctor (CI : CompilerInterface) = struct
       else if Environ.is_string_type env c then
         Constr.mkString (Obj.magic v)
       else CErrors.user_err Pp.(str "Unsupported primitive type in CertiRocq reification")
-    in aux ty v
+    in
+    (* The readback functions of the remapped types build their terms in a table, and
+       can read back values of other types in turn *)
+    Certirocq_remap.with_readback env
+      ~read_value:(fun v ty -> aux (check_reifyable env sigma (EConstr.of_constr ty)) v)
+      (fun () -> aux ty v)
 
-  let reify opts env sigma tyinfo result =
-    if opts.time then time ~msg:(Pp.str "Reification") (fun () -> reify opts env sigma tyinfo result)
-    else reify opts env sigma tyinfo result
+  let reify opts readbacks env sigma tyinfo result =
+    let reify () = reify opts readbacks env sigma tyinfo result in
+    if opts.time then time ~msg:(Pp.str "Reification") reify else reify ()
+
+  (* The C readback functions of the remapped inductive types, which the programs of
+     [CertiRocq Eval] are linked with *)
+  let linked_readbacks opts =
+    if not opts.unverified_remappings then []
+    else CList.uniquize (List.filter_map (fun t -> t.Certirocq_remap.remap_readback)
+      (get_global_remap_targets ()))
 
   let template name =
     Printf.sprintf "\nvalue %s ()\n { struct thread_info* tinfo = make_tinfo(); return %s_body(tinfo); }\n" name name
@@ -749,13 +813,19 @@ module CompileFunctor (CI : CompilerInterface) = struct
     flush chan; close_out chan;
     fname
 
-  let template_ocaml id filename name =
-    Printf.sprintf "external %s : unit -> Obj.t = \"%s\"\nlet _ = Certirocq_plugin.Certirocq.register_certirocq_run \"%s\" \"%s\" (Obj.magic %s)" name name id filename name
+  (* The readback functions are given to OCaml as externals, which return the index of
+     the term that they build (see Certirocq_remap) *)
+  let template_ocaml id filename name readbacks =
+    let externals = List.mapi (fun i f ->
+      Printf.sprintf "external certirocq_readback_%i : Obj.t -> int = %S\n" i f) readbacks in
+    let readbacks = List.mapi (fun i f -> Printf.sprintf "(%S, certirocq_readback_%i)" f i) readbacks in
+    Printf.sprintf "%sexternal %s : unit -> Obj.t = \"%s\"\nlet _ = Certirocq_plugin.Certirocq.register_certirocq_run \"%s\" \"%s\" (Obj.magic %s) [%s]"
+      (String.concat "" externals) name name id filename name (String.concat "; " readbacks)
 
   let write_ocaml_driver id opts name =
     let fname = make_fname opts (opts.filename ^ "_wrapper.ml") in
     let chan = open_out fname in
-    output_string chan (template_ocaml id opts.filename name);
+    output_string chan (template_ocaml id opts.filename name (linked_readbacks opts));
     flush chan; close_out chan; fname
 
 
@@ -772,6 +842,10 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let c_driver = write_c_driver opts id in
     let ocaml_driver = write_ocaml_driver global_id opts id in
     let imports = global_includes opts @ imports in
+    (* The readback functions, and the functions that they build terms with *)
+    let imports = imports @
+      (if linked_readbacks opts = [] then []
+       else FromLibrary ("rocq_readback.h", None) :: get_global_readback_includes ()) in
     let debug = opts.debug in
     let compiler = compiler_executable debug in
     check_verified_compiler opts compiler;
@@ -818,12 +892,10 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let _out, _err = execute linkcmd in
     Dynlink.loadfile_private shared_lib;
     debug_msg debug (Printf.sprintf "Dynamic linking succeeded, retrieving function %s" global_id);
-    let result =
-      if opts.time then time ~msg:(Pp.str id) (run_certirocq_run global_id)
-      else run_certirocq_run global_id ()
-    in
+    let run, readbacks = run_certirocq_run global_id in
+    let result = if opts.time then time ~msg:(Pp.str id) run else run () in
     debug_msg debug (Printf.sprintf "Running the dynamic linked program succeeded, reifying result");
-    reify opts env sigma tyinfo result
+    reify opts readbacks env sigma tyinfo result
 
   let next_string_away_from s bad =
     let rec name_rec s = if bad s then name_rec (increment_subscript s) else s in
@@ -841,7 +913,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
   let eval_key opts imports =
     let opts = { opts with time = false; time_anf = false; debug = false } in
     let state = (opts, imports, !global_registers, get_global_inlinings_mapping (),
-      get_global_unboxed ()) in
+      get_global_unboxed (), get_global_remap_targets (), get_global_readback_includes ()) in
     opts.filename ^ "#" ^ Digest.to_hex (Digest.string (Marshal.to_string state []))
 
   let certirocq_eval ~opaque_access opts env sigma c global_id imports =
@@ -851,7 +923,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let opts = { opts with toplevel_name; filename = fresh_name } in
     certirocq_eval_named ~opaque_access opts env sigma c global_id imports
 
-  let run_existing opts env sigma c id run =
+  let run_existing opts env sigma c id (run, readbacks) =
     let tyinfo =
       let ty = Retyping.get_type_of env sigma c in
       check_reifyable env sigma ty
@@ -861,7 +933,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
       else run ()
     in
     debug_msg opts.debug (Printf.sprintf "Running the dynamic linked program succeeded, reifying result");
-    reify opts env sigma tyinfo result
+    reify opts readbacks env sigma tyinfo result
 
   let eval ~opaque_access opts env sigma c imports =
     let key = eval_key opts imports in

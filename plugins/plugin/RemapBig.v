@@ -7,12 +7,20 @@
    - A number of any of these types is the integer that it denotes: xI p = 2p+1,
      xO p = 2p, xH = 1, N0 = Z0 = O = 0, Npos p = Zpos p = p, Zneg p = -p, S n = n+1.
      An integer in [-2^62, 2^62) is a primitive integer, unboxed; a larger one is a
-     block of the heap, which the collector does not scan (remap_big.h).
+     block of the heap, which the collector does not scan (remap_big.h). The type of
+     these integers is the axiom [bigint], the target type of the remapping.
    - Each constructor becomes the constant below, and each [match] on these types the
      application of its eliminator to the scrutinee and to the branches, as functions of
-     the arguments of their constructors (a constant constructor's branch takes one
-     argument, which it ignores): [CertiRocq Extract Inductive To Constants], applied by
-     the erasure pipeline when it is given --allow-unverified-remappings.
+     the arguments of their constructors (a constant constructor's branch takes [tt]):
+     [CertiRocq Extract Inductive To Constants], applied by the erasure pipeline when it
+     is given --allow-unverified-remappings. The plugin checks that the constants have
+     the types of the constructors and of eliminators of these types, where [bigint]
+     stands for each of them.
+   - CertiRocq Eval reads the numbers back as terms of their types, by the C functions
+     of runtime/remap_big_readback.c, which are trusted.
+   - The closed numbers of the program become integer literals ([lits_positive], ...,
+     ERemapLiteralSpec.v), those in [-2^62, 2^62) that the plugin can represent as
+     primitive integers: a larger one is built by the constants of its constructors.
    - The usual operations on these types (Pos.add, Z.compare, Nat.sub, ...) are
      implemented in C, by [CertiRocq Register], so that they do not go through the
      constructors and eliminators. Those that can return a new big number allocate it,
@@ -23,10 +31,8 @@
    remap_big.h.
 
    The constructors and eliminators are Gallina definitions, which CertiRocq inlines,
-   on primitive integers and on the axioms below, which are C functions. As the
-   remapping happens after erasure, their types do not matter: their results are typed
-   [int] and the eliminators take no type argument, which the remapped [match]es would
-   not give. *)
+   on the axioms below, which are C functions. The eliminators are polymorphic in the
+   type of their result, which the erasure pipeline erases. *)
 
 From CertiRocq.Plugin Require Import Loader PrimInt63.
 From Corelib Require Import PrimInt63.
@@ -34,55 +40,73 @@ From Corelib Require Numbers.Cyclic.Int63.Uint63Axioms.
 From Stdlib Require Import ZArith Arith.
 From Stdlib Require Strings.Byte.
 From MetaRocq.Utils Require ByteCompare.
+From CertiRocq.Compiler Require Import ERemapLiteralSpec.
 
 Local Open Scope uint63_scope.
 
-Axioms rb_is_zero rb_is_one rb_is_neg rb_odd : int -> bool.
-Axioms rb_succ rb_pred rb_double rb_succ_double rb_half rb_opp : int -> int.
+(* The integers of arbitrary size, and the small ones from primitive integers *)
+Axiom bigint : Type.
+Axiom rb_of_int : int -> bigint.
+Axioms rb_is_zero rb_is_one rb_is_neg rb_odd : bigint -> bool.
+Axioms rb_succ rb_pred rb_double rb_succ_double rb_half rb_opp : bigint -> bigint.
 
-Definition pos_xI (p : int) : int := rb_succ_double p.
-Definition pos_xO (p : int) : int := rb_double p.
-Definition pos_xH : int := 1.
+Definition pos_xI (p : bigint) : bigint := rb_succ_double p.
+Definition pos_xO (p : bigint) : bigint := rb_double p.
+Definition pos_xH : bigint := rb_of_int 1.
 (* The erasure pipeline inlines the constructors and eliminators, then β-reduces them:
    a [match] becomes the body of its eliminator, where the scrutinee and the branches
    replace the arguments, and each branch is then applied to the arguments of its
    constructor (MetaRocq's [betared] substitutes the arguments, values or not). The
    eliminators therefore bind the scrutinee, and the arguments that they compute, with
    [let]s, so that the inlined code computes them once. *)
-Definition pos_elim (p : int) (fI fO fH : int -> int) : int :=
+Definition pos_elim {P : Type} (p : bigint) (fI fO : bigint -> P) (fH : unit -> P) : P :=
   let p := p in
-  if rb_is_one p then fH 0
+  if rb_is_one p then fH tt
   else let q := rb_half p in if rb_odd p then fI q else fO q.
 
-Definition N_N0 : int := 0.
-Definition N_Npos (p : int) : int := p.
-Definition N_elim (n : int) (f0 fpos : int -> int) : int :=
+Definition N_N0 : bigint := rb_of_int 0.
+Definition N_Npos (p : bigint) : bigint := p.
+Definition N_elim {P : Type} (n : bigint) (f0 : unit -> P) (fpos : bigint -> P) : P :=
   let n := n in
-  if rb_is_zero n then f0 0 else fpos n.
+  if rb_is_zero n then f0 tt else fpos n.
 
-Definition Z_Z0 : int := 0.
-Definition Z_Zpos (p : int) : int := p.
-Definition Z_Zneg (p : int) : int := rb_opp p.
-Definition Z_elim (z : int) (f0 fpos fneg : int -> int) : int :=
+Definition Z_Z0 : bigint := rb_of_int 0.
+Definition Z_Zpos (p : bigint) : bigint := p.
+Definition Z_Zneg (p : bigint) : bigint := rb_opp p.
+Definition Z_elim {P : Type} (z : bigint) (f0 : unit -> P) (fpos fneg : bigint -> P) : P :=
   let z := z in
-  if rb_is_zero z then f0 0
+  if rb_is_zero z then f0 tt
   else if rb_is_neg z then let p := rb_opp z in fneg p
   else fpos z.
 
-Definition nat_O : int := 0.
-Definition nat_S (n : int) : int := rb_succ n.
-Definition nat_elim (n : int) (fO fS : int -> int) : int :=
+Definition nat_O : bigint := rb_of_int 0.
+Definition nat_S (n : bigint) : bigint := rb_succ n.
+Definition nat_elim {P : Type} (n : bigint) (fO : unit -> P) (fS : bigint -> P) : P :=
   let n := n in
-  if rb_is_zero n then fO 0 else let m := rb_pred n in fS m.
+  if rb_is_zero n then fO tt else let m := rb_pred n in fS m.
+
+(* The literals: the integers that the constructors build, those in [-2^62, 2^62) being
+   unboxed primitive integers *)
+Definition big_repr : literal_repr := ReprInt (- 2 ^ 62)%Z (2 ^ 62)%Z.
+Definition lits_positive : type_literals :=
+  {| lit_cstrs := LitAffine 2 1 :: LitAffine 2 0 :: LitConst 1 :: nil; lit_repr := big_repr |}.
+Definition lits_N : type_literals :=
+  {| lit_cstrs := LitConst 0 :: LitAffine 1 0 :: nil; lit_repr := big_repr |}.
+Definition lits_Z : type_literals :=
+  {| lit_cstrs := LitConst 0 :: LitAffine 1 0 :: LitAffine (-1) 0 :: nil; lit_repr := big_repr |}.
+Definition lits_nat : type_literals :=
+  {| lit_cstrs := LitConst 0 :: LitAffine 1 1 :: nil; lit_repr := big_repr |}.
 
 CertiRocq Extract Inductive To Constants [
-  positive => [ [ pos_xI pos_xO pos_xH | pos_elim ] ],
-  N => [ [ N_N0 N_Npos | N_elim ] ],
-  Z => [ [ Z_Z0 Z_Zpos Z_Zneg | Z_elim ] ],
-  nat => [ [ nat_O nat_S | nat_elim ] ] ].
+  positive => [ bigint [ pos_xI pos_xO pos_xH | pos_elim | "rb_readback_positive" | lits_positive ] ],
+  N => [ bigint [ N_N0 N_Npos | N_elim | "rb_readback_N" | lits_N ] ],
+  Z => [ bigint [ Z_Z0 Z_Zpos Z_Zneg | Z_elim | "rb_readback_Z" | lits_Z ] ],
+  nat => [ bigint [ nat_O nat_S | nat_elim | "rb_readback_nat" | lits_nat ] ] ]
+  Include [ Library "remap_big_readback.h" ].
 
 CertiRocq Register [
   (* The constructors and eliminators *)
+  rb_of_int => "rb_id",
   rb_is_zero => "rb_is_zero",
   rb_is_one => "rb_is_one",
   rb_is_neg => "rb_is_neg",

@@ -42,13 +42,20 @@ Example unboxed :
 Fail Definition proof := ReadBack (I, 3).
 Fail Definition sig_proof := ReadBack (exist (fun n => n = 2) 2 eq_refl).
 
-(* Inductives remapped to constants (#268) *)
+(* Inductives remapped to constants (#268): their mappings are typechecked, and their
+   values are read back only by a readback function, which this one has not *)
 Inductive num := Zero | Succ (n : num).
 Definition num_Zero : int := 0%uint63.
 Definition num_Succ (n : int) : int := PrimInt63.add n 1%uint63.
-Definition num_elim (n : int) (fZ fS : int -> int) : int :=
-  if PrimInt63.eqb n 0%uint63 then fZ 0%uint63 else fS (PrimInt63.sub n 1%uint63).
-CertiRocq Extract Inductive To Constants [ num => [ [ num_Zero num_Succ | num_elim ] ] ].
+(* Not an eliminator: its result is not polymorphic *)
+Definition num_elim_int (n : int) (fZ : unit -> int) (fS : int -> int) : int :=
+  if PrimInt63.eqb n 0%uint63 then fZ tt else fS (PrimInt63.sub n 1%uint63).
+Fail CertiRocq Extract Inductive To Constants [ num => [ int [ num_Zero num_Succ | num_elim_int ] ] ].
+(* Not a constructor: Succ takes a num *)
+Fail CertiRocq Extract Inductive To Constants [ num => [ int [ num_Zero num_Zero | num_elim_int ] ] ].
+Definition num_elim {P : Type} (n : int) (fZ : unit -> P) (fS : int -> P) : P :=
+  if PrimInt63.eqb n 0%uint63 then fZ tt else fS (PrimInt63.sub n 1%uint63).
+CertiRocq Extract Inductive To Constants [ num => [ int [ num_Zero num_Succ | num_elim ] ] ].
 Fail Definition remapped :=
   ltac:(certirocq_eval --allow-unverified-remappings (Succ Zero) (fun v => exact v)).
 Example not_remapped : (ReadBack (Succ Zero)) = Succ Zero := eq_refl.

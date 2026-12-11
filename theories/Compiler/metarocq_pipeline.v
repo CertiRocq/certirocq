@@ -26,7 +26,7 @@ Import TemplateProgram.
 From MetaRocq.Utils Require Import MRSquash.
 From MetaRocq.Erasure Require EGlobalEnv EPrimitive EWcbvEval.
 From MetaRocq.Common Require EnvMap.
-Require Import Compiler.ERemapLiterals Compiler.remap_literals.
+Require Import Compiler.ERemapLiterals.
 
 (* Erasure applies every constant to [iBox]. Axioms and the constants implemented in C
    ([extracted]) are called without this argument, so [unforce_axioms] removes it. *)
@@ -128,7 +128,8 @@ Definition extracted_constants (extr : EProgram.extract_inductives) : KernameSet
       [efl_coind_to_ind efl] below), after unboxing and before constants become thunks
     - With [inductives_extraction] (unsafe): the extraction of inductive types to
       constants (trusted), where the closed literals of the remapped types become
-      primitive literals ([ERemapLiterals]), followed by the inlining of these constants
+      primitive literals ([ERemapLiterals], with the descriptions of the literals that
+      the mappings give, [remap_literals opts]), followed by the inlining of these constants
       (verified), so that their definitions, which the β-reductions then simplify,
       replace the [match]es and the constructors of these types
     - Transformation of constants to values (verified, simplifies the ANF proof)
@@ -152,9 +153,11 @@ Program Definition certirocq_post_metarocq_pipeline econf (opts : LboxOptimizati
   ETransform.optional_self_transform econf.(enable_unsafe).(inductives_extraction)
     (rebuild_wf_env_transform (efl := efl') false false ▷
        (* The extraction, where the closed literals of the remapped types become
-          primitive literals (see [ERemapLiterals] and [remap_literals]) *)
+          primitive literals (see [ERemapLiterals]); the eliminators
+          take the erasure of their motive first, but after typed erasure, which removes
+          its binder from them *)
        extract_literal_inductive_transformation efl' final_wcbv_flags
-         econf.(extracted_inductives) certirocq_literals ▷
+         econf.(extracted_inductives) opts.(remap_literals) (negb econf.(enable_typed_erasure)) ▷
        forget_inductive_extraction_info_transformation efl' final_wcbv_flags ▷
        (* The constants of the constructors and eliminators are bound before the rest of
           the program (see [Plugin_utils.bind_remapping_constants]): their definitions
