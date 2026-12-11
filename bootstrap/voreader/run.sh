@@ -45,7 +45,7 @@ if [ -n "$REF_ENV" ]; then
 else
   echo "REF_ENV is not set: the decoded values are not compared"
   reference() { build/refdigest "$1"; }
-  filter() { grep -v '^Time taken' | grep -v '^opaques terms:' | grep -v '^library:'; }
+  filter() { grep -v '^Time taken' | grep -v '^opaques terms:' | grep -v '^library: [0-9a-f]*$'; }
 fi
 # The decoding of terms recurses on their depth (up to 33000 in the corpus).
 ulimit -s 65520 2>/dev/null || ulimit -s hard
