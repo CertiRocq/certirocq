@@ -1,7 +1,10 @@
 # Sourced by build_voreader.sh and build_vochk.sh, from this directory: Rocq, the
 # certirocq command and the C compiler, with the theories, plugins and runtime of this
 # checkout, which must be built without its
-# proofs (dune build @bootstrap/voreader/deps, see dune). The theories and the plugins
+# proofs (dune build @bootstrap/voreader/deps, see dune), and the theories of the reader,
+# MetaRocq.VoChecker (MetaRocq/vo-checker): the installed ones, found in ROCQPATH or
+# COQPATH, or those of the directory $VOCHECKER (e.g. the _build/default/theories of a
+# checkout of vo-checker). The theories and the plugins
 # are read from the build directory, the files of the plugins that findlib loads from
 # the install directory.
 ROOT=$(cd ../.. && pwd)
@@ -9,8 +12,15 @@ B=$ROOT/_build/default
 export OCAMLPATH="$ROOT/_build/install/default/lib${OCAMLPATH:+:$OCAMLPATH}"
 LOADPATH="-Q $B/theories CertiRocq -Q $B/plugins/plugin CertiRocq.Plugin
   -Q $B/plugins/cplugin CertiRocq.VanillaPlugin -Q $B/bootstrap/certirocqc/theories CertiRocq.CertiRocqC
-  -Q $B/bootstrap/certirocqc/compiler CertiRocq.CertiRocqC.Compiler
-  -Q $B/bootstrap/voreader/theories CertiRocq.VoReader"
+  -Q $B/bootstrap/certirocqc/compiler CertiRocq.CertiRocqC.Compiler"
+if [ -n "${VOCHECKER:-}" ]; then
+  LOADPATH="$LOADPATH -Q $VOCHECKER MetaRocq.VoChecker"
+else
+  for d in $(printf '%s' "${ROCQPATH:-}:${COQPATH:-}" | tr ':' ' '); do
+    if [ -d "$d/MetaRocq/VoChecker" ]; then VOCHECKER=$d/MetaRocq/VoChecker; break; fi
+  done
+  [ -n "${VOCHECKER:-}" ] || { echo "MetaRocq.VoChecker not found in ROCQPATH or COQPATH: set VOCHECKER" >&2; exit 1; }
+fi
 ROCQ="rocq c $LOADPATH"
 # The certirocq command (bootstrap/certirocq), a Rocq toplevel that compiles with the
 # bootstrapped compiler

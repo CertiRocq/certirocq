@@ -9,8 +9,8 @@ all:
 compiler:
 	dune build @@compiler --display=short
 
-# What the scripts of bootstrap/voreader load, without the proofs: the compiler, the
-# bootstrapped compiler and the theories of the .vo reader (bootstrap/voreader/dune)
+# What the scripts of bootstrap/voreader load, without the proofs: the compiler and the
+# bootstrapped compiler (bootstrap/voreader/dune)
 voreader-deps:
 	dune build @bootstrap/voreader/deps --display=short
 

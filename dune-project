@@ -11,6 +11,6 @@
 (package (name rocq-certirocqchk))
 ; The certirocq command (bootstrap/certirocq)
 (package (name rocq-certirocq-cli))
-; The verified reader of .vo files (bootstrap/voreader)
-(package (name rocq-voreader))
+; The verified reader of .vo files (MetaRocq/vo-checker), compiled by CertiRocq
+; (bootstrap/voreader)
 (package (name rocq-voreader-plugin))

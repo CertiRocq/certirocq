@@ -425,33 +425,56 @@ let eval lib def =
           result (String.sub s 1 (String.length s - 1))))
 
 (* check vo: the report of the verified reader of .vo files (the plugin of
-   bootstrap/voreader, Reports.v), as the program bootstrap/voreader/programs/voreader.v
+   bootstrap/voreader, Reports.v of MetaRocq/vo-checker), as the program bootstrap/voreader/programs/voreader.v
    prints it *)
-type vo_report = Vo_file | Vo_translate | Vo_deps
+type vo_report = Vo_file | Vo_translate | Vo_deps | Vo_rewrite
 let vo_report = ref Vo_file
 let vo_hashes = ref []          (* [] or the option -h or -v of the reader *)
 
-(* The lines of the reader that tell that a file cannot be read or decoded *)
+(* The lines of the reader that tell that a file cannot be read, decoded or written back
+   as it is *)
 let vo_failure line =
+  let rec contains s i =
+    i + String.length s <= String.length line
+    && (String.sub line i (String.length s) = s || contains s (i + 1)) in
   List.exists (fun s -> String.ends_with ~suffix:s line)
     [": cannot be read"; ": not a .vo file"; ": cannot be parsed"; ": cannot be decoded";
-     ": no segment"]
+     ": no segment"; ": cannot be rewritten"]
+  || contains ": differs at byte " 0 || contains ": cannot write " 0
+  || String.ends_with ~suffix:", md5 differs" line
 
 let vo files =
   List.iter (fun f -> if not (Sys.file_exists f) then die "%s: no such file" f) files;
   let args = match !vo_report, files with
+    | (Vo_file | Vo_translate | Vo_deps), _ when !output <> None ->
+      die "check vo: -o goes with --rewrite"
     | Vo_file, [file] -> file :: !vo_hashes
     | Vo_file, _ -> die "check vo: one file, but with --translate"
-    | (Vo_translate | Vo_deps), _ when !vo_hashes <> [] ->
-      die "check vo: --hashes and --all-hashes go without --translate and --deps"
+    | (Vo_translate | Vo_deps | Vo_rewrite), _ when !vo_hashes <> [] ->
+      die "check vo: --hashes and --all-hashes go without --translate, --deps and --rewrite"
     | Vo_translate, _ -> "-t" :: files
     | Vo_deps, [file] -> ["-d"; file]
     | Vo_deps, _ -> die "check vo --deps: one file"
+    | Vo_rewrite, [file] ->
+      "-w" :: file :: (match !output with Some out -> ["-o"; out] | None -> [])
+    | Vo_rewrite, _ -> die "check vo --rewrite: one file"
   in
   with_loader ~loader:reader_loader (fun () ->
       let lines = (O.vo_report ()) args in
       List.iter result lines;
-      if List.exists vo_failure lines then exit 1)
+      if List.exists vo_failure lines then exit 1;
+      (* With -o, the file written back is compared with FILE.vo by cmp, outside the
+         reader *)
+      match !output, files with
+      | Some out, [file] ->
+        if !verbose then Printf.eprintf "%s\n%!" (Filename.quote_command "cmp" [file; out]);
+        (* On the results: the standard output is redirected (redirect_stdout) *)
+        let pid = Unix.create_process "cmp" [|"cmp"; file; out|] Unix.stdin
+            (Unix.descr_of_out_channel !results) Unix.stderr in
+        (match Unix.waitpid [] pid with
+         | _, Unix.WEXITED 0 -> result (file ^ ": identical to " ^ out)
+         | _ -> exit 1)
+      | _ -> ())
 
 (* Compiles the definitions of the library to C, as [CertiRocqC Compile], and
    generates the glue code, as [CertiRocqC Generate Glue] *)
@@ -659,16 +682,25 @@ let vo_t = all [
            for each declaration of the last one: its name and three hashes, of the \
            declaration, of the declaration without the universe instances of inductive \
            types, and of the declaration without the names of binders, to compare with \
-           MetaRocq's quotation (bootstrap/voreader/ref/quoteref.sh).";
+           MetaRocq's quotation (ref/quoteref.sh of MetaRocq/vo-checker).";
         Vo_deps, info ["deps"] ~doc:
-          "Print the logical names of the direct dependencies of the library FILE.vo."]);
+          "Print the logical names of the direct dependencies of the library FILE.vo.";
+        Vo_rewrite, info ["rewrite"] ~doc:
+          "Write FILE.vo back from the values that the reader parses, with the verified \
+           writer of marshalled values and of .vo files (VoWrite.v), and compare: print, \
+           for each segment and then for the whole file, whether the bytes written are \
+           identical, or the first byte where they differ. Fails if they differ. With \
+           $(b,-o), writes the file to OUT instead, and compares it with FILE.vo with \
+           $(b,cmp)."]);
     set vo_hashes Arg.(value & vflag [] [
         ["-h"], info ["hashes"] ~doc:
           "Also print a hash of the decoded opaque proofs and one of the decoded library, \
-           to compare with those of Rocq's kernel (bootstrap/voreader/ref/refterms.ml).";
+           to compare with those of Rocq's kernel (ref/refterms.ml of MetaRocq/vo-checker).";
         ["-v"], info ["all-hashes"] ~doc:
           "As $(b,--hashes), and also the hash of each opaque proof and of each field of \
            the library."]);
+    output_t "With $(b,--rewrite): write the file written back to $(docv), and compare \
+              it with FILE.vo with $(b,cmp) (not in memory).";
   ]
 
 (* A subcommand of check, which Cmdliner cannot add to check: a group of commands takes

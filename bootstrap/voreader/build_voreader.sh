@@ -25,7 +25,7 @@ $CC $CFLAGS -c runtime/remap_int.c -o build/remap_int.o
 $CC $CFLAGS -c runtime/voreader_main.c -o build/voreader_main.o
 
 for f in voreader remap_int remap_nat; do rocq_c $f.v; done
-THEORIES=$(find "$B/bootstrap/voreader/theories" -name '*.vo')
+THEORIES=$(find "$VOCHECKER" -name '*.vo')
 
 # reader NAME PREFIX OPTIONS: the reader voreader.main compiled to build/NAME.main.c,
 # with the OPTIONS of the command, when it is older than its sources, then to

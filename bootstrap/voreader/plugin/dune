@@ -20,26 +20,8 @@
   %{workspace_root}/theories/Compiler/recursor_inlining.vo
   %{workspace_root}/theories/Compiler/ERemapLiterals.vo
   %{workspace_root}/theories/Compiler/ERemapLiteralSpec.vo
-  ; The theories of the reader that Libraries.vo and Reports.vo load (not their
-  ; correctness proofs)
-  %{workspace_root}/bootstrap/voreader/theories/AstHash.vo
-  %{workspace_root}/bootstrap/voreader/theories/Cursor.vo
-  %{workspace_root}/bootstrap/voreader/theories/Decode.vo
-  %{workspace_root}/bootstrap/voreader/theories/Hashes.vo
-  %{workspace_root}/bootstrap/voreader/theories/IntMap.vo
-  %{workspace_root}/bootstrap/voreader/theories/Kernel.vo
-  %{workspace_root}/bootstrap/voreader/theories/Libraries.vo
-  %{workspace_root}/bootstrap/voreader/theories/Library.vo
-  %{workspace_root}/bootstrap/voreader/theories/Marshal.vo
-  %{workspace_root}/bootstrap/voreader/theories/OValue.vo
-  %{workspace_root}/bootstrap/voreader/theories/Reports.vo
-  %{workspace_root}/bootstrap/voreader/theories/Retyping.vo
-  %{workspace_root}/bootstrap/voreader/theories/Run.vo
-  %{workspace_root}/bootstrap/voreader/theories/Schema.vo
-  %{workspace_root}/bootstrap/voreader/theories/Schemas.vo
-  %{workspace_root}/bootstrap/voreader/theories/TemplateInst.vo
-  %{workspace_root}/bootstrap/voreader/theories/Translate.vo
-  %{workspace_root}/bootstrap/voreader/theories/VoFile.vo
+  ; The theories of the reader (MetaRocq.VoChecker) are those of MetaRocq/vo-checker,
+  ; installed: dune does not track them
   %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
   %{lib:rocq-certirocq.toolchain:certirocq_toolchain.cmxs}
   %{lib:rocq-certirocq.plugin:../META}
@@ -54,7 +36,6 @@
    -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin
    -Q %{workspace_root}/plugins/cplugin CertiRocq.VanillaPlugin
    -Q %{workspace_root}/bootstrap/certirocqc/theories CertiRocq.CertiRocqC
-   -Q %{workspace_root}/bootstrap/voreader/theories CertiRocq.VoReader
    -Q %{workspace_root}/theories/Common CertiRocq.Common
    -Q %{workspace_root}/theories/Compiler CertiRocq.Compiler
    -d . -o quote --glue quote_glue Quote.v entry)))

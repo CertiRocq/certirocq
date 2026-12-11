@@ -5,6 +5,7 @@
    never freed, and never moved, so that they are not invalidated by the collections
    that later allocations trigger. */
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,6 +74,30 @@ value voreader_read_file(struct thread_info *tinfo, value path) {
     rev = cell[1];
   }
   return l;
+}
+
+/* The list of the message of [errno] */
+static value error_list(void) {
+  const char *msg = strerror(errno);
+  return cons(mk_string(msg, strlen(msg)), Nil);
+}
+
+value voreader_write_file(value path, value chunks) {
+  char *name = c_string(path);
+  FILE *f = fopen(name, "wb");
+  if (f == NULL) { value e = error_list(); free(name); return e; }
+  for (value l = chunks; l != Nil; l = ((value *) l)[1]) {
+    value s = ((value *) l)[0];
+    size_t len = prim_strlen(s);
+    if (fwrite((char *) s, 1, len, f) != len) {
+      value e = error_list();
+      fclose(f); free(name);
+      return e;
+    }
+  }
+  if (fclose(f) != 0) { value e = error_list(); free(name); return e; }
+  free(name);
+  return Nil;
 }
 
 static int saved_argc = 0;

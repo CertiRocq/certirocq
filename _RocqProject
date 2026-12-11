@@ -9,7 +9,6 @@
 -R _build/default/bootstrap/certirocqc/compiler CertiRocq.CertiRocqC.Compiler
 -R _build/default/bootstrap/certirocqc/theories CertiRocq.CertiRocqC
 -I _build/default/bootstrap/certirocqc
--R _build/default/bootstrap/voreader/theories CertiRocq.VoReader
 -R _build/default/bootstrap/certirocqchk CertiRocq.CertiRocqCheck
 -I _build/default/bootstrap/certirocqchk
 
