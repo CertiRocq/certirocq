@@ -306,7 +306,8 @@ Proof.
   - rewrite Optimizations.specialize_instances_rebuild_transformation_spec.
     exact (gstages_minductive _ _
       (EInstanceSpecialize.specialize_instances_program_gstages
-        (efl := EExtraFlags.extra_env_flags) (hasapp := eq_refl) p (proj1 pr)) kn).
+        (efl := EExtraFlags.extra_env_flags) (hasapp := eq_refl) (hblocks := eq_refl)
+        p (proj1 pr)) kn).
   (* Common subexpressions *)
   - apply ECommonSubexpr.lookup_minductive_cse.
   (* The simplifications of λ□ *)
