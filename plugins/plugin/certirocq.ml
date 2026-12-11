@@ -1193,4 +1193,5 @@ let () =
        ~compile_only:(fun ~opaque_access o gr -> compile_only ~opaque_access o gr [])
        ~glue:glue_command
        ~build_C:(fun ~opaque_access o gr -> build_C ~opaque_access o gr [])
-       ~eval_gr:(fun ~opaque_access o gr -> eval_gr ~opaque_access o gr []))
+       ~eval_gr:(fun ~opaque_access o gr -> eval_gr ~opaque_access o gr [])
+       ~show_ir)

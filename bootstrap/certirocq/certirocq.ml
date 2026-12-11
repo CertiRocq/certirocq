@@ -61,7 +61,9 @@ let glue = ref None             (* the file name of the glue code of emit *)
    ([Certirocq_registry.options]): -O first, then the others ([compiler_args_t]) *)
 let compiler_args = ref ["O", "2"]
 
-let absolute d = if Filename.is_relative d then Filename.concat (Sys.getcwd ()) d else d
+let absolute d =
+  if d = Filename.current_dir_name then Sys.getcwd ()
+  else if Filename.is_relative d then Filename.concat (Sys.getcwd ()) d else d
 
 (* The canonical path of an existing directory, to compare directories *)
 let canonical d = try Unix.realpath d with Unix.Unix_error _ -> absolute d
@@ -432,6 +434,19 @@ let emit lib names =
           result ("certirocq: wrote " ^ Filename.concat dir (file ^ ".c")))
         !glue)
 
+(* Writes the last IR (λANF) of the definitions of the library, as [CertiRocq Show IR] *)
+let show_ir lib names =
+  let dir = absolute !build_dir in
+  if not (Sys.file_exists dir) then Sys.mkdir dir 0o755;
+  with_library ~loader:(compiler_loader ()) lib (fun lib ->
+      let compiler = the_compiler () in
+      List.iter (fun name ->
+          let gr = global lib name in
+          let opts = options dir @ (match !output with Some f -> ["output", f] | None -> []) in
+          let file = timed ("compiled " ^ name) (fun () -> compiler.show_ir ~opaque_access opts gr) in
+          result ("certirocq: wrote " ^ file))
+        names)
+
 (* The command line, with Cmdliner. A term sets the references of its options; the
    functions of the commands run after them. *)
 
@@ -544,26 +559,51 @@ let checker_t = all [
        its dependencies, as rocqchk (needs $(b,--quoting verified)).");
   ]
 
+let build_dir_t doc =
+  Term.(const (fun d -> build_dir := d) $ Arg.(value & opt string "." & info ["d"] ~docv:"DIR" ~doc))
+
 let emit_t = all [
-    Term.(const (fun d -> build_dir := d) $ Arg.(value & opt string "." & info ["d"] ~docv:"DIR" ~doc:
-      "The directory of the C code."));
+    build_dir_t "The directory of the C code.";
     Term.(const (fun g -> glue := g) $ Arg.(value & opt (some string) None & info ["glue"] ~docv:"FILE" ~doc:
       "Also write the glue code that applies closures and reads values, to $(docv).c and \
        $(docv).h of the directory of $(b,-d)."));
   ]
 
 (* A command: its options set the references, then it runs *)
-let command name ~doc options run =
-  Cmd.v (Cmd.info name ~doc ~man:man_library)
-    Term.(const (fun () f -> ensure_large_stack (); f ()) $ all options $ run)
+let command_term options run =
+  Term.(const (fun () f -> ensure_large_stack (); f ()) $ all options $ run)
 
+let command name ~doc options run =
+  Cmd.v (Cmd.info name ~doc ~man:man_library) (command_term options run)
+
+let show_ir_cmd =
+  command "show-ir" ~doc:"Write, instead of an executable, the last intermediate \
+                          representation (λANF, after its optimisations) of the \
+                          definitions NAME... of LIB, as $(b,CertiRocq Show IR): for the \
+                          definition M.NAME, where M is the module of LIB, the file \
+                          M.NAME.ir, or FILE.ir with $(b,-o) FILE, in the directory of \
+                          $(b,-d)."
+    [common_t; compiler_choice_t; compiler_args_t ();
+     build_dir_t "The directory of the IR files.";
+     output_t "Of one definition: the base name of the IR file."]
+    Term.(const (fun lib names () ->
+        if !output <> None && List.length names > 1 then die "-o: only one definition";
+        show_ir (library lib) names) $ lib_t $
+          Arg.(non_empty & pos_right 0 string [] & info [] ~docv:"NAME"))
+
+(* compile LIB [NAME], and its subcommand show-ir *)
 let compile_cmd =
-  command "compile" ~doc:"Compile the definition NAME of LIB (default: main) to an \
-                          executable, linked with the runtime of CertiRocq."
-    [common_t; compiler_choice_t; compiler_args_t (); cc_t;
-     output_t "The executable (default: NAME)."]
-    Term.(const (fun lib name () -> compile (library lib) name) $ lib_t $
-          Arg.(value & pos 1 string "main" & info [] ~docv:"NAME"))
+  Cmd.group
+    (Cmd.info "compile" ~man:man_library
+       ~doc:"Compile the definition NAME of LIB (default: main) to an executable, linked \
+             with the runtime of CertiRocq; $(b,compile show-ir) writes its last \
+             intermediate representation instead.")
+    ~default:(command_term
+      [common_t; compiler_choice_t; compiler_args_t (); cc_t;
+       output_t "The executable (default: NAME)."]
+      Term.(const (fun lib name () -> compile (library lib) name) $ lib_t $
+            Arg.(value & pos 1 string "main" & info [] ~docv:"NAME")))
+    [show_ir_cmd]
 
 let check_cmd =
   command "check" ~doc:"Check the definitions of LIB, including the bodies of the opaque \

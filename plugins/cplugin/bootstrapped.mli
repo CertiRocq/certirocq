@@ -21,6 +21,9 @@ type compiler = {
   eval_gr : opaque_access:Global.indirect_accessor ->
             Certirocq.options -> Names.GlobRef.t -> Constr.t;
   (** Evaluates a definition of a first-order type, and returns its value *)
+  show_ir : opaque_access:Global.indirect_accessor ->
+            Certirocq.options -> Names.GlobRef.t -> unit;
+  (** Writes the last IR (λANF) of a definition, in [F.ir] of the build directory *)
 }
 
 (** As [Certirocq_registry.scope] *)
