@@ -1,0 +1,6 @@
+# The stress tests of the monadic style: the definitions of stress/Monads.v, which
+# bench.sh stress compiles and runs. One per line: NAME
+counter
+relabel_tree
+map_check
+long_chain
