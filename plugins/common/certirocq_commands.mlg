@@ -272,12 +272,14 @@ VERNAC COMMAND EXTEND CertiRocq_Eval CLASSIFIED AS SIDEFF STATE opaque_access
 | [ "CertiRocq" "Eval" cargs_list(l) global(gr) "Extract" "Constants" "[" extract_cnst_list_sep(cs, ",") "]" "Include" "[" cinclude_list_sep(imps, ",") "]" ] -> {
   fun ~opaque_access ->
   let gr = Nametab.global gr in
+  check_eval_args l;
   let opts = Certirocq.make_options l cs (get_name gr) in
   let result = Certirocq.eval_gr ~opaque_access opts gr imps in
   Feedback.msg_notice Pp.(str" = " ++ Printer.pr_constr_env (Global.env ()) Evd.empty result)
   }
 | [ "CertiRocq" "Eval" cargs_list(l) global(gr) ] -> {
   fun ~opaque_access -> let gr = Nametab.global gr in
+  check_eval_args l;
   let opts = Certirocq.make_options l [] (get_name gr) in
   let result = Certirocq.eval_gr ~opaque_access opts gr [] in
   Feedback.msg_notice Pp.(str" = " ++ Printer.pr_constr_env (Global.env ()) Evd.empty result)
@@ -291,6 +293,7 @@ TACTIC EXTEND CertiRocq_eval
       let env = Proofview.Goal.env gl in
       let sigma = Proofview.Goal.sigma gl in
       let goal = "goal" ^ string_of_int (next_goal ()) in
+      check_eval_args l;
       let opts = Certirocq.make_options l [] goal in
       let opts = Certirocq_options.{ opts with toplevel_name = goal } in
       let c_eval = Certirocq.eval ~opaque_access:(Library.indirect_accessor [@alert "-deprecated"]) opts env sigma c [] in

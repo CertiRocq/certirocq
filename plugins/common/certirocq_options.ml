@@ -222,6 +222,15 @@ let check_build_dir d =
     CErrors.user_err Pp.(str "Could not compile: " ++ str d ++ str " is not a directory.")
   else d
 
+let check_eval_args l =
+  let refuse o = CErrors.user_err Pp.(str "CertiRocq Eval does not take the option " ++
+    str o ++ str ": it names the files and the functions that it generates itself.") in
+  List.iter (function
+    | OUTPUT _ -> refuse "--output"
+    | OUTPUT_SUFFIX _ -> refuse "--output-suffix"
+    | ENTRY_POINT _ -> refuse "--entry-point"
+    | _ -> ()) l
+
 (* The options of the verified pipeline: [verified_options] of
    theories/Codegen/pipeline_correctness_C.v. The constants implemented in C and the
    unboxed constructors that are registered globally (the loaders of the plugins register

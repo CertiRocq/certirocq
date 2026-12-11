@@ -614,27 +614,17 @@ module CompileFunctor (CI : CompilerInterface) = struct
   let pr_reifyable_type env sigma ty =
     Printer.pr_constr_env env sigma (type_of_reifyable_type ty)
 
-  let find_nth_constant n ar =
-    let open Inductiveops in
-    let rec aux i const =
-      if Array.length ar <= i then raise Not_found
-      else if CList.is_empty ar.(i).cs_args then  (* FIXME lets in constructors *)
-        if const = n then i
-        else aux (i + 1) (const + 1)
-      else aux (i + 1) const
-    in aux 0 0
-
-  let find_nth_non_constant n ar =
-    let open Inductiveops in
-    let rec aux i nconst =
-      if Array.length ar <= i then raise Not_found
-      else if not (CList.is_empty ar.(i).cs_args) then
-        if nconst = n then i
-        else aux (i + 1) (nconst + 1)
-      else aux (i + 1) nconst
-    in aux 0 0
+  (* The constructors with arguments, let binders aside, are blocks, the others integers:
+     the [n]th constructor of either kind, in the run-time order [order] *)
+  let find_nth ~boxed cstrs order n =
+    let is_boxed i = Context.Rel.nhyps cstrs.(i).Inductiveops.cs_args > 0 in
+    List.nth_opt (List.filter (fun i -> is_boxed i = boxed) order) n
 
   let check_reifyable env sigma ty =
+    let s = Retyping.get_sort_of env sigma ty in
+    if EConstr.ESorts.is_prop sigma s || EConstr.ESorts.is_sprop sigma s then
+      CErrors.user_err Pp.(str "Cannot reify proofs, which the compilation erases: " ++
+        Printer.pr_econstr_env env sigma (Reductionops.nf_beta env sigma ty));
     (* We might have bound universes though. It's fine! *)
     try let (hd, u), args = Inductiveops.find_inductive env sigma ty in
       IsInductive (hd, EConstr.EInstance.kind sigma u, List.map (EConstr.to_constr sigma) args)
@@ -677,27 +667,14 @@ module CompileFunctor (CI : CompilerInterface) = struct
     Feedback.msg_notice Pp.(msg ++ str (Printf.sprintf " executed in %f sec" time));
     res
 
-  let apply_reordering hd m cstrs =
-    try
-      let find_ind_ord (ind, (na, tags)) =
-        if Kernames.eq_inductive_def ind hd then
-          Some (Array.of_list (List.map (fun i -> cstrs.(i)) tags))
-        else None
-      in
-      CList.find_map_exn find_ind_ord m
-    with Not_found -> cstrs
+  (* The indices of the [n] constructors of [hd] in their run-time order: the one of
+     [CertiRocq Extract Inductives], or that of the declaration *)
+  let constructor_order hd m n =
+    match List.find_opt (fun (ind, _) -> Kernames.eq_inductive_def ind hd) m with
+    | Some (_, (_, tags)) -> tags
+    | None -> List.init n Fun.id
 
-  let find_reverse_mapping hd m cstr =
-    try
-      let find_ind_ord (ind, (na, tags)) =
-        if Kernames.eq_inductive_def ind hd then
-          Some (CList.index0 Int.equal cstr tags)
-        else None
-      in
-      CList.find_map_exn find_ind_ord m
-    with Not_found -> cstr
-
-  let reify im env sigma ty v : Constr.t =
+  let reify opts env sigma ty v : Constr.t =
     let open Declarations in
     let debug s = debug_reify Pp.(fun () -> str s) in
     let rec aux ty v =
@@ -708,38 +685,36 @@ module CompileFunctor (CI : CompilerInterface) = struct
       let open Inductive in
       let open Inductiveops in
       let qhd = match Metarocq_template_plugin.Ast_quoter.quote_global_reference (Names.GlobRef.IndRef hd) with Metarocq_template_plugin.Kernames.IndRef i -> (Obj.magic i : Kernames.inductive) | _ -> assert false in
+      if opts.unverified_remappings && List.exists (fun (kn, _) ->
+          Kernames.Kername.eqb kn qhd.Kernames.inductive_mind) opts.extracted_inductives then
+        CErrors.user_err Pp.(str "Cannot reify values of " ++ Printer.pr_inductive env hd ++
+          str ", remapped by CertiRocq Extract Inductive To Constants.");
       let spec = lookup_mind_specif env hd in
       let npars = inductive_params spec in
       let params, _indices = CList.chop npars args in
       let indfam = make_ind_family ((hd, EConstr.EInstance.make u), List.map (EConstr.of_constr) params) in
       let cstrs = get_constructors env indfam in
-      let cstrs = apply_reordering qhd im cstrs in
-      if Obj.is_block v then
-        let ord = get_boxed_ordinal v in
-        let () = debug (Printf.sprintf "Reifying constructor block of tag %i" ord) in
-        let coqidx =
-          try find_nth_non_constant ord cstrs
-          with Not_found -> ill_formed env sigma ty
-        in
-        let cstr = cstrs.(coqidx) in
-        let coqidx = find_reverse_mapping qhd im coqidx in
-        let ctx = Vars.smash_rel_context (EConstr.to_rel_context sigma cstr.cs_args) in
-        let vargs = List.init (List.length ctx) (Obj.field v) in
-        let args' = List.map2 (fun decl v ->
-          let argty = check_reifyable env sigma
-          (EConstr.of_constr (Context.Rel.Declaration.get_type decl)) in
-          aux argty v) (List.rev ctx) vargs in
-        Term.applistc (Constr.mkConstructU ((hd, coqidx + 1), u)) (params @ args')
-      else (* Constant constructor *)
-        let ord = (Obj.magic v : int) in
-        let () = debug (Printf.sprintf "Reifying constant constructor: %i" ord) in
-        let coqidx =
-          try find_nth_constant ord cstrs
-          with Not_found -> ill_formed env sigma ty
-        in
-        let coqidx = find_reverse_mapping qhd im coqidx in
-        let () = debug (Printf.sprintf "Reifying constant constructor: %i is %i in Coq" ord coqidx) in
-        Term.applistc (Constr.mkConstructU ((hd, coqidx + 1), u)) params
+      (* The constructor [i] applied to its arguments, [field k] read at its type, in
+         which the earlier arguments are substituted *)
+      let construct i field =
+        let ctx = Vars.smash_rel_context (EConstr.to_rel_context sigma cstrs.(i).cs_args) in
+        let args = CList.fold_left_i (fun k args decl ->
+          let argty = Vars.substl args (Context.Rel.Declaration.get_type decl) in
+          aux (check_reifyable env sigma (EConstr.of_constr argty)) (field k) :: args)
+          0 [] (List.rev ctx) in
+        Term.applistc (Constr.mkConstructU ((hd, i + 1), u)) (params @ List.rev args)
+      in
+      if Array.length cstrs = 1 && Context.Rel.nhyps cstrs.(0).cs_args = 1 then
+        (* The pipeline unboxes the constructor: the value is its argument *)
+        construct 0 (fun _ -> v)
+      else
+        let boxed = Obj.is_block v in
+        let ord = if boxed then get_boxed_ordinal v else (Obj.magic v : int) in
+        let () = debug (Printf.sprintf "Reifying constructor %i, boxed: %b" ord boxed) in
+        let order = constructor_order qhd opts.inductives_mapping (Array.length cstrs) in
+        (match find_nth ~boxed cstrs order ord with
+         | Some i -> construct i (Obj.field v)
+         | None -> ill_formed env sigma ty)
     | IsPrimitive (c, u, _args) ->
       if Environ.is_array_type env c then
         CErrors.user_err Pp.(str "Primitive arrays are not supported yet in CertiRocq reification")
@@ -753,8 +728,8 @@ module CompileFunctor (CI : CompilerInterface) = struct
     in aux ty v
 
   let reify opts env sigma tyinfo result =
-    if opts.time then time ~msg:(Pp.str "Reification") (fun () -> reify opts.inductives_mapping env sigma tyinfo result)
-    else reify opts.inductives_mapping env sigma tyinfo result
+    if opts.time then time ~msg:(Pp.str "Reification") (fun () -> reify opts env sigma tyinfo result)
+    else reify opts env sigma tyinfo result
 
   let template name =
     Printf.sprintf "\nvalue %s ()\n { struct thread_info* tinfo = make_tinfo(); return %s_body(tinfo); }\n" name name
@@ -798,7 +773,6 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let ocaml_driver = write_ocaml_driver global_id opts id in
     let imports = global_includes opts @ imports in
     let debug = opts.debug in
-    let suff = opts.ext in
     let compiler = compiler_executable debug in
     check_verified_compiler opts compiler;
     let ocamlfind = ocamlfind_executable debug in
@@ -832,12 +806,13 @@ module CompileFunctor (CI : CompilerInterface) = struct
       Certirocq_toolchain.compile_c ~log:(toolchain_log debug) ~compiler
         ~include_dirs:[opts.build_dir; rt_dir] c_driver
         (Filename.remove_extension c_driver ^ ".o")) in
-    let shared_lib = make_fname opts opts.filename ^ suff ^ ".cmxs" in
+    let shared_lib = make_fname opts opts.filename ^ ".cmxs" in
     let linkcmd =
       Printf.sprintf "%s ocamlopt -shared -linkpkg -dontlink %s -thread -rectypes -package %s \
       -I %s -package rocq-certirocq -o %s %s %s %s %s"
-      ocamlfind dontlink pkgs opts.build_dir shared_lib ocaml_driver gc_stack_o
-      (make_fname opts opts.filename ^ ".o") importso
+      ocamlfind dontlink pkgs (Filename.quote opts.build_dir) (Filename.quote shared_lib)
+      (Filename.quote ocaml_driver) gc_stack_o
+      (Filename.quote (make_fname opts opts.filename ^ ".o")) importso
     in
     debug_msg debug (Printf.sprintf "Executing command: %s" linkcmd);
     let _out, _err = execute linkcmd in
@@ -861,10 +836,19 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let comps = CString.split_on_char '.' s in
     CString.uncapitalize_ascii (CString.concat "_" comps)
 
-  let certirocq_eval ~opaque_access opts env sigma c imports =
-    let global_id = opts.filename in
-    let fresh_name = find_fresh global_id !all_run_functions in
-    let opts = { opts with toplevel_name = toplevel_name_of_filename fresh_name; filename = fresh_name } in
+  (* The code compiled by [CertiRocq Eval] runs again for the later evaluations with the
+     same options and registrations, which its key identifies *)
+  let eval_key opts imports =
+    let opts = { opts with time = false; time_anf = false; debug = false } in
+    let state = (opts, imports, !global_registers, get_global_inlinings_mapping (),
+      get_global_unboxed ()) in
+    opts.filename ^ "#" ^ Digest.to_hex (Digest.string (Marshal.to_string state []))
+
+  let certirocq_eval ~opaque_access opts env sigma c global_id imports =
+    let fresh_name = find_fresh opts.filename !all_run_functions in
+    (* The C printer's name for the compiled code is [toplevel_name ^ "_body"] *)
+    let toplevel_name = PrintClight.c_identifier (toplevel_name_of_filename fresh_name) in
+    let opts = { opts with toplevel_name; filename = fresh_name } in
     certirocq_eval_named ~opaque_access opts env sigma c global_id imports
 
   let run_existing opts env sigma c id run =
@@ -880,8 +864,9 @@ module CompileFunctor (CI : CompilerInterface) = struct
     reify opts env sigma tyinfo result
 
   let eval ~opaque_access opts env sigma c imports =
-    match exists_certirocq_run opts.filename with
-    | None -> certirocq_eval ~opaque_access opts env sigma c imports
+    let key = eval_key opts imports in
+    match exists_certirocq_run key with
+    | None -> certirocq_eval ~opaque_access opts env sigma c key imports
     | Some run ->
        debug_msg opts.debug (Printf.sprintf "Retrieved earlier compiled code for %s" opts.filename);
        run_existing opts env sigma c (Pp.str opts.filename) run

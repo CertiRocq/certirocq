@@ -1,0 +1,70 @@
+(* Tests of CertiRocq Eval: the values that it reads back, and its options. dune compiles
+   this file with each plugin (-rifrom). The examples check the values that certirocq_eval
+   reads back; dune compares the values that CertiRocq Eval prints with
+   readback.expected. *)
+
+From Corelib Require Import PrimInt63.
+Set CertiRocq Build Directory "_build".
+Set Warnings "-primitive-turned-into-axiom".
+
+Ltac read_back c := certirocq_eval (let x := c in x) (fun v => exact v).
+Notation "'ReadBack' c" := ltac:(read_back c) (at level 0, c at level 200, only parsing).
+
+(* Constructors reordered by a permutation that is not its own inverse (#264) *)
+Inductive col := R | G | B.
+Inductive sh := Sq (n : nat) | Pt | Ci (b : bool) (n : nat) | Em.
+CertiRocq Extract Inductives [ col => "col" [ 2 0 1 ], sh => "sh" [ 1 2 3 0 ] ].
+Example reordered :
+  (ReadBack (R, G, B, Sq 3, Pt, Ci true 4, Em)) = (R, G, B, Sq 3, Pt, Ci true 4, Em) := eq_refl.
+
+(* let binders in constructors (#265) *)
+Inductive L := K0 | K1 (x := 3) | K2 (n : nat) (y := S n) (b : bool) | K3.
+Example lets : (ReadBack (K0, K1, K2 5 true, K3)) = (K0, K1, K2 5 true, K3) := eq_refl.
+
+(* Fields whose types depend on earlier fields (#263) *)
+Inductive box (n : nat) := Box (x : bool) (y : nat).
+Arguments Box {n}.
+Record dep := { len : nat; items : box len; flag : bool }.
+Example dependent :
+  (ReadBack (existT box 3 (@Box 3 true 0), {| len := 7; items := @Box 7 false 1; flag := true |})) =
+  (existT box 3 (@Box 3 true 0), {| len := 7; items := @Box 7 false 1; flag := true |}) := eq_refl.
+
+(* Constructors of one argument, unboxed (#267) *)
+Record wrap := { unwrap : nat }.
+Inductive DB := KB (b : bool).
+Inductive DL := KL (l : list nat).
+Inductive DO := KO (o : option nat).
+Example unboxed :
+  (ReadBack ({| unwrap := 3 |}, KB true, KL (cons 1 (cons 2 nil)), KO None)) =
+  ({| unwrap := 3 |}, KB true, KL (cons 1 (cons 2 nil)), KO None) := eq_refl.
+
+(* Proofs, erased (#266) *)
+Fail Definition proof := ReadBack (I, 3).
+Fail Definition sig_proof := ReadBack (exist (fun n => n = 2) 2 eq_refl).
+
+(* Inductives remapped to constants (#268) *)
+Inductive num := Zero | Succ (n : num).
+Definition num_Zero : int := 0%uint63.
+Definition num_Succ (n : int) : int := PrimInt63.add n 1%uint63.
+Definition num_elim (n : int) (fZ fS : int -> int) : int :=
+  if PrimInt63.eqb n 0%uint63 then fZ 0%uint63 else fS (PrimInt63.sub n 1%uint63).
+CertiRocq Extract Inductive To Constants [ num => [ [ num_Zero num_Succ | num_elim ] ] ].
+Fail Definition remapped :=
+  ltac:(certirocq_eval --allow-unverified-remappings (Succ Zero) (fun v => exact v)).
+Example not_remapped : (ReadBack (Succ Zero)) = Succ Zero := eq_refl.
+
+(* Names with primes (#262) *)
+Definition r' : nat := 1.
+CertiRocq Eval r'.
+
+(* Eval names its files itself *)
+Fail CertiRocq Eval --output "r" r'.
+Fail CertiRocq Eval --output-suffix "_s" r'.
+Fail CertiRocq Eval --entry-point "r" r'.
+
+(* The code compiled for a constant runs again only with the same registrations (#261) *)
+Inductive color := Red | Green | Blue.
+Definition green := Green.
+CertiRocq Eval green.
+CertiRocq Extract Inductives [ color => "color" [ 1 0 2 ] ].
+CertiRocq Eval green.
