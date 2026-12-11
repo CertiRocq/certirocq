@@ -23,7 +23,13 @@ From Stdlib Require Import ZArith List.
 (** The value of a constructor, from those of its arguments *)
 Inductive literal_spec :=
 | LitConst (z : Z)    (* a constant constructor, the number [z] *)
-| LitAffine (a b : Z) (* a constructor of one numeric argument [z]: [a * z + b] *)
+(** A constructor of one argument, whose value is a number [z] (a literal of a type
+    with numeric literals, not necessarily the same type): the number [a * z + b].
+    For instance [S] is [LitAffine 1 1] for [nat], [xO] and [xI] are [LitAffine 2 0]
+    and [LitAffine 2 1] for [positive] ([xH] being [LitConst 1]), and [Zneg] is
+    [LitAffine (-1) 0] for [Z], of an argument in [positive]. So [xI (xO xH)] is
+    [2 * (2 * 1 + 0) + 1 = 5], and [Zneg (xI (xO xH))] is [-5]. *)
+| LitAffine (a b : Z)
 | LitStringNil        (* the empty string *)
 | LitStringCons       (* a byte (a constant constructor of index below 256), followed by a
                          string *)
