@@ -135,6 +135,11 @@ Inductive obs_val (tgm : conId_map) : EAst.term -> val -> Prop :=
 | obs_prim p :
     obs_val tgm (EAst.tPrim (prim_val_of_primitive_value p)) (Vprim p).
 
+Lemma fs_value_to_term_prim p :
+  fs_value_to_term (Prim_v (prim_of_primitive_value p)) =
+  EAst.tPrim (prim_val_of_primitive_value p).
+Proof. now destruct p as [[] ?]. Qed.
+
 Lemma substl_lambda l na b :
   is_function_value (ECSubst.substl l (EAst.tLambda na b)).
 Proof.
@@ -176,7 +181,8 @@ Proof.
             try contradiction).
     constructor. apply substl_fix.
   - destruct v_anf; cbn in h1; try contradiction. subst.
-    destruct v_tgt; cbn in h2; try contradiction. subst. constructor.
+    destruct v_tgt; cbn in h2; try contradiction. subst.
+    rewrite fs_value_to_term_prim. constructor.
 Qed.
 
 (** The same with the value relation of the pipeline with the apply pass *)
@@ -202,25 +208,25 @@ Proof.
   - destruct v_anf; cbn in h1; try contradiction.
     inversion h2; subst; constructor; apply substl_fix.
   - destruct v_anf; cbn in h1; try contradiction. subst.
-    inversion h2; subst. constructor.
+    inversion h2; subst. rewrite fs_value_to_term_prim. constructor.
 Qed.
 
 (** ** From MetaRocq's evaluation to [fuel_sem] *)
 
 (** [fs_value_to_term] mirrors MetaRocq's [term_of_val] on the values produced by the conversion
     of step-indexed values to [fuel_sem] values. *)
-Lemma fs_value_to_term_convert {efl : EEnvFlags} hBox hCofix hLazy hPrimArray Σ
+Lemma fs_value_to_term_convert {efl : EEnvFlags} hBox hCofix hLazy Σ
   (w : StepIndex.Values.value) h :
   fs_value_to_term
-    (@eval_SI_to_fuel_sem.convert_vals efl hBox hCofix hLazy hPrimArray Σ w h) =
+    (@eval_SI_to_fuel_sem.convert_vals efl hBox hCofix hLazy Σ w h) =
   StepIndex.Values.term_of_val w.
 Proof.
   have hlist : forall (l : list StepIndex.Values.value),
     All_Forall.All (fun w => forall h,
-      fs_value_to_term (@eval_SI_to_fuel_sem.convert_vals efl hBox hCofix hLazy hPrimArray Σ w h) =
+      fs_value_to_term (@eval_SI_to_fuel_sem.convert_vals efl hBox hCofix hLazy Σ w h) =
       StepIndex.Values.term_of_val w) l ->
     forall h, map fs_value_to_term (eval_SI_to_fuel_sem.convert_list' Σ
-      (@eval_SI_to_fuel_sem.convert_vals efl hBox hCofix hLazy hPrimArray Σ) l h) =
+      (@eval_SI_to_fuel_sem.convert_vals efl hBox hCofix hLazy Σ) l h) =
       map StepIndex.Values.term_of_val l.
   { induction 1 as [|x l hx hl IH]; intros h'; cbn; [reflexivity|]. f_equal; [apply hx|apply IH]. }
   induction w using StepIndex.Values.value_rect in h |- *; cbn.
@@ -229,9 +235,10 @@ Proof.
   - rewrite (hlist _ X). reflexivity.
   - rewrite (hlist _ X). reflexivity.
   - exfalso. move: h => /=. rewrite hCofix. discriminate.
-  - destruct p as [t m]; destruct m; cbn; try reflexivity.
-    exfalso. move: h => /=. rewrite /MetaRocq.Erasure.StepIndex.Utils.has_prim /= hPrimArray.
-    discriminate.
+  - destruct p as [t m]; destruct m as [| | |a]; cbn; try reflexivity.
+    (* Arrays: their default value and their elements *)
+    destruct (primProp_array_inv X) as [hd hvs].
+    rewrite /EPrimitive.map_array_model /= hd (hlist _ hvs). reflexivity.
   - exfalso. move: h => /=. rewrite hLazy. discriminate.
 Qed.
 
@@ -258,7 +265,7 @@ Proof.
       eq_refl eq_refl eq_refl
       hwfΣ eq_refl hwft hsi). }
   have [f [tr hstep]] := @eval_SI_to_fuel_sem.evalSI_to_fuel_sem (certirocq_flags env_flags)
-    eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl Σ hwfΣ nat
+    eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl Σ hwfΣ nat
     LambdaBox_resource_fuel LambdaBox_resource_trace [] t w n eq_refl hwfw eq_refl hwft hsi.
   eexists _, f, tr. split; [exact hstep|].
   by rewrite fs_value_to_term_convert heq.

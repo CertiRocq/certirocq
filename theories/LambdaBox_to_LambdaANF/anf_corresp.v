@@ -1402,6 +1402,8 @@ Section ValRelExists.
           [exact Hlam | eapply EWellformed.extends_wellformed; eassumption].
     - (* Prim_v *)
       constructor.
+    - (* Prim_v, arrays *)
+      now constructor.
   Qed.
 
   (* If e is wellformed w.r.t. Σ0 and k ∈ kn_deps e, then k is declared in Σ0.
@@ -1754,8 +1756,10 @@ Section ValRelExists.
             destruct Hmfix as [_ Hwf_d] end.
           exact (@term_global_deps_fresh _ [] _ _ Hwf_d k Hk_dep).
 
-      + exists (Vprim v0).
-        constructor.
+      + (* Prim_v *)
+        eexists. constructor.
+      + (* Prim_v, arrays: excluded by the flags *)
+        congruence.
 
     (* ---- Step: Σ0 = (kn, d) :: Σ' ---- *)
     - intros Hext v0 Hwf_v0.
@@ -2073,8 +2077,9 @@ Section ValRelExists.
             [exact Hlam | eapply EWellformed.extends_wellformed;
              [exact Hwf_glob | exact Hext | exact Hwf_d]] end.
       + (* Prim_v *)
-        exists (Vprim v0). 
-        constructor.
+        eexists. constructor.
+      + (* Prim_v, arrays: excluded by the flags *)
+        congruence.
   Qed.
 
 End ValRelExists.

@@ -286,9 +286,36 @@ Definition trans_prim_val {T} (p : EPrimitive.prim_val T) : option primitive_val
   | primArrayModel _ => None
   end.
 
+(** The primitive value [p] of CertiRocq (an integer, a float or a string), as a primitive
+    value of MetaRocq, whose arrays contain elements of type [T] *)
+Definition prim_of_primitive_value {T : Set} (p : primitive_value) : EPrimitive.prim_val T :=
+  match p with
+  | existT t v =>
+    match t return AstCommon.prim_value t -> EPrimitive.prim_val T with
+    | AstCommon.primInt => fun i => EPrimitive.prim_int i
+    | AstCommon.primFloat => fun f => EPrimitive.prim_float f
+    | AstCommon.primString => fun s => EPrimitive.prim_string s
+    end v
+  end.
+
+Lemma trans_prim_of_primitive_value {T : Set} (p : primitive_value) :
+  trans_prim_val (@prim_of_primitive_value T p) = Some p.
+Proof. now destruct p as [[] ?]. Qed.
+
+Lemma map_prim_of_primitive_value {T U : Set} (f : T -> U) (p : primitive_value) :
+  EPrimitive.map_prim f (prim_of_primitive_value p) = prim_of_primitive_value p.
+Proof. now destruct p as [[] ?]. Qed.
+
+Lemma prim_of_primitive_value_inj {T : Set} (p p' : primitive_value) :
+  @prim_of_primitive_value T p = prim_of_primitive_value p' -> p = p'.
+Proof.
+  intros h. apply (f_equal trans_prim_val) in h.
+  rewrite !trans_prim_of_primitive_value in h. congruence.
+Qed.
+
 
 (** The induction hypotheses on an array literal, from [primProp] *)
-Definition primProp_array_inv {P : EAst.term -> Type} {a : array_model EAst.term}
+Definition primProp_array_inv {T : Set} {P : T -> Type} {a : array_model T}
   (h : primProp P (existT _ Primitive.primArray (primArrayModel a)))
   : P (array_default a) * All P (array_value a) :=
   match h in primProp _ p

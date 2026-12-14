@@ -255,6 +255,14 @@ Section Correct.
   Let src_diverge_not_stuck := @fuel_sem.diverge_not_stuck nat LambdaBox_resource_fuel
                                                           LambdaBox_resource_trace Σ.
 
+  (** The ANF relation has no rule for array literals (see [anf_Prim]) *)
+  Lemma anf_cvt_rel_no_array S a vn S' C x :
+    ~ anf_cvt_rel' S (EAst.tPrim (EPrimitive.prim_array a)) vn S' C x.
+  Proof.
+    intros H. inversion H; subst.
+    match goal with Hp : trans_prim_val _ = Some _ |- _ => discriminate Hp end.
+  Qed.
+
   Context (Hcmap_eval_coherent :
     @cmap_eval_coherent cmap _ LambdaBox_resource_fuel
                         LambdaBox_resource_trace Σ).
@@ -1504,6 +1512,9 @@ Section Correct.
       + intros k_f decl_f body_f Hlk_f _ _. exfalso. eapply Hdis_cm. constructor.
         * exists k_f. exact Hlk_f.
         * assumption.
+    - (* PrimArray: no ANF translation *)
+      intros a rho0 d vs fs ts _ _ v Hv S0 vn0 S0' C0 x0 Hcvt.
+      exfalso. exact (anf_cvt_rel_no_array _ _ _ _ _ _ Hcvt).
     - (* eval_step: delegate *)
       intros rho0 e0 r0 f0 t0 Hstep IH. exact IH.
     - exact Heval.
@@ -4765,7 +4776,7 @@ Section Correct.
                 assert (Hle : Datatypes.length names = Datatypes.length rho').
                 { symmetry. exact (anf_env_rel_length _ _ _ H). }
                 rewrite Hfl, Hle.
-                inversion Hwf_fix as [| | ? ? ? Hwf_rho' Hidx_bound Hwf_mfix_bodies |].
+                inversion Hwf_fix as [| | ? ? ? Hwf_rho' Hidx_bound Hwf_mfix_bodies | |].
                 subst.
                 eapply Forall_forall in Hwf_mfix_bodies;
                   [| eapply nth_error_In; exact Hnth_d].
@@ -6548,10 +6559,21 @@ Section Correct.
       intros v1 cin cout hin hev.
       do 3 eexists. split.
       econstructor 2. econstructor; try eassumption.
-      inversion Hrel'. subst. assert (v = pv) by congruence. subst pv. reflexivity.
+      match goal with H : prim_of_primitive_value _ = prim_of_primitive_value _ |- _ =>
+        apply prim_of_primitive_value_inj in H; subst end.
+      assert (v = pv) by congruence. subst pv. reflexivity.
       split.
       red. cbn. lia.
       eapply preord_res_refl. tci.
+    - (* PrimArray: no ANF translation *)
+      intros a rho d vs_a fs ts Hmany IHmany.
+      unfold anf_cvt_correct_exp_step.
+      intros rho' vnames C x S S' i Hwf Hwfe Hcons Hcmap Hdis Hdis_cmap Henv Hglob Hrel.
+      exfalso. exact (anf_cvt_rel_no_array _ _ _ _ _ _ Hrel).
+    - (* PrimArray_OOT: no ANF translation *)
+      intros. unfold anf_cvt_correct_exp_step. intros. exfalso.
+      match goal with H : anf_cvt_rel' _ (EAst.tPrim (EPrimitive.prim_array _)) _ _ _ _ |- _ =>
+        exact (anf_cvt_rel_no_array _ _ _ _ _ _ H) end.
 
     (* ================================================================ *)
     (* P0 cases: eval_fuel_many (2 cases)                               *)

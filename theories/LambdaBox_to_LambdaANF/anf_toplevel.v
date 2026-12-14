@@ -111,7 +111,7 @@ Section Refinement.
       dcon_to_tag c1 tgm = Some c2 /\ Forall2_aux vs1 vs2
     | fuel_sem.Clos_v _ _ _, Vfun _ _ _ => True
     | fuel_sem.ClosFix_v _ _ _, Vfun _ _ _ => True
-    | fuel_sem.Prim_v v, Vprim v' => v = v'
+    | fuel_sem.Prim_v v, Vprim v' => v = prim_of_primitive_value v'
     | _, _ => False
     end.
 
@@ -121,7 +121,7 @@ Section Refinement.
       dcon_to_tag c1 tgm = Some c2 /\ Forall2 value_ref' vs1 vs2
     | fuel_sem.Clos_v _ _ _, Vfun _ _ _ => True
     | fuel_sem.ClosFix_v _ _ _, Vfun _ _ _ => True
-    | fuel_sem.Prim_v v, Vprim v' => v = v'
+    | fuel_sem.Prim_v v, Vprim v' => v = prim_of_primitive_value v'
     | _, _ => False
     end.
 

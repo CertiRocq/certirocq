@@ -47,26 +47,8 @@ Section ConvertVals.
   Context {hBox : has_tBox = false}.
   Context {hCofix : has_tCoFix = false}.
   Context {hLazy : has_tLazy_Force = false}.
-  Context {hPrimArray : has_primarray = false}.
   Context (Σ : EAst.global_declarations).
   Context (wf_Σ : wf_glob Σ).
-
-
-  (** Primitive integers, floats and strings are translated as is; arrays
-      are excluded by [hPrimArray]. *)
-  Definition convert_prim {X} (p : EPrimitive.prim_val X) :
-    MetaRocq.Erasure.StepIndex.Utils.has_prim p = true -> AstCommon.primitive_value :=
-    match p with
-    | existT t m =>
-      match m as m0 in EPrimitive.prim_model t0
-        return MetaRocq.Erasure.StepIndex.Utils.has_prim (existT (@EPrimitive.prim_model X) t0 m0) = true -> AstCommon.primitive_value with
-      | EPrimitive.primIntModel i => λ _, existT _ AstCommon.primInt i
-      | EPrimitive.primFloatModel f => λ _, existT _ AstCommon.primFloat f
-      | EPrimitive.primStringModel s => λ _, existT _ AstCommon.primString s
-      | EPrimitive.primArrayModel _ => λ h,
-          False_rect _ (Bool.diff_false_true (eq_trans (eq_sym hPrimArray) h))
-      end
-    end.
 
 
   Fixpoint convert_list' (cv : ∀ v, wellformed_val Σ v = true -> value) (vs : list Values.value) : forallb (wellformed_val Σ) vs = true -> list value :=
@@ -76,6 +58,28 @@ Section ConvertVals.
         cv v (extract_andb_left wf) :: 
           (convert_list' cv vs (extract_andb_right wf))
       end.
+
+  (** Primitive integers, floats and strings are translated as is, and arrays
+      element by element, with [cv] *)
+  Definition convert_prim (cv : ∀ v, wellformed_val Σ v = true -> value)
+    (p : EPrimitive.prim_val Values.value) :
+    EPrimitive.test_prim (wellformed_val Σ) p = true -> EPrimitive.prim_val value :=
+    match p with
+    | existT t m =>
+      match m as m0 in EPrimitive.prim_model t0
+        return EPrimitive.test_prim (wellformed_val Σ) (existT _ t0 m0) = true ->
+               EPrimitive.prim_val value with
+      | EPrimitive.primIntModel i => λ _, EPrimitive.prim_int i
+      | EPrimitive.primFloatModel f => λ _, EPrimitive.prim_float f
+      | EPrimitive.primStringModel s => λ _, EPrimitive.prim_string s
+      | EPrimitive.primArrayModel a => λ h,
+          EPrimitive.prim_array
+            {| EPrimitive.array_default :=
+                 cv (EPrimitive.array_default a) (extract_andb_left h);
+               EPrimitive.array_value :=
+                 convert_list' cv (EPrimitive.array_value a) (extract_andb_right h) |}
+      end
+    end.
 
   #[refine]
   Fixpoint convert_vals (v : Values.value) : wellformed_val Σ v = true -> value :=
@@ -100,7 +104,7 @@ Section ConvertVals.
         ClosFix_v new_Γ mfix t
     | vBox => λ wf_v, False_rect _ _
     | vCoFixClos a b c d =>  λ wf_v, False_rect _ _
-    | vPrim p => λ wf_v, Prim_v (convert_prim p (extract_andb_left wf_v))
+    | vPrim p => λ wf_v, Prim_v (convert_prim convert_vals p (extract_andb_right wf_v))
     | vLazy t Γ => λ wf_v, False_rect _ _
     end
   .
@@ -204,15 +208,14 @@ Section exist_fuel.
   Context {hBox : has_tBox = false}.
   Context {hCofix : has_tCoFix = false}.
   Context {hLazy : has_tLazy_Force = false}.
-  Context {hPrimArray : has_primarray = false}.
   Context {hBlocks : cstr_as_blocks = true}.
   Context {hApp : has_tApp = true}.
   Context {hRel : has_tRel = true}.
   Context (Σ : EAst.global_declarations).
   Context (wf_Σ : wf_glob Σ).
 
-  Notation cvt_list := (@convert_list efl hBox hCofix hLazy hPrimArray Σ).
-  Notation cvt_vals := (@convert_vals efl hBox hCofix hLazy hPrimArray Σ).
+  Notation cvt_list := (@convert_list efl hBox hCofix hLazy Σ).
+  Notation cvt_vals := (@convert_vals efl hBox hCofix hLazy Σ).
 
   Ltac assumption_upto_prf := 
     match goal with
@@ -384,9 +387,41 @@ Section exist_fuel.
       cbn. constructor.
       + apply eval_step. now rewrite -> (MRPrelude.uip_bool _ _ _ H0).
       + now rewrite -> (MRPrelude.uip_bool _ _ _ H1).
-    - clear evih. destruct ev; [do 2 eexists; now constructor..|].
-      exfalso. cbn in wf_e.
-      now rewrite hPrimArray in wf_e.
+    - destruct evih as [pi|pf|ps|vs def vs' def' ns n_def a3 ed IHa3 IHd].
+      1-3: do 2 eexists; eapply eval_Prim_step_eq; reflexivity.
+      (* Arrays: their default value, then their elements *)
+      cbn in wf_e.
+      assert (wellformed Σ (length Γ) def = true) as wf_def by ok.
+      assert (forallb (wellformed Σ (length Γ)) vs = true) as wf_vs by ok.
+      pose proof (extract_andb_right wf_v) as wf_a'. cbn in wf_a'.
+      assert (forallb (wellformed_val Σ) vs' = true) as wf_vs' by ok.
+      destruct (IHd wf_Γ (extract_andb_left (extract_andb_right wf_v)) wf_def)
+        as (nd & trd & hd).
+      assert (∃ n' tr, eval_fuel_many Σ (cvt_list Γ wf_Γ) vs (cvt_list vs' wf_vs') n' tr)
+        as (nvs & trvs & hvs).
+      { clear wf_e wf_v wf_a' hd IHd ed.
+        revert IHa3 wf_vs wf_vs'.
+        induction a3 as [|x y z l l' l'' hxy a3 IH]; intros IHa3 wf_vs wf_vs'.
+        { do 2 eexists. constructor. }
+        destruct IHa3 as [Hx Hl].
+        assert (wellformed Σ (length Γ) x = true) as wf_x by ok.
+        assert (forallb (wellformed Σ (length Γ)) l = true) as wf_l by ok.
+        assert (wellformed_val Σ y = true) as wf_y by ok.
+        assert (forallb (wellformed_val Σ) l' = true) as wf_l' by ok.
+        destruct (Hx wf_Γ wf_y wf_x) as (n1 & tr1 & h1).
+        destruct (IH Hl wf_l wf_l') as (n2 & tr2 & h2).
+        do 2 eexists. cbn.
+        constructor.
+        - apply eval_step.
+          match goal with |- context [cvt_vals y ?h] => rewrite (MRPrelude.uip_bool _ _ h wf_y) end.
+          exact h1.
+        - match goal with |- context [cvt_list l' ?h] => rewrite (MRPrelude.uip_bool _ _ h wf_l') end.
+          exact h2. }
+      do 2 eexists. cbn.
+      apply eval_PrimArray_step.
+      constructor; [apply eval_step; exact hd|].
+      rewrite (MRPrelude.uip_bool _ _ (extract_andb_right (extract_andb_right wf_v)) wf_vs').
+      exact hvs.
     - simpl in *; exfalso.
       now rewrite hLazy in wf_v.
     - simpl in *; exfalso.
@@ -402,15 +437,14 @@ Section nat_fuel.
   Context {hBox : has_tBox = false}.
   Context {hCofix : has_tCoFix = false}.
   Context {hLazy : has_tLazy_Force = false}.
-  Context {hPrimArray : has_primarray = false}.
   Context {hBlocks : cstr_as_blocks = true}.
   Context {hApp : has_tApp = true}.
   Context {hRel : has_tRel = true}.
   Context (Σ : EAst.global_declarations).
   Context (wf_Σ : wf_glob Σ).
 
-  Notation cvt_list := (@convert_list efl hBox hCofix hLazy hPrimArray Σ).
-  Notation cvt_vals := (@convert_vals efl hBox hCofix hLazy hPrimArray Σ).
+  Notation cvt_list := (@convert_list efl hBox hCofix hLazy Σ).
+  Notation cvt_vals := (@convert_vals efl hBox hCofix hLazy Σ).
 
   Ltac assumption_upto_prf :=
     match goal with
@@ -607,10 +641,39 @@ Section nat_fuel.
       constructor.
       + now rewrite -> (MRPrelude.uip_bool _ _ _ H0).
       + now rewrite -> (MRPrelude.uip_bool _ _ _ H1).
-    - clear evih. destruct ev; [eapply step_to_fuel; [now constructor|]..|].
-      1-3: cost.
-      exfalso. cbn in wf_e.
-      now rewrite hPrimArray in wf_e.
+    - destruct evih as [pi|pf|ps|vs def vs' def' ns n_def a3 ed IHa3 IHd].
+      1-3: eapply step_to_fuel; [eapply eval_Prim_step_eq; reflexivity|cost].
+      (* Arrays: their default value, then their elements *)
+      cbn in wf_e.
+      assert (wellformed Σ (length Γ) def = true) as wf_def by ok.
+      assert (forallb (wellformed Σ (length Γ)) vs = true) as wf_vs by ok.
+      pose proof (extract_andb_right wf_v) as wf_a'. cbn in wf_a'.
+      assert (forallb (wellformed_val Σ) vs' = true) as wf_vs' by ok.
+      destruct (IHd wf_Γ (extract_andb_left (extract_andb_right wf_v)) wf_def)
+        as (trd & hd).
+      assert (∃ tr, eval_fuel_many Σ (cvt_list Γ wf_Γ) vs (cvt_list vs' wf_vs') (list_sum ns) tr)
+        as (trvs & hvs).
+      { clear wf_e wf_v wf_a' hd IHd ed.
+        revert IHa3 wf_vs wf_vs'.
+        induction a3 as [|x y z l l' l'' hxy a3 IH]; intros IHa3 wf_vs wf_vs'.
+        { eexists. cbn. rewrite <- Heq0. constructor. }
+        destruct IHa3 as [Hx Hl].
+        assert (wellformed Σ (length Γ) x = true) as wf_x by ok.
+        assert (forallb (wellformed Σ (length Γ)) l = true) as wf_l by ok.
+        assert (wellformed_val Σ y = true) as wf_y by ok.
+        assert (forallb (wellformed_val Σ) l' = true) as wf_l' by ok.
+        destruct (Hx wf_Γ wf_y wf_x) as (tr1 & h1).
+        destruct (IH Hl wf_l wf_l') as (tr2 & h2).
+        eexists.
+        replace (list_sum (z :: l'')) with (algebra.plus z (list_sum l'')) by now rewrite -> Heqadd.
+        constructor.
+        - rewrite (MRPrelude.uip_bool _ _ (extract_andb_left wf_vs') wf_y). exact h1.
+        - rewrite (MRPrelude.uip_bool _ _ (extract_andb_right wf_vs') wf_l'). exact h2. }
+      eapply step_to_fuel; [|shelve].
+      cbn. apply eval_PrimArray_step.
+      constructor; [exact hd|].
+      rewrite (MRPrelude.uip_bool _ _ (extract_andb_right (extract_andb_right wf_v)) wf_vs').
+      exact hvs.
     - simpl in *; exfalso.
       now rewrite hLazy in wf_v.
     - simpl in *; exfalso.

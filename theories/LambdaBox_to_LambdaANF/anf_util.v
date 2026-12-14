@@ -144,9 +144,10 @@ Section ANF_Val.
         anf_fix_rel fnames names S1 fnames mfix Bs S2 ->
         global_env_rel' anf_val_rel (kn_deps_mfix mfix) rho ->
         anf_val_rel (ClosFix_v vs mfix n) (Vfun rho Bs f)
+  (* Integers, floats and strings; arrays are not related yet *)
   | anf_rel_Prim :
       forall p,
-        anf_val_rel (Prim_v p) (Vprim p).
+        anf_val_rel (Prim_v (prim_of_primitive_value p)) (Vprim p).
 
   Definition anf_env_rel : list var -> list fuel_sem.value -> M.t val -> Prop :=
     anf_env_rel' anf_val_rel.
@@ -2798,6 +2799,8 @@ Section AlphaEquiv.
             [eapply Hprops | eapply Hprops | exact Hvar_cont].
     - (* Prim_v *)
       intros pv v1 v2 Hrel1 Hrel2. inv Hrel1. inv Hrel2.
+      match goal with H : prim_of_primitive_value _ = prim_of_primitive_value _ |- _ =>
+        apply prim_of_primitive_value_inj in H; subst end.
       now rewrite preord_val_eq; simpl.
   Qed.
 

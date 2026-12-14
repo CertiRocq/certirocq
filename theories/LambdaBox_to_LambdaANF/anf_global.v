@@ -283,14 +283,14 @@ Section ValRelWeaken.
       induction v using fuel_sem.value_ind';
         intros Hwf v' Hrel.
       + (* Con_v *)
-        inversion Hwf as [? ? Hwf_vs| | |]; subst.
+        inversion Hwf as [? ? Hwf_vs| | | |]; subst.
         Transparent bind. cbn in H0. congruence.
         (* inversion Hrel; subst.
         apply (@anf_rel_Con func_tag default_tag tgm cm _ Hf_src Ht_src Σ_tail);
           [| reflexivity].
         eapply (forall2_val_rel_weaken (well_formed_val [])); eassumption. *)
       + (* Clos_v *)
-        inversion Hwf as [|? ? ? Hwf_vs Hwf_body| |]; subst.
+        inversion Hwf as [|? ? ? Hwf_vs Hwf_body| | |]; subst.
         inversion Hrel; subst.
         eapply (@anf_rel_Clos func_tag default_tag tgm cm _ Hf_src Ht_src Σ_tail);
           try eassumption.
@@ -318,7 +318,7 @@ Section ValRelWeaken.
           exfalso.
           exact (kn_deps_declared [] _ e k Hwf_body Hkdep).
       + (* ClosFix_v *)
-        inversion Hwf as [| |? ? ? Hwf_vs Hidx Hwf_mfix|]; subst.
+        inversion Hwf as [| |? ? ? Hwf_vs Hidx Hwf_mfix| |]; subst.
         inversion Hrel; subst.
         eapply (@anf_rel_ClosFix func_tag default_tag tgm cm _ Hf_src Ht_src Σ_tail);
           try eassumption.
@@ -368,13 +368,13 @@ Section ValRelWeaken.
       induction v using fuel_sem.value_ind';
         intros Hwf v' Hrel.
       + (* Con_v *)
-        inversion Hwf as [? ? Hwf_vs| | |]; subst.
+        inversion Hwf as [? ? Hwf_vs| | | |]; subst.
         inversion Hrel; subst.
         apply (@anf_rel_Con func_tag default_tag tgm cm _ Hf_src Ht_src Σ_tail);
           [| assumption].
         eapply (forall2_val_rel_weaken (well_formed_val ((kn, d) :: Σ'))); eassumption.
       + (* Clos_v *)
-        inversion Hwf as [|? ? ? Hwf_vs Hwf_body| |]; subst.
+        inversion Hwf as [|? ? ? Hwf_vs Hwf_body| | |]; subst.
         inversion Hrel; subst.
         eapply (@anf_rel_Clos func_tag default_tag tgm cm _ Hf_src Ht_src Σ_tail);
           try eassumption.
@@ -458,7 +458,7 @@ Section ValRelWeaken.
           (* Apply outer IH *)
           eapply IH; [exact Hwf_src | exact Hrel_full].
       + (* ClosFix_v *)
-        inversion Hwf as [| |? ? ? Hwf_vs Hidx Hwf_mfix |]; subst.
+        inversion Hwf as [| |? ? ? Hwf_vs Hidx Hwf_mfix | |]; subst.
         inversion Hrel; subst.
         eapply (@anf_rel_ClosFix func_tag default_tag tgm cm _ Hf_src Ht_src Σ_tail);
           try eassumption.

@@ -23,7 +23,9 @@ Inductive value :=
 | Con_v : dcon -> list value -> value
 | Clos_v : list value -> name -> EAst.term -> value
 | ClosFix_v : list value -> list (EAst.def EAst.term) -> nat -> value
-| Prim_v : primitive_value -> value.
+(* Primitive values: integers, floats, strings, and arrays of values, as
+   in MetaRocq's [StepIndex.Values.value] *)
+| Prim_v : EPrimitive.prim_val value -> value.
 
 Definition env := list value.
 
@@ -230,9 +232,25 @@ Section FUEL_SEM.
         eval_env_fuel [] body (Val v) f t ->
         eval_env_step rho (EAst.tConst k) (Val v) f t
 
-  | eval_Prim_step rho p v : 
+  (** ** Primitive values *)
+  (* Integers, floats and strings *)
+  | eval_Prim_step rho p v :
     trans_prim_val p = Some v ->
-    eval_env_step rho (EAst.tPrim p) (Val (Prim_v v)) <0> <0>
+    eval_env_step rho (EAst.tPrim p) (Val (Prim_v (prim_of_primitive_value v))) <0> <0>
+  (* Array literals: their default value, then their elements, from left to
+     right, as the ANF and CPS translations evaluate them *)
+  | eval_PrimArray_step :
+      forall (a : array_model EAst.term) (rho : env) (d : value) (vs : list value) fs ts,
+        eval_fuel_many rho (array_default a :: array_value a) (d :: vs) fs ts ->
+        eval_env_step rho (EAst.tPrim (prim_array a))
+          (Val (Prim_v (prim_array {| array_default := d; array_value := vs |}))) fs ts
+  | eval_PrimArray_step_OOT :
+      forall (a : array_model EAst.term) (args_done args_rest : list EAst.term)
+             (e : EAst.term) (vs : list value) (rho : env) fs f t ts,
+        array_default a :: array_value a = args_done ++ e :: args_rest ->
+        eval_fuel_many rho args_done vs fs ts ->
+        eval_env_fuel rho e OOT f t ->
+        eval_env_step rho (EAst.tPrim (prim_array a)) OOT (fs <+> f) (ts <+> t)
 
   (** ** Mutual evaluation of argument lists *)
   with eval_fuel_many : env -> list EAst.term -> list value -> nat -> trace -> Prop :=
@@ -261,6 +279,13 @@ Section FUEL_SEM.
   Scheme eval_env_step_ind' := Minimality for eval_env_step Sort Prop
     with eval_fuel_many_ind' := Minimality for eval_fuel_many Sort Prop
     with eval_env_fuel_ind' := Minimality for eval_env_fuel Sort Prop.
+
+  (** [eval_Prim_step], for a value given up to conversion *)
+  Lemma eval_Prim_step_eq rho p v pv :
+    trans_prim_val p = Some v ->
+    pv = prim_of_primitive_value v ->
+    eval_env_step rho (EAst.tPrim p) (Val (Prim_v pv)) <0> <0>.
+  Proof. intros h ->. now constructor. Qed.
 
 
   (** * Value determinism *)
@@ -427,8 +452,23 @@ Section FUEL_SEM.
       remember (EAst.tPrim p) as ea in H.
       remember (Val v_target) as rv in H.
       destruct H; try discriminate.
-      injection Heqea as <-. injection Heqrv as <-. subst.
-      congruence. 
+      all: injection Heqea as <-; injection Heqrv as <-; subst.
+      + congruence.
+      + (* [eval_Prim_step] does not apply to arrays *)
+        discriminate Htrans.
+    - (* eval_PrimArray_step *)
+      intros a rho0 d vs fs ts _ IHmany v_target f_t t_t Heval2.
+      remember (EAst.tPrim (prim_array a)) as ea in Heval2.
+      remember (Val v_target) as rv in Heval2.
+      destruct Heval2; try discriminate. subst.
+      remember (EAst.tPrim (prim_array a)) as ea in H.
+      remember (Val v_target) as rv in H.
+      destruct H; try discriminate.
+      all: injection Heqea as Heqp.
+      + (* [eval_Prim_step] does not apply to arrays *)
+        subst p. discriminate H.
+      + subst a0. injection Heqrv as <-.
+        specialize (IHmany _ _ _ H). congruence.
     (* eval_many_nil *)
     - intros rho0 vs2 fs2 ts2 Hmany2.
       remember (@nil EAst.term) as es in Hmany2.
@@ -622,7 +662,23 @@ Section FUEL_SEM.
         try match goal with
             | [ Hrv : Val _ = Val _ |- _ ] => injection Hrv as <-; subst
             end.
-      injection Heqea as <-. subst. split; [congruence | split; reflexivity].
+      all: injection Heqea as Heqp; subst.
+      + split; [congruence | split; reflexivity].
+      + (* [eval_Prim_step] does not apply to arrays *)
+        discriminate Htrans.
+    - intros a rho0 d vs fs ts _ IHmany.
+      intros v_target f_t t_t Heval2.
+      remember (EAst.tPrim (prim_array a)) as ea in Heval2.
+      remember (Val v_target) as rv in Heval2.
+      destruct Heval2; try discriminate;
+        try match goal with
+            | [ Hrv : Val _ = Val _ |- _ ] => injection Hrv as <-; subst
+            end.
+      all: injection Heqea as Heqp.
+      + (* [eval_Prim_step] does not apply to arrays *)
+        subst p. discriminate H.
+      + subst a0. specialize (IHmany _ _ _ H). destruct IHmany as [Heq [-> ->]].
+        injection Heq as <- <-. split; [reflexivity | split; reflexivity].
     - intros rho0 vs2 fs2 ts2 Hmany2.
       remember (@nil EAst.term) as es in Hmany2.
       destruct Hmany2; [split; [reflexivity | split; reflexivity] | discriminate].

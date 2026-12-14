@@ -300,7 +300,17 @@ Section Divergence.
       remember fuel_sem.OOT as r_oot in Hoot.
       destruct Hoot; try discriminate.
     - intros rho p v ht f_oot t_oot ev.
-      inversion ev.
+      inversion ev; subst.
+      match goal with H : trans_prim_val _ = Some _ |- _ => discriminate H end.
+    - intros a rho d vs fs ts Hmany IHmany f_oot t_oot Hoot.
+      remember (EAst.tPrim (EPrimitive.prim_array a)) as e_arr in Hoot.
+      remember fuel_sem.OOT as r_oot in Hoot.
+      destruct Hoot; try discriminate.
+      injection Heqe_arr as Heqa. subst.
+      eapply IHmany; eauto.
+    - intros a args_done args_rest e vs rho fs f t ts
+             Hargs Hdone IHdone Hoot IHoot.
+      exact I.
     - intros rho args_done e args_rest vs_done fs' f_oot t_oot ts'
              Hargs Hdone Hoot.
       destruct args_done; simpl in Hargs; discriminate.
@@ -679,6 +689,42 @@ Section Divergence.
       { eapply Hglob_fuel_zero; eauto. }
       exfalso. lia.
     - intros rho p v ht f' hlt; exfalso; lia.
+    - intros a rho d vs fs ts Hmany IHmany f' Hlt.
+      destruct (IHmany _ Hlt) as
+        (args_done & e & args_rest & vs_done & fs' & f_oot & t_oot & ts' &
+         Hargs & Hmany_done & Hoot & Hfuel).
+      subst.
+      exists (ts' + t_oot).
+      exact (@fuel_sem.eval_PrimArray_step_OOT
+               nat src_fuel_res src_trace_res
+               Σ a args_done args_rest e vs_done rho fs' f_oot t_oot ts'
+               Hargs Hmany_done Hoot).
+    - intros a args_done args_rest e vs rho fs f t ts
+             Hargs Hdone IHdone Hoot IHoot f' Hlt.
+      destruct (Nat.lt_ge_cases f' fs) as [Hlt_done | Hge_done].
+      + destruct (IHdone _ Hlt_done) as
+          (args_done' & e' & args_rest' & vs_done & fs' & f_oot & t_oot & ts' &
+           Hargs' & Hmany_done & Hoot' & Hfuel).
+        exists (ts' + t_oot).
+        assert (Hargs_total :
+                  EPrimitive.array_default a :: EPrimitive.array_value a =
+                  args_done' ++ e' :: (args_rest' ++ e :: args_rest)).
+        { rewrite Hargs. rewrite Hargs'. rewrite <- app_assoc. reflexivity. }
+        rewrite Hfuel.
+        exact (@fuel_sem.eval_PrimArray_step_OOT
+                 nat src_fuel_res src_trace_res
+                 Σ a args_done' (args_rest' ++ e :: args_rest) e'
+                 vs_done rho fs' f_oot t_oot ts'
+                 Hargs_total Hmany_done Hoot').
+      + assert (Hlt_oot : f' - fs < f) by lia.
+        destruct (IHoot _ Hlt_oot) as [t_oot' Hoot'].
+        exists (ts + t_oot').
+        assert (Heqf : f' = (fs + (f' - fs))) by lia.
+        rewrite Heqf.
+        exact (@fuel_sem.eval_PrimArray_step_OOT
+                 nat src_fuel_res src_trace_res
+                 Σ a args_done args_rest e vs rho fs (f' - fs) t_oot' ts
+                 Hargs Hdone Hoot').
     - intros rho f' Hlt. exfalso. lia.
     - intros rho e es v vs f fs t ts He IH_e Hes IH_es f' Hlt.
       destruct (Nat.lt_ge_cases f' f) as [Hlt_hd | Hge_hd].
@@ -1111,7 +1157,7 @@ Section Divergence.
     remember fuel_sem.OOT as r_oot in Hstep.
     remember (fs + f) as f_con in Hstep.
     destruct Hstep as [| | | | | | | | | | ind0 c0 args args_done0 args_rest0 e0 vs
-                         rho0 fs0 f0 t0 ts0 Hargs Hmany Hoot_e | | | | | |];
+                         rho0 fs0 f0 t0 ts0 Hargs Hmany Hoot_e | | | | | | | |];
       try discriminate.
     injection Heqe_con as -> -> Hargs_eq.
     rewrite Hargs_eq in Hargs.
@@ -3298,7 +3344,7 @@ Section Divergence.
             { symmetry. exact (@anf_env_rel_length func_tag default_tag tgm cmap Σ
                                                _ _ _ H7). }
             rewrite Hfl, Hle.
-            inversion Hwf_fix as [| | ? ? ? Hwf_rho' Hidx_bound Hwf_mfix_bodies |].
+            inversion Hwf_fix as [| | ? ? ? Hwf_rho' Hidx_bound Hwf_mfix_bodies | |].
             subst.
             eapply Forall_forall in Hwf_mfix_bodies;
               [| eapply nth_error_In; exact Hnth_d].
@@ -3309,7 +3355,7 @@ Section Divergence.
             exact (proj2 Hwf_bod). }
           assert (Hwf_body_env : well_formed_env Σ (v2 :: fuel_sem.make_rec_env mfix rho')).
           { constructor; [exact Hwf_v2 |].
-            inversion Hwf_fix as [| | ? ? ? Hwf_rho' Hidx_bound Hwf_mfix_bodies |].
+            inversion Hwf_fix as [| | ? ? ? Hwf_rho' Hidx_bound Hwf_mfix_bodies | |].
             subst.
             eapply well_formed_env_make_rec_env; eauto. }
           assert (Hcons_body :
@@ -5106,6 +5152,10 @@ Section Divergence.
             cbv [one_i fuel_resource_LambdaBox fuel_exp].
             simpl in Hlb |- *. lia. }
           exact Hoot_tgt.
+        + (* eval_PrimArray_step_OOT: arrays have no ANF translation *)
+          rewrite <- Heqe_cur in Hrel.
+          exfalso. inversion Hrel; subst.
+          match goal with Hp : trans_prim_val _ = Some _ |- _ => discriminate Hp end.
     }
     exact (Hmain (f, e) vs t Hoot_init).
   Qed.
