@@ -389,29 +389,43 @@ Proof. destruct p as [[] x]; cbn; auto. Qed.
 Lemma obs_val_prim_inv tgm t p v :
   obs_val tgm t v -> t = EAst.tPrim (prim_val_of_primitive_value p) -> v = Vprim p.
 Proof.
-  intros [ind c args tag vs _ _ | t' clo rho fds f env hfun | t' clo rho fds f env g hfun | p'] e;
+  intros [ind c args tag vs _ _ | t' clo rho fds f env hfun | t' clo rho fds f env g hfun | p'
+         | d vs d' vs' _ _] e;
     try discriminate.
   1-2: subst t'; destruct hfun.
-  injection e as e. apply prim_val_of_primitive_value_inj in e. now subst.
+  - injection e as e. apply prim_val_of_primitive_value_inj in e. now subst.
+  - injection e as e. exfalso. apply (prim_val_not_array p). now rewrite -e.
 Qed.
 
-(* An erased value headed by a function is a closure with one or two fields after its code *)
+(* An erased value headed by a function is a closure with one or two fields after its code, or
+   a primitive array *)
 Lemma obs_val_headed_fun tgm t v :
   obs_val tgm t v -> headed head_fun t ->
-  exists clo rho fds f vs, v = Vconstr clo (Vfun rho fds f :: vs) /\ (#|vs| = 1 \/ #|vs| = 2).
+  (exists clo rho fds f vs, v = Vconstr clo (Vfun rho fds f :: vs) /\ (#|vs| = 1 \/ #|vs| = 2)) \/
+  (exists a, t = EAst.tPrim (EPrimitive.prim_array a)).
 Proof.
-  intros [ind c args' tag vs _ _ | t' clo rho fds f env _ | t' clo rho fds f env g _ | p]
+  intros [ind c args' tag vs _ _ | t' clo rho fds f env _ | t' clo rho fds f env g _ | p
+         | d vs d' vs' _ _]
          (hd & args & e & hh).
   - destruct args as [|a args].
     + cbn in e. subst hd. destruct hh.
     + exfalso. apply (f_equal EAst.isApp) in e.
       rewrite (mkApps_nonnil_isApp hd (a :: args) ltac:(discriminate)) in e. discriminate.
-  - exists clo, rho, fds, f, [env]. now split; [|left].
-  - exists clo, rho, fds, f, [env; g]. now split; [|right].
+  - left. exists clo, rho, fds, f, [env]. now split; [|left].
+  - left. exists clo, rho, fds, f, [env; g]. now split; [|right].
   - destruct args as [|a args].
     + cbn in e. subst hd. exact (False_ind _ (prim_val_not_array p hh)).
     + exfalso. apply (f_equal EAst.isApp) in e.
       rewrite (mkApps_nonnil_isApp hd (a :: args) ltac:(discriminate)) in e. discriminate.
+  - right. eexists. reflexivity.
+Qed.
+
+(* The arguments of a well-formed block are well-formed *)
+Lemma wellformed_tConstruct_args {efl : EEnvFlags} Σ k ind c ts :
+  wellformed Σ k (EAst.tConstruct ind c ts) -> forallb (wellformed Σ k) ts.
+Proof.
+  cbn. destruct cstr_as_blocks; rtoProp; intuition auto.
+  destruct ts; [reflexivity | discriminate].
 Qed.
 
 Lemma ctor_rep_of_block_ordinal cenv t ord n :
@@ -464,19 +478,22 @@ Qed.
 Lemma vrel_layout {efl : EEnvFlags} (Σ0 : Ast.Env.global_env) Σe cenv ge h m :
   (forall kn sh, erased_shape Σe kn = Some sh -> template_shape Σ0 kn = Some sh) ->
   wf_glob Σe ->
+  (* CertiRocq's verified pipeline does not take primitive arrays *)
+  has_primarray = false ->
   cenv_extends (top_cenv default_ctor_tag default_ind_tag (inductive_env_east Σe)) cenv ->
   forall v t, vrel Σ0 (form_unboxed Σ0) (headed head_fun) v t ->
+  wellformed Σe 0 t ->
   forall v_tgt w,
     obs_val (top_tgm default_ctor_tag default_ind_tag (inductive_env_east Σe)) t v_tgt ->
     repr_val cenv (M.empty unit) ge (fun _ _ => True) h m v_tgt w ->
     layout Σ0 ge m v w.
 Proof.
-  intros hshape hwfg hext.
-  apply (vrel_ind' Σ0 (form_unboxed Σ0) (headed head_fun) (fun v t => forall v_tgt w,
+  intros hshape hwfg hnoarr hext.
+  apply (vrel_ind' Σ0 (form_unboxed Σ0) (headed head_fun) (fun v t => wellformed Σe 0 t -> forall v_tgt w,
     obs_val (top_tgm default_ctor_tag default_ind_tag (inductive_env_east Σe)) t v_tgt ->
     repr_val cenv (M.empty unit) ge (fun _ _ => True) h m v_tgt w -> layout Σ0 ge m v w)).
   - (* A constructor of a data type *)
-    intros ind c u params args ts t hd ha hargs IH hf v_tgt w hobs hrepr.
+    intros ind c u params args ts t hd ha hargs IH hf hwft v_tgt w hobs hrepr.
     have hlen := Forall2_length hargs.
     destruct hf as [[h1 ->] | [hn1 ->]];
       change (ind_arities Σ0 ind) with (ctor_arities Σ0 ind) in *.
@@ -485,9 +502,9 @@ Proof.
       destruct args as [|a [|]]; cbn in hlen; try discriminate.
       destruct c as [|[|c]]; cbn in ha; try discriminate.
       inversion IH as [|? ? ? ? hP _]; subst.
-      apply layout_unboxed; [exact hd|exact h1|exact (hP v_tgt w hobs hrepr)].
+      apply layout_unboxed; [exact hd|exact h1|exact (hP hwft v_tgt w hobs hrepr)].
     + (* A constant or a block *)
-      inversion hobs as [? ? ? tag vs htag hvs| ? ? ? ? ? ? hfun| ? ? ? ? ? ? ? hfun|]; subst;
+      inversion hobs as [? ? ? tag vs htag hvs| ? ? ? ? ? ? hfun| ? ? ? ? ? ? ? hfun| |]; subst;
         [|destruct hfun..].
       have hlenv := Forall2_length hvs.
       (* Its arity and its ordinal in the constructor table *)
@@ -534,19 +551,23 @@ Proof.
            cbv beta iota. lia.
         -- exact hloads.
         -- (* The arguments *)
-           clear -IH hvs hws.
-           induction IH as [|a t0 args ts hP _ IHl] in vs, ws, hvs, hws |- *.
+           apply wellformed_tConstruct_args in hwft.
+           clear -IH hvs hws hwft.
+           induction IH as [|a t0 args ts hP _ IHl] in vs, ws, hvs, hws, hwft |- *.
            ++ inversion hvs; subst. inversion hws; subst. constructor.
            ++ inversion hvs as [|? v1 ? vs' hv1 hvs']; subst.
               inversion hws as [|? w1 ? ws' hw1 hws']; subst.
-              constructor; [exact (hP v1 w1 hv1 hw1)|exact (IHl _ hvs' _ hws')].
+              cbn in hwft. move/andP: hwft => [hwt0 hwfts].
+              constructor; [exact (hP hwt0 v1 w1 hv1 hw1)|exact (IHl hwfts _ hvs' _ hws')].
   - (* A primitive integer, float or string *)
-    intros v p0 hp v_tgt w hobs hrepr.
+    intros v p0 hp _ v_tgt w hobs hrepr.
     rewrite (obs_val_prim_inv _ _ p0 _ hobs eq_refl) in hrepr.
     exact (layout_prim _ _ _ _ _ _ hp (repr_val_prim _ _ _ _ _ _ _ _ hrepr)).
   - (* Any other value *)
-    intros v t hnd hnp ho v_tgt w hobs hrepr.
-    destruct (obs_val_headed_fun _ _ _ hobs ho) as (clo & rho & fds & f & vs & -> & hlen).
+    intros v t hnd hnp ho hwft v_tgt w hobs hrepr.
+    destruct (obs_val_headed_fun _ _ _ hobs ho) as [(clo & rho & fds & f & vs & -> & hlen) | [a ->]].
+    2:{ (* not a primitive array *)
+      exfalso. cbn in hwft. rewrite /has_prim /= hnoarr in hwft. discriminate hwft. }
     exact (layout_closure _ _ _ _ _ hnd hnp
              (repr_val_closure _ _ _ _ _ _ _ _ _ _ _ _ hlen hrepr)).
 Qed.
@@ -599,9 +620,12 @@ Proof.
     destruct (erased_value o p hwt hmap v htyped hunsafe hev) as (v_e & hev_e & hrel).
     destruct hev_er as [hev_er], hev_e as [hev_e].
     have heq := EWcbvEval.eval_deterministic hev_er hev_e. subst v_e.
+    (* The value is well-formed, hence not a primitive array *)
+    have hwfv := @EWcbvEval.eval_wellformed (certirocq_flags env_flags) final_wcbv_flags _
+                   eq_refl (proj1 hwf) _ _ (proj2 hwf) hev_er.
     exact (vrel_layout (reorder_genv im p.1) (erased_program o p hwt hmap).1 (anf_cenv r)
              (globalenv pc') h' m'
              (fun kn sh => erased_program_shape o p hwt hmap kn sh htyped hunsafe)
-             (proj1 hwf) hcenv _ v_er hrel v_tgt w0 hobs hrepr).
+             (proj1 hwf) eq_refl hcenv _ v_er hrel hwfv v_tgt w0 hobs hrepr).
   - right. exact habort.
 Qed.

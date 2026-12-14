@@ -87,7 +87,6 @@ Section FunCorresp.
           (Hwf_glob : wf_glob Σ)
           (HnoVar : has_tVar = false) (HnoEvar : has_tEvar = false) (HnoCoFix : has_tCoFix = false)
           (HnoLazy : has_tLazy_Force = false) (Hblocks : cstr_as_blocks = true)
-          (HnoArray : has_primarray = false)
           (no_prims : forall s, find_prim prims s = None)
           (Htgm : registered_constructors tgm Σ).
 
@@ -115,7 +114,7 @@ Section FunCorresp.
                                     lookup_const ([] : const_map) s <> None).
     { intros s d Hlk. discriminate. }
     pose proof (@anf_cvt_global_corresp func_tag default_tag prim_map tgm prims efl Σ Hwf_glob
-                  HnoAxioms HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray no_prims
+                  HnoAxioms HnoVar HnoEvar HnoCoFix HnoLazy Hblocks no_prims
                   (List.rev Σ) [] [] Sg HΣ_top Hcm_empty Htgm tt (comp_d, tt)) as Hg.
     assert (Hfresh : fresh Sg (state.next_var comp_d)).
     { intros v hv. unfold Sg, Ensembles.In. cbn in hv. lia. }
@@ -126,7 +125,7 @@ Section FunCorresp.
     rewrite runState_bind in Hrun.
     cbn [wellformed] in Hwf. apply Bool.andb_true_iff in Hwf as [_ Hwf].
     pose proof (@anf_cvt_exp_corresp func_tag default_tag prim_map tgm prims cm efl Σ
-                  HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray no_prims Hcm Htgm
+                  HnoVar HnoEvar HnoCoFix HnoLazy Hblocks no_prims Hcm Htgm
                   main "main" [(next_id + 1)%positive] (add_var_name new_var_map (next_id + 1)%positive) Sg'
                   Hwf (var_map_correct_cons _ _ _ var_map_correct_nil) tt (s1, tt) Hfr) as He.
     destruct compM.runState as [[e1 | [r C]] [s2 u2]]; [discriminate|].
@@ -273,7 +272,6 @@ Proof.
   - reflexivity.
   - reflexivity.
   - reflexivity.
-  - reflexivity.
   - instantiate (1 := []). intros s. reflexivity.
   all: try first [exact hwb | exact hg | exact hc | exact hy | exact hycm | exact hhcm
                  | exact hxf0 | exact hxk | exact hev].
@@ -375,7 +373,7 @@ Proof.
   have hwfm := proj2 hwf.
   destruct (convert_fun_anf_corresp fun_fun_tag default_ctor_tag default_ind_tag
               (inductive_env_east Σ') Σ' (efl := certirocq_flags env_flags) eq_refl
-              (M.empty _) [] (proj1 hwf) eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl
+              (M.empty _) [] (proj1 hwf) eq_refl eq_refl eq_refl eq_refl eq_refl
               (fun _ => eq_refl) (convert_env_reg _ _ _) next_id _ _ _ hwfm hcvt)
     as (na & body & cm & Sg' & S' & C_env & C & r0 & hmain & hg & hc & ->).
   destruct (app_prog_scoping fun_fun_tag default_ctor_tag _ _ _ _ _ _ _ _ _ r0

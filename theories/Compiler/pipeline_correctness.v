@@ -133,7 +133,14 @@ Inductive obs_val (tgm : conId_map) : EAst.term -> val -> Prop :=
     is_function_value t ->
     obs_val tgm t (Vconstr clo_tag [Vfun rho fds f; env; g])
 | obs_prim p :
-    obs_val tgm (EAst.tPrim (prim_val_of_primitive_value p)) (Vprim p).
+    obs_val tgm (EAst.tPrim (prim_val_of_primitive_value p)) (Vprim p)
+(* an array: the block of its default value and its elements *)
+| obs_array d vs d' vs' :
+    obs_val tgm d d' ->
+    Forall2 (obs_val tgm) vs vs' ->
+    obs_val tgm (EAst.tPrim (EPrimitive.prim_array
+                               {| EPrimitive.array_default := d; EPrimitive.array_value := vs |}))
+                (Vconstr array_ctor_tag (d' :: vs')).
 
 Lemma fs_value_to_term_prim p :
   fs_value_to_term (Prim_v (prim_of_primitive_value p)) =
@@ -180,9 +187,25 @@ Proof.
     repeat (match type of h2 with context [match ?x with _ => _ end] => destruct x end;
             try contradiction).
     constructor. apply substl_fix.
-  - destruct v_anf; cbn in h1; try contradiction. subst.
-    destruct v_tgt; cbn in h2; try contradiction. subst.
-    rewrite fs_value_to_term_prim. constructor.
+  - destruct v_anf; cbn in h1; try contradiction.
+    + destruct p as [[] ?]; cbn in h1; destruct h1; contradiction.
+    + apply prim_of_primitive_value_inj in h1. subst.
+      destruct v_tgt; cbn in h2; try contradiction. subst.
+      rewrite fs_value_to_term_prim. constructor.
+  - destruct v_anf; cbn in h1; try contradiction.
+    2:{ exfalso. now apply (prim_array_neq_prim_of_primitive_value _ _ h1). }
+    destruct h1 as [-> h1].
+    destruct v_tgt; cbn in h2; try contradiction. destruct h2 as [<- h2].
+    inversion h1 as [|? a ? l1' ha hl1]; subst. inversion h2 as [|? b ? l2' hb hl2]; subst.
+    rewrite /= /EPrimitive.map_array_model /=. apply obs_array.
+    { eapply IHv_src; [now apply anf_toplevel.value_ref_eq | now apply value_ref_cc_eq]. }
+    clear -H hl1 hl2. revert l1' l2' hl1 hl2.
+    induction H as [|v vs hv _ IH]; intros l1 l2 h1 h2.
+    + inversion h1; subst. inversion h2; subst. apply Forall2_nil.
+    + inversion h1 as [|? a ? l1' ha hl1]; subst.
+      inversion h2 as [|? b ? l2' hb hl2]; subst. cbn.
+      apply Forall2_cons; [|now eauto].
+      eapply hv; [now apply anf_toplevel.value_ref_eq | now apply value_ref_cc_eq].
 Qed.
 
 (** The same with the value relation of the pipeline with the apply pass *)
@@ -207,8 +230,24 @@ Proof.
     inversion h2; subst; constructor; apply substl_lambda.
   - destruct v_anf; cbn in h1; try contradiction.
     inversion h2; subst; constructor; apply substl_fix.
-  - destruct v_anf; cbn in h1; try contradiction. subst.
-    inversion h2; subst. rewrite fs_value_to_term_prim. constructor.
+  - destruct v_anf; cbn in h1; try contradiction.
+    + destruct p as [[] ?]; cbn in h1; destruct h1; contradiction.
+    + apply prim_of_primitive_value_inj in h1. subst.
+      inversion h2; subst. rewrite fs_value_to_term_prim. constructor.
+  - destruct v_anf; cbn in h1; try contradiction.
+    2:{ exfalso. now apply (prim_array_neq_prim_of_primitive_value _ _ h1). }
+    destruct h1 as [-> h1].
+    inversion h2 as [? ? vs2 h2'| | | |]; subst. clear h2.
+    inversion h1 as [|? a ? l1' ha hl1]; subst. inversion h2' as [|? b ? l2' hb hl2]; subst.
+    rewrite /= /EPrimitive.map_array_model /=. apply obs_array.
+    { eapply IHv_src; [now apply anf_toplevel.value_ref_eq | exact hb]. }
+    clear -H hl1 hl2. revert l1' l2' hl1 hl2.
+    induction H as [|v vs hv _ IH]; intros l1 l2 h1 h2.
+    + inversion h1; subst. inversion h2; subst. apply Forall2_nil.
+    + inversion h1 as [|? a ? l1' ha hl1]; subst.
+      inversion h2 as [|? b ? l2' hb hl2]; subst. cbn.
+      apply Forall2_cons; [|now eauto].
+      eapply hv; [now apply anf_toplevel.value_ref_eq | exact hb].
 Qed.
 
 (** ** From MetaRocq's evaluation to [fuel_sem] *)
@@ -283,7 +322,7 @@ Proof.
   intros wf ie hcvt.
   destruct (anf_corresp.convert_top_anf_corresp func_tag default_tag default_itag ie Σ
     (efl := certirocq_flags env_flags) eq_refl (M.empty _) [] (proj1 wf)
-    eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl (fun _ => eq_refl) (convert_env_reg _ _ _)
+    eq_refl eq_refl eq_refl eq_refl eq_refl (fun _ => eq_refl) (convert_env_reg _ _ _)
     next_id e e_tgt comp_d (proj2 wf) hcvt)
     as (cm & Sg & S' & C_env & C & r & hglob & hmain & ->).
   exact: anf_cvt_program_scoping hglob hmain.
@@ -730,7 +769,7 @@ Proof.
   - move/andP: hu => [hunb /Nat.eqb_eq hlen]. destruct args as [|a []] => //.
     cbn in hobs; rewrite hunb in hobs. inversion hargs; subst. eapply fo_ref_unboxed; eauto.
   - rewrite unbox_fo_constr ?hu // in hobs.
-    inversion hobs as [? ? ? tag vs htag hvs| | |]; subst; cbn in *; try contradiction.
+    inversion hobs as [? ? ? tag vs htag hvs| | | |]; subst; cbn in *; try contradiction.
     eapply fo_ref_constr; [now rewrite hu|exact htag|].
     clear -IH hargs hvs. revert vs hvs.
     refine ((fix aux l (hl : Forall (firstorder_evalue_block Σw) l) {struct hl} :

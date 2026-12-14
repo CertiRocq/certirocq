@@ -93,8 +93,7 @@ Section Refinement.
           (HnoEvar : has_tEvar = false)
           (HnoCoFix : has_tCoFix = false)
           (HnoLazy : has_tLazy_Force = false)
-          (Hblocks : cstr_as_blocks = true)
-          (HnoArray : has_primarray = false).
+          (Hblocks : cstr_as_blocks = true).
   Context (no_prims : forall s, find_prim prims s = None).
 
   Fixpoint value_ref' (v1 : fuel_sem.value) (v2 : val) : Prop :=
@@ -112,6 +111,13 @@ Section Refinement.
     | fuel_sem.Clos_v _ _ _, Vfun _ _ _ => True
     | fuel_sem.ClosFix_v _ _ _, Vfun _ _ _ => True
     | fuel_sem.Prim_v v, Vprim v' => v = prim_of_primitive_value v'
+    | fuel_sem.Prim_v v, Vconstr c (d' :: vs2) =>
+      c = array_ctor_tag /\
+      match v with
+      | existT _ (EPrimitive.primArrayModel a) =>
+        value_ref' (EPrimitive.array_default a) d' /\ Forall2_aux (EPrimitive.array_value a) vs2
+      | _ => False
+      end
     | _, _ => False
     end.
 
@@ -122,24 +128,43 @@ Section Refinement.
     | fuel_sem.Clos_v _ _ _, Vfun _ _ _ => True
     | fuel_sem.ClosFix_v _ _ _, Vfun _ _ _ => True
     | fuel_sem.Prim_v v, Vprim v' => v = prim_of_primitive_value v'
+    | fuel_sem.Prim_v v, Vconstr c vs2 =>
+      c = array_ctor_tag /\
+      match v with
+      | existT _ (EPrimitive.primArrayModel a) =>
+        Forall2 value_ref' (EPrimitive.array_default a :: EPrimitive.array_value a) vs2
+      | _ => False
+      end
     | _, _ => False
     end.
+
+  (** The local fixpoint of [value_ref'] on lists is [Forall2 value_ref'] *)
+  Lemma value_ref'_list vs1 vs2 :
+    (fix Forall2_aux vs1 vs2 :=
+       match vs1, vs2 with
+       | [], [] => True
+       | v1' :: vs1', v2' :: vs2' => value_ref' v1' v2' /\ Forall2_aux vs1' vs2'
+       | _, _ => False
+       end) vs1 vs2 <-> Forall2 value_ref' vs1 vs2.
+  Proof.
+    revert vs2. induction vs1 as [| v vs IH]; intros [| v' vs']; cbn;
+      split; try easy; try (intros H; inv H; fail).
+    - intros [Hv Hvs]. constructor; [exact Hv | now apply IH].
+    - intros H; inv H. split; [assumption | now apply IH].
+  Qed.
 
   Lemma value_ref_eq v1 v2 :
     value_ref' v1 v2 <-> value_ref v1 v2.
   Proof.
-    induction v1; try easy.
-
-    destruct v2; simpl; try easy.
-
-    revert l0. induction l; intros l'.
-    - split; intros [H1 H2]. split; eauto; destruct l'; eauto.
-      inv H2. split; eauto.
-    - split; intros [H1 H2].
-      + split; eauto. destruct l'; inv H2.
-        constructor; eauto. eapply IHl. split; eauto.
-      + split; eauto. destruct l'; inv H2.
-        constructor; eauto. eapply IHl. split; eauto.
+    destruct v1; try easy.
+    - destruct v2; simpl; try easy.
+      rewrite value_ref'_list. reflexivity.
+    - destruct v2; simpl; try easy.
+      destruct p as [t [i|f|s|a]]; destruct l as [| d' vs2]; cbn; split; try easy.
+      + intros (Hc & Hd & Hvs). split; [exact Hc |].
+        constructor; [exact Hd | now apply value_ref'_list].
+      + intros [Hc H]. inv H. split; [reflexivity |].
+        split; [assumption | now apply value_ref'_list].
   Qed.
 
   Definition refines (M : nat) (e_src : EAst.term) (e_tgt : exp) : Prop :=
@@ -164,7 +189,8 @@ Section Refinement.
     value_ref v1 v3.
   Proof.
     revert v2 v3.
-    induction v1 using fuel_sem.value_ind'; intros v2 v3 Hval Hpre; inv Hval.
+    induction v1 using fuel_sem.value_ind'; intros v2 v3 Hval Hpre;
+      [inv Hval | inv Hval | inv Hval | |].
     - rewrite preord_val_eq in Hpre.
       destruct v3; try contradiction. inv Hpre.
       simpl. split. assumption.
@@ -180,10 +206,26 @@ Section Refinement.
     - rewrite preord_val_eq in Hpre.
       destruct v3; try contradiction.
       simpl. exact I.
-    - rewrite preord_val_eq in Hpre.
+    - apply anf_val_rel_prim_inv in Hval. subst v2.
+      rewrite preord_val_eq in Hpre.
       destruct v3; try contradiction.
       cbn in Hpre. subst.
       simpl. reflexivity.
+    - apply anf_val_rel_prim_array_inv in Hval as (d' & vs' & -> & Hd & Hvs).
+      rewrite preord_val_eq in Hpre.
+      destruct v3; try contradiction. inv Hpre.
+      match goal with H : Forall2 _ (d' :: vs') _ |- _ => inv H end.
+      simpl. split; [reflexivity |].
+      constructor.
+      + eapply value_ref_eq. eauto.
+      + match goal with
+        | IHvs : Forall _ vs, Hvs3 : Forall2 _ vs' ?l |- Forall2 _ vs ?l =>
+          revert vs' l Hvs Hvs3; induction IHvs; intros vs' l Hvs Hvs3
+        end.
+        * inv Hvs. match goal with H : Forall2 _ [] _ |- _ => inv H end. constructor.
+        * inv Hvs.
+          match goal with H : Forall2 (preord_val _ _ _) (_ :: _) _ |- _ => inv H end.
+          constructor; eauto. eapply value_ref_eq. eauto.
   Qed.
 
   Theorem anf_correct_top_explicit e Sg Sg' S' C_env C r :
@@ -216,7 +258,7 @@ Section Refinement.
       @anf_val_rel_exists func_tag default_tag prim_map tgm prims cmap
         _ Σ nat Hf_src Ht_src
         Hglob_term Hwf_glob
-        HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+        HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
         no_prims Hcmap_complete Hcmap_sound Hcmap_nodup_keys Hcmap_eval_coherent Htgm).
     destruct (@global_ctx_correct_top
                 func_tag kon_tag default_tag default_itag
@@ -226,7 +268,7 @@ Section Refinement.
                 cenv_tgm_coh
                 Hglob_term Hglob_fuel_zero Hglob_wf
                 prim_map prims Hwf_glob
-                HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+                HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
                 no_prims
                 C_env Sg Sg'
                 Hglob_cvt (M.empty val))
@@ -394,7 +436,7 @@ Section Refinement.
       @anf_val_rel_exists func_tag default_tag prim_map tgm prims cmap
         _ Σ nat Hf_src Ht_src
         Hglob_term Hwf_glob
-        HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+        HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
         no_prims Hcmap_complete Hcmap_sound Hcmap_nodup_keys Hcmap_eval_coherent Htgm).
     destruct (@global_ctx_correct_top
                 func_tag kon_tag default_tag default_itag
@@ -404,7 +446,7 @@ Section Refinement.
                 cenv_tgm_coh
                 Hglob_term Hglob_fuel_zero Hglob_wf
                 prim_map prims Hwf_glob
-                HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+                HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
                 no_prims
                 C_env Sg Sg'
                 Hglob_cvt (M.empty val))
@@ -565,8 +607,7 @@ Section ComputationalRefinement.
           (HnoEvar : has_tEvar = false)
           (HnoCoFix : has_tCoFix = false)
           (HnoLazy : has_tLazy_Force = false)
-          (Hblocks : cstr_as_blocks = true)
-          (HnoArray : has_primarray = false).
+          (Hblocks : cstr_as_blocks = true).
   Context (no_prims : forall s, find_prim prims s = None).
 
   Local Notation top_cenv := (top_cenv default_tag default_itag ie).
@@ -588,7 +629,7 @@ Section ComputationalRefinement.
                  func_tag default_tag default_itag
                  ie Σ efl HnoAxioms
                  prim_map prims Hwf_glob
-                 HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+                 HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
                  no_prims Htgm
                  next_id e e_tgt comp_d' Hwf Hrun)
       as [cm [Sg' [S' [C_env [C [r [Hglob_cvt [Hmain_cvt ->]]]]]]]].
@@ -600,7 +641,7 @@ Section ComputationalRefinement.
               cenv_tgm_coh
               Hglob_term Hglob_fuel_zero Hglob_wf
               prim_map prims Hwf_glob
-              HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+              HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
               no_prims
               e (fun x => (next_id <= x)%positive) Sg' S'
               C_env C r); eauto.
@@ -622,7 +663,7 @@ Section ComputationalRefinement.
                  func_tag default_tag default_itag
                  ie Σ efl HnoAxioms
                  prim_map prims Hwf_glob
-                 HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+                 HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
                  no_prims Htgm
                  next_id e e_tgt comp_d' Hwf Hrun)
       as [cm [Sg' [S' [C_env [C [r [Hglob_cvt [Hmain_cvt ->]]]]]]]].
@@ -634,7 +675,7 @@ Section ComputationalRefinement.
               cenv_tgm_coh
               Hglob_term Hglob_fuel_zero Hglob_wf
               prim_map prims Hwf_glob
-              HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+              HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
               no_prims
               e (fun x => (next_id <= x)%positive) Sg' S'
               C_env C r); eauto.

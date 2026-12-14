@@ -104,8 +104,7 @@ Section AnfApp.
           (HnoEvar : has_tEvar = false)
           (HnoCoFix : has_tCoFix = false)
           (HnoLazy : has_tLazy_Force = false)
-          (Hblocks : cstr_as_blocks = true)
-          (HnoArray : has_primarray = false).
+          (Hblocks : cstr_as_blocks = true).
   Context (no_prims : forall s, find_prim prims s = None).
 
   Context (tE tS : ctor_tag) (tb : nat -> ctor_tag) (Hst : string_tags tgm tE tS tb).
@@ -203,7 +202,7 @@ Section AnfApp.
       @anf_val_rel_exists func_tag default_tag prim_map tgm prims cmap
         _ Σ nat Hf_src Ht_src
         Hglob_term Hwf_glob
-        HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+        HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
         no_prims Hcmap_complete Hcmap_sound Hcmap_nodup_keys Hcmap_eval_coherent Htgm).
     set (w_in := string_val tE tS tb s_in).
     set (w_out := string_val tE tS tb s_out).
@@ -218,7 +217,7 @@ Section AnfApp.
                 tgm cmap cenv Σ efl HnoAxioms dcon_to_tag_inj Htgm cenv_tgm_coh
                 Hglob_term Hglob_fuel_zero Hglob_wf
                 prim_map prims Hwf_glob
-                HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray no_prims
+                HnoVar HnoEvar HnoCoFix HnoLazy Hblocks no_prims
                 C_env Sg Sg' Hglob_cvt rho1)
       as [rho_g [F_glob [T_glob [Hglob_rho Hpre_glob]]]].
     set (rho_L := M.set y w_in (def_funs Bh Bh rho_g rho_g)).

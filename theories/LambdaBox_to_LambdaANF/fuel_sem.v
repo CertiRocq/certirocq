@@ -33,10 +33,12 @@ Lemma value_ind' (P : value -> Prop) :
   (forall dc vs, Forall P vs -> P (Con_v dc vs)) ->
   (forall vs na e, Forall P vs -> P (Clos_v vs na e)) ->
   (forall vs mfix n, Forall P vs -> P (ClosFix_v vs mfix n)) ->
-  (forall v, P (Prim_v v)) ->
+  (forall p, P (Prim_v (prim_of_primitive_value p))) ->
+  (forall d vs, P d -> Forall P vs ->
+     P (Prim_v (EPrimitive.prim_array {| EPrimitive.array_default := d; EPrimitive.array_value := vs |}))) ->
   (forall v, P v).
 Proof.
-  intros H1 H2 H3 H4.
+  intros H1 H2 H3 H4 H5.
   fix IHv 1; intros v. destruct v.
   - eapply H1. induction l.
     constructor.
@@ -47,7 +49,13 @@ Proof.
   - eapply H3. induction l.
     constructor.
     constructor. eapply IHv. eassumption.
-  - eapply H4.
+  - destruct p as [t m]. destruct m as [i|f|s|[d vs]].
+    + exact (H4 (existT _ AstCommon.primInt i)).
+    + exact (H4 (existT _ AstCommon.primFloat f)).
+    + exact (H4 (existT _ AstCommon.primString s)).
+    + eapply H5; [eapply IHv|]. induction vs.
+      constructor.
+      constructor. eapply IHv. eassumption.
 Qed.
 
 

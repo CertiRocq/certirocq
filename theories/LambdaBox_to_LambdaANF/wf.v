@@ -63,10 +63,32 @@ Section WF.
       forall v, well_formed_val (Prim_v (prim_of_primitive_value v))
   (* Arrays, when the flags allow them, as in MetaRocq's [wellformed_val] *)
   | Wf_PrimArray :
-      forall a, has_primarray = true -> well_formed_val (Prim_v (EPrimitive.prim_array a)).
+      forall d vs,
+        has_primarray = true ->
+        well_formed_val d ->
+        Forall well_formed_val vs ->
+        well_formed_val (Prim_v (EPrimitive.prim_array
+                                   {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})).
 
   Definition well_formed_env (rho : env) : Prop :=
     Forall well_formed_val rho.
+
+  (** Inversion on arrays, without injecting dependent pairs *)
+  Lemma well_formed_val_prim_array_inv d vs :
+    well_formed_val (Prim_v (EPrimitive.prim_array
+                               {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) ->
+    has_primarray = true /\ well_formed_val d /\ Forall well_formed_val vs.
+  Proof.
+    intros H.
+    remember (Prim_v (EPrimitive.prim_array
+                        {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) as v eqn:He.
+    destruct H; try discriminate He;
+      apply (f_equal (fun v => match v with Prim_v q => q | _ => EPrimitive.prim_array
+                        {| EPrimitive.array_default := d; EPrimitive.array_value := vs |} end)) in He;
+      cbn in He.
+    - symmetry in He. now apply prim_array_neq_prim_of_primitive_value in He.
+    - apply prim_array_inj in He. injection He as -> ->. auto.
+  Qed.
 
 
   (** ** Wellformed decomposition lemmas *)
@@ -372,8 +394,10 @@ Section WF_EVAL.
     - intros rho0 p p' htr Hwf Hwft.
       constructor.
     (* eval_PrimArray_step *)
-    - intros a rho0 d vs fs ts _ _ Hwfe Hwft.
-      apply wellformed_tPrim_array in Hwft as [Ha _]. now constructor.
+    - intros a rho0 d vs fs ts _ IH Hwfe Hwft.
+      apply wellformed_tPrim_array in Hwft as [Ha Hwft].
+      specialize (IH Hwfe Hwft).
+      constructor; [exact Ha | exact (Forall_inv IH) | exact (Forall_inv_tail IH)].
     (* eval_many_nil *)
     - intros rho0 _ _. constructor.
     (* eval_many_cons *)
@@ -544,8 +568,10 @@ Section WF_EVAL.
     - intros rho0 p p' htr Hwf Hwft.
       constructor.
     (* eval_PrimArray_step *)
-    - intros a rho0 d vs fs ts _ _ Hwfe Hwft.
-      apply wellformed_tPrim_array in Hwft as [Ha _]. now constructor.
+    - intros a rho0 d vs fs ts _ IH Hwfe Hwft.
+      apply wellformed_tPrim_array in Hwft as [Ha Hwft].
+      specialize (IH Hwfe Hwft).
+      constructor; [exact Ha | exact (Forall_inv IH) | exact (Forall_inv_tail IH)].
     (* eval_many_nil *)
     - intros rho0 _ _. constructor.
     (* eval_many_cons *)
@@ -763,8 +789,9 @@ Section EVAL_RESTRICT.
     (* eval_PrimArray_step *)
     - intros a rho0 d vs fs ts _ IH Hwfe Hwft.
       apply (wellformed_tPrim_array Σ_tail) in Hwft as [Ha Hwft].
-      destruct (IH Hwfe Hwft) as [Hmany' _].
-      split; [eapply fuel_sem.eval_PrimArray_step; exact Hmany' | now constructor].
+      destruct (IH Hwfe Hwft) as [Hmany' Hwfs].
+      split; [eapply fuel_sem.eval_PrimArray_step; exact Hmany' |].
+      constructor; [exact Ha | exact (Forall_inv Hwfs) | exact (Forall_inv_tail Hwfs)].
     (* eval_PrimArray_step_OOT *)
     - intros a args_done args_rest e0 vs rho0 fs f0 t0 ts
              Hargs _ IHmany _ IHe Hwfe Hwft.

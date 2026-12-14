@@ -166,7 +166,7 @@ Section Correctness.
     have wf : wf_env_east ie.
     { apply wf_env_inductive. apply wf'. }
     unshelve eset (prf := anf_corresp.convert_top_anf_total func_tag default_tag default_itag ie (fst p) 
-      (efl:=certirocq_flags env_flags) eq_refl (M.empty _) [] (proj1 wf') eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl
+      (efl:=certirocq_flags env_flags) eq_refl (M.empty _) [] (proj1 wf') eq_refl eq_refl eq_refl eq_refl eq_refl
       _
       (convert_env_reg _ _ _) next_id _ (proj2 wf')); trea.
     destruct prf as [e_tgt [comp_d' heq]]. exists e_tgt, comp_d'. split.

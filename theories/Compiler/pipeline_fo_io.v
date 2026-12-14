@@ -193,7 +193,6 @@ Proof.
   - reflexivity.
   - reflexivity.
   - reflexivity.
-  - reflexivity.
   - instantiate (1 := []). intros s. reflexivity.
   all: try first [exact hwb | exact hg | exact hc | exact hy | exact hycm | exact hhcm
                  | exact hxf0 | exact hxk | exact hev].
@@ -237,7 +236,7 @@ Proof.
   have hwfm := proj2 hwf.
   destruct (convert_fun_anf_corresp fun_fun_tag default_ctor_tag default_ind_tag
               (inductive_env_east Σ') Σ' (efl := certirocq_flags env_flags) eq_refl
-              (M.empty _) [] (proj1 hwf) eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl
+              (M.empty _) [] (proj1 hwf) eq_refl eq_refl eq_refl eq_refl eq_refl
               (fun _ => eq_refl) (convert_env_reg _ _ _) next_id _ _ _ hwfm hcvt)
     as (na & body & cm & Sg' & S' & C_env & C & r0 & hmain & hg & hc & ->).
   destruct (app_prog_scoping fun_fun_tag default_ctor_tag _ _ _ _ _ _ _ _ _ r0

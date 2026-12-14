@@ -255,14 +255,6 @@ Section Correct.
   Let src_diverge_not_stuck := @fuel_sem.diverge_not_stuck nat LambdaBox_resource_fuel
                                                           LambdaBox_resource_trace Σ.
 
-  (** The ANF relation has no rule for array literals (see [anf_Prim]) *)
-  Lemma anf_cvt_rel_no_array S a vn S' C x :
-    ~ anf_cvt_rel' S (EAst.tPrim (EPrimitive.prim_array a)) vn S' C x.
-  Proof.
-    intros H. inversion H; subst.
-    match goal with Hp : trans_prim_val _ = Some _ |- _ => discriminate Hp end.
-  Qed.
-
   Context (Hcmap_eval_coherent :
     @cmap_eval_coherent cmap _ LambdaBox_resource_fuel
                         LambdaBox_resource_trace Σ).
@@ -622,6 +614,7 @@ Section Correct.
     - (* Const *) intros. right; right. eexists. eassumption.
     - (* Proj *) intros. right; left. eapply anf_cvt_exp_subset; eassumption.
     - (* Prim *) intros. right; left. assumption.
+    - (* PrimArray: x ∈ S1 is a premise *) intros. right; left. assumption.
   Qed.
 
   (** ** Helpers for [anf_cvt_rel_args] and [eval_fuel_many] *)
@@ -1504,7 +1497,8 @@ Section Correct.
     - (* Prim *)
       intros rho0 p v hpv v' [= <-] S0 vn0 S0' C0 x0 Hcvt Hdis Hdis_cm Hcons Hcmap.
       remember (EAst.tPrim p) as e_p.
-      destruct Hcvt; try discriminate. injection Heqe_p. intros ->.
+      destruct Hcvt; try discriminate; injection Heqe_p; intros; subst;
+        [| discriminate hpv].
       split.
       + intros i Hnth_i. exfalso. eapply Hdis. constructor.
         * eapply nth_error_In. exact Hnth_i.
@@ -1512,9 +1506,16 @@ Section Correct.
       + intros k_f decl_f body_f Hlk_f _ _. exfalso. eapply Hdis_cm. constructor.
         * exists k_f. exact Hlk_f.
         * assumption.
-    - (* PrimArray: no ANF translation *)
-      intros a rho0 d vs fs ts _ _ v Hv S0 vn0 S0' C0 x0 Hcvt.
-      exfalso. exact (anf_cvt_rel_no_array _ _ _ _ _ _ Hcvt).
+    - (* PrimArray: the result is a fresh variable *)
+      intros a rho0 d vs fs ts _ _ v Hv S0 vn0 S0' C0 x0 Hcvt Hdis Hdis_cm Hcons Hcmap.
+      apply anf_cvt_rel_prim_array_inv in Hcvt as (C' & xs & Hx & _ & _).
+      split.
+      + intros i Hnth_i. exfalso. eapply Hdis. constructor.
+        * eapply nth_error_In. exact Hnth_i.
+        * exact Hx.
+      + intros k_f decl_f body_f Hlk_f _ _. exfalso. eapply Hdis_cm. constructor.
+        * exists k_f. exact Hlk_f.
+        * exact Hx.
     - (* eval_step: delegate *)
       intros rho0 e0 r0 f0 t0 Hstep IH. exact IH.
     - exact Heval.
@@ -2129,6 +2130,24 @@ Section Correct.
     - intros S0 vn0 p0 pv0 x0 Hpv Hx0 Hdis Hdis_cm.
       rewrite occurs_free_Eprim_val_c, occurs_free_Hole_c. now sets.
 
+    (* ===== anf_PrimArray: as anf_Construct ===== *)
+    - intros S1_0 S2_0 a0 C0 xs0 x0 vn0
+             Hx0 Hargs IH_args Hdis Hdis_cm.
+      assert (Hdis' : Disjoint _ (FromList vn0) (S1_0 \\ [set x0]))
+        by (eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis]).
+      assert (Hdis_cm' : Disjoint _ (cmap_vars cmap) (S1_0 \\ [set x0]))
+        by (eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis_cm]).
+      destruct (IH_args Hdis' Hdis_cm') as [Hih_ctx Hih_xs].
+      eapply Included_trans; [eapply occurs_free_ctx_comp|].
+      eapply Union_Included.
+      + eapply Included_trans; [exact Hih_ctx|].
+        eapply Hmono_sub; [eapply Setminus_Included | now sets].
+      + eapply Included_trans; [eapply Setminus_Included|].
+        rewrite occurs_free_Econstr_c, occurs_free_Hole_c.
+        eapply Union_Included; [| now sets].
+        eapply Included_trans; [exact Hih_xs|].
+        eapply Hmono_sub; [eapply Setminus_Included | now sets].
+
     (* ===== anf_Args_nil ===== *)
     - intros S0 vn0 Hdis Hdis_cm.
       split; [rewrite occurs_free_Hole_c | rewrite FromList_nil]; now sets.
@@ -2713,6 +2732,9 @@ Section Correct.
       + eapply (anf_cvt_exp_subset func_tag default_tag tgm cmap); [exact Hcvt_c | exact Hy].
     (* Prim: x ∈ S → contradiction *)
     - intros S0 vn0 p pv x0 Hprim Hx Hx_cmap Hdis Hdis_cm Hni.
+      exfalso. eapply Hdis_cm. constructor; [exact Hx_cmap | exact Hx].
+    (* PrimArray: x ∈ S → contradiction *)
+    - intros S1 S2 a C0 xs x0 vn0 Hx Hcvt_args IH Hx_cmap Hdis Hdis_cm Hni.
       exfalso. eapply Hdis_cm. constructor; [exact Hx_cmap | exact Hx].
   Qed.
 
@@ -3463,7 +3485,7 @@ Section Correct.
     (* The target value of the scrutinee *)
     destruct (val_rel_exists _ Hwf_con) as [v_con Hcon_rel].
     remember (Con_v (dcon_of_con ind 0) vs0) as cv eqn:Hcv.
-    destruct Hcon_rel as [vs0' vs_anf dc c_tag HF2_vs Hc_tag | | | ]; try discriminate.
+    destruct Hcon_rel as [vs0' vs_anf dc c_tag HF2_vs Hc_tag | | | | ]; try discriminate.
     injection Hcv as -> ->.
     assert (c_tag = tg) as -> by congruence.
     assert (Hcon_rel : anf_val_rel' (Con_v (dcon_of_con ind 0) vs0) (Vconstr tg vs_anf)).
@@ -3695,6 +3717,250 @@ Section Correct.
     unfold_all. cbn in *.
     change (@Datatypes.length positive vars) with (@Datatypes.length var vars) in *.
     lia.
+  Qed.
+
+  (** The construction of a block (a constructor application or an array
+      literal) from its converted arguments *)
+  Lemma anf_cvt_correct_block
+        rho0 args vs_src fs ts rho vnames C0 xs x S S' i c_tag e_k vs'0 :
+    @eval_fuel_many _ LambdaBox_resource_fuel LambdaBox_resource_trace
+                    Σ rho0 args vs_src fs ts ->
+    anf_cvt_correct_exps rho0 args vs_src fs ts ->
+    well_formed_env Σ rho0 ->
+    Forall (fun e => wellformed Σ (List.length vnames) e = true) args ->
+    env_consistent vnames rho0 ->
+    cmap_consistent vnames rho0 ->
+    Disjoint _ (FromList vnames) S ->
+    Disjoint _ (cmap_vars cmap) S ->
+    anf_env_rel' vnames rho0 rho ->
+    global_env_rel' (kn_deps_list args) rho ->
+    x \in S ->
+    anf_cvt_rel_args' (S \\ [set x]) args vnames S' C0 xs ->
+    Disjoint _ (occurs_free e_k) ((S \\ S') \\ [set x]) ->
+    Forall2 anf_val_rel' vs_src vs'0 ->
+    preord_exp cenv (anf_bound (fs + 0) (ts + 2)) eq_fuel i
+               (e_k, M.set x (Vconstr c_tag vs'0) rho)
+               (comp_ctx_f C0 (Econstr_c x c_tag xs Hole_c) |[ e_k ]|, rho).
+  Proof.
+    intros Heval_args IH_args Hwf Hwfes Hcons Hcmap Hdis Hdis_cmap Henv Hglob Hx H9
+           Hdis_ek HF2_vs.
+        (* Length equalities *)
+        assert (Hlen_xs_args : Datatypes.length xs = Datatypes.length args)
+          by (eapply anf_cvt_rel_args_length; eassumption).
+        assert (Hlen_vs_src_args : Datatypes.length vs_src = Datatypes.length args)
+          by (eapply eval_fuel_many_length; exact Heval_args).
+        assert (Hlen_xs_vs'0 : Datatypes.length xs = Datatypes.length vs'0).
+        { pose proof (Forall2_length HF2_vs). lia. }
+        (* get_list for Econstr_red *)
+        destruct (get_list_set_many_exists xs vs'0 rho Hlen_xs_vs'0)
+          as [vs_new Hvs_new].
+        (* Rewrite context: comp_ctx_f C0 (Econstr_c ...) |[e_k]| = C0 |[Econstr x c_tag xs e_k]| *)
+        rewrite <- app_ctx_f_fuse.
+        (* Chain: IH_args → Econstr_red → env bridge *)
+        eapply preord_exp_post_monotonic.
+        2:{ eapply preord_exp_trans; [tci | exact eq_fuel_idemp | | ].
+            (* IH_args: args evaluation *)
+            2:{ intros m.
+                unfold anf_cvt_correct_exps in IH_args.
+                eapply IH_args.
+                - exact Hwf.
+                - exact Hwfes.
+                - exact Hcons.
+                - exact Hcmap.
+                - eapply Disjoint_Included_r.
+                  eapply Setminus_Included. exact Hdis.
+                - eapply Disjoint_Included_r.
+                  eapply Setminus_Included. exact Hdis_cmap.
+                - exact Henv.
+                - exact Hglob.
+                - eassumption.
+                - exact HF2_vs.
+                - (* Disjoint (occurs_free (Econstr x c_tag xs e_k)) ... *)
+                  simpl. rewrite occurs_free_Econstr.
+                  eapply Union_Disjoint_l.
+                  + eapply Disjoint_Setminus_r. eapply Included_refl.
+                  + eapply Setminus_Disjoint_preserv_l.
+                    eapply Setminus_Disjoint_preserv_r.
+                    eapply Disjoint_Included_r.
+                    2: exact Hdis_ek.
+                    intros y [[Hy_S Hy_nx] Hy_nS'].
+                    split; [split; [exact Hy_S | exact Hy_nS'] | exact Hy_nx]. }
+            (* Econstr_red + env bridge *)
+            eapply preord_exp_trans; [tci | exact eq_fuel_idemp | | ].
+            (* Right step: Econstr reduction *)
+            2:{ intros m0. eapply preord_exp_Econstr_red. exact Hvs_new. }
+            (* Left step: env bridge
+               M.set x (Vconstr c_tag vs'0) rho ≈
+               M.set x (Vconstr c_tag vs_new) (set_many xs vs'0 rho) *)
+            eapply preord_exp_refl. now eapply eq_fuel_compat.
+            intros y Hy v1 Hget.
+            destruct (Pos.eq_dec y x) as [Heq|Hneq].
+            * (* y = x: constructor value *)
+              subst. rewrite M.gss in Hget. inv Hget.
+              eexists. split. rewrite M.gss. reflexivity.
+              rewrite preord_val_eq. simpl. split; [reflexivity |].
+              { (* Forall2 (preord_val cenv eq_fuel i) vs'0 vs_new *)
+                assert (Hcons_xs : list_consistent (preord_val cenv eq_fuel i) xs vs'0).
+                { eapply anf_cvt_args_consistent; try eassumption.
+                  - eapply Disjoint_Included_r.
+                    eapply Setminus_Included. exact Hdis.
+                  - eapply Disjoint_Included_r.
+                    eapply Setminus_Included. exact Hdis_cmap. }
+                destruct (get_list_set_many_consistent
+                            (preord_val cenv eq_fuel i) xs vs'0 rho)
+                  as [vs_new' [Hvs_new' HF2_new]].
+                - intros x0. eapply preord_val_refl. tci.
+                - exact Hlen_xs_vs'0.
+                - exact Hcons_xs.
+                - rewrite Hvs_new in Hvs_new'. inv Hvs_new'. exact HF2_new. }
+            * (* y ≠ x *)
+              rewrite M.gso in Hget; auto.
+              destruct (in_dec Pos.eq_dec y xs) as [Hyin | Hynin].
+              -- (* y ∈ xs: three sub-cases *)
+                rewrite M.gso; [ | assumption ].
+                edestruct set_many_get_in as [v_y Hget_y]; eauto.
+                rewrite Hget_y. eexists. split; [ reflexivity | ].
+                destruct (anf_cvt_rel_args_In_range _ _ _ _ _ _ H9 y Hyin)
+                  as [Hy_vn | [Hy_S | Hy_cm]].
+                ++ (* y ∈ FromList vnames: position tracking + alpha-equiv *)
+                   destruct (In_nth_error _ _ Hy_vn) as [n Hn].
+                   destruct (In_nth_error _ _ Hyin) as [k Hk].
+                   destruct (first_occurrence_exists xs k y Hk) as [k0 [Hle [Hk0 Hfirst]]].
+                   destruct (set_many_get_first xs vs'0 rho y k0 Hlen_xs_vs'0 Hk0 Hfirst)
+                     as [v0 [Hv0k Hget_v0]].
+                   assert (Hvy_eq : v_y = v0) by congruence. subst v0.
+                   (* Common source value via var_lookup *)
+                   destruct (anf_cvt_rel_args_var_lookup _ _ _ _ _ Heval_args
+                               _ _ _ _ _ H9 ltac:(eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis])
+                               ltac:(eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis_cmap])
+                               Hcons Hcmap _ _ _ Hk0 Hn)
+                     as [v_src [Hvsrc_k0 Hvsrc_n]].
+                   unfold anf_env_rel' in Henv.
+                   destruct (Forall2_nth_error_r _ _ _ n _ Henv Hn)
+                     as [v_env [Hv_env [v_tgt [Hget_tgt Hrel_tgt]]]].
+                   rewrite Hvsrc_n in Hv_env. inv Hv_env.
+                   rewrite Hget in Hget_tgt. inv Hget_tgt.
+                   destruct (Forall2_nth_error_l _ _ _ _ _ HF2_vs Hvsrc_k0)
+                     as [v_y' [Hvy' Hrel_vy]].
+                   rewrite Hv0k in Hvy'. inv Hvy'.
+                   eapply (@anf_cvt_val_alpha_equiv
+                     _ _ _ _ eq_fuel eq_fuel tgm cmap cenv
+                     eq_fuel_compat (fun _ _ H0 => H0)
+                     nat LambdaBox_resource_fuel LambdaBox_resource_trace
+                     Σ Hglob_term func_tag default_tag); eassumption.
+                ++ (* y ∈ S \ {x} (fresh): contradiction with Hdis_ek *)
+                   exfalso.
+                   assert (Hy_not_S' : ~ y \in S').
+                   { eapply anf_cvt_rel_args_results_not_in_output; try eassumption.
+                     eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis].
+                     eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis_cmap]. }
+                   destruct Hdis_ek as [Hdis_ek'].
+                   apply (Hdis_ek' y). constructor; [ exact Hy | ].
+                   constructor.
+                   { inv Hy_S. constructor; assumption. }
+                   { intro Heq_yx. apply Hneq. symmetry. inv Heq_yx. reflexivity. }
+                ++ (* y ∈ cmap_vars: if also y ∈ FromList vnames, use sub-case A.
+                      Otherwise use anf_cvt_cmap_eval via Hglob. *)
+                   destruct (@Dec _ _ (Decidable_FromList vnames) y) as [Hy_vn2 | Hni_y].
+                   ** (* y ∈ FromList vnames: reuse sub-case A logic *)
+                      destruct (In_nth_error _ _ Hy_vn2) as [n Hn].
+                      destruct (In_nth_error _ _ Hyin) as [k Hk].
+                      destruct (first_occurrence_exists xs k y Hk) as [k0 [Hle [Hk0 Hfirst]]].
+                      destruct (set_many_get_first xs vs'0 rho y k0 Hlen_xs_vs'0 Hk0 Hfirst)
+                        as [v0 [Hv0k Hget_v0]].
+                      assert (Hvy_eq : v_y = v0) by congruence. subst v0.
+                      destruct (anf_cvt_rel_args_var_lookup _ _ _ _ _ Heval_args
+                                  _ _ _ _ _ H9 ltac:(eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis])
+                                  ltac:(eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis_cmap])
+                                  Hcons Hcmap _ _ _ Hk0 Hn)
+                        as [v_src [Hvsrc_k0 Hvsrc_n]].
+                      unfold anf_env_rel' in Henv.
+                      destruct (Forall2_nth_error_r _ _ _ n _ Henv Hn)
+                        as [v_env [Hv_env [v_tgt [Hget_tgt Hrel_tgt]]]].
+                      rewrite Hvsrc_n in Hv_env. inv Hv_env.
+                      rewrite Hget in Hget_tgt. inv Hget_tgt.
+                      destruct (Forall2_nth_error_l _ _ _ _ _ HF2_vs Hvsrc_k0)
+                        as [v_y' [Hvy' Hrel_vy]].
+                      rewrite Hv0k in Hvy'. inv Hvy'.
+                      eapply (@anf_cvt_val_alpha_equiv
+                        _ _ _ _ eq_fuel eq_fuel tgm cmap cenv
+                        eq_fuel_compat (fun _ _ H0 => H0)
+                        nat LambdaBox_resource_fuel LambdaBox_resource_trace
+                        Σ Hglob_term func_tag default_tag); eassumption.
+                   ** (* y ∉ FromList vnames: cmap approach *)
+                      destruct (In_nth_error _ _ Hyin) as [k Hk].
+                      destruct (first_occurrence_exists xs k y Hk) as [k0 [Hle [Hk0 Hfirst]]].
+                      destruct (set_many_get_first xs vs'0 rho y k0 Hlen_xs_vs'0 Hk0 Hfirst)
+                        as [v0 [Hv0k Hget_v0]].
+                      assert (Hvy_eq : v_y = v0) by congruence. subst v0.
+                      (* Extract individual conversion *)
+                      assert (Hk0_range : (k0 < Datatypes.length args)%nat).
+                      { rewrite <- Hlen_xs_args. apply nth_error_Some.
+                        intro Habs. rewrite Habs in Hk0. discriminate. }
+                      destruct (nth_error args k0) as [e_k0|] eqn:Hes_k0;
+                        [| exfalso; apply nth_error_None in Hes_k0; lia].
+                      destruct (anf_cvt_rel_args_nth_cvt _ _ _ _ _ _ H9 _ _ _ Hes_k0 Hk0)
+                        as [Sk0 [Sk0' [Ck0 [Hcvt_k0 Hsub_k0]]]].
+                      assert (Hdis_k0 : Disjoint _ (FromList vnames) Sk0).
+                      { eapply Disjoint_Included_r.
+                        - eapply Included_trans; [exact Hsub_k0 | apply Setminus_Included].
+                        - exact Hdis. }
+                      assert (Hdis_cmap_k0 : Disjoint _ (cmap_vars cmap) Sk0).
+                      { eapply Disjoint_Included_r.
+                        - eapply Included_trans; [exact Hsub_k0 | apply Setminus_Included].
+                        - exact Hdis_cmap. }
+                      destruct (anf_cvt_cmap_result_in_deps _ _ _ _ _ _ Hcvt_k0 Hy_cm
+                                  Hdis_k0 Hdis_cmap_k0
+                                  Hni_y)
+                        as [kn [Hlk_kn Hkn_term]].
+                      (* kn ∈ kn_deps_list args *)
+                      assert (Hkn_in : kn_deps_list args kn).
+                      { unfold kn_deps_list. apply Exists_exists. exists e_k0. split.
+                        - eapply nth_error_In. exact Hes_k0.
+                        - exact Hkn_term. }
+                      (* Hglob gives declared_constant for kn *)
+                      destruct (Hglob kn y Hkn_in Hlk_kn)
+                        as [decl [body [anf_v [Hdecl [Hbody [Hget_glob Hrel_glob]]]]]].
+                      (* v1 = anf_v from Hglob *)
+                      rewrite Hget in Hget_glob. inv Hget_glob.
+                      (* Get source value at k0 for v_y *)
+                      assert (Hlen_vs_es := eval_fuel_many_length _ _ _ _ _ Heval_args).
+                      destruct (nth_error vs_src k0) as [v_src_k0|] eqn:Hvs_k0;
+                        [| exfalso; apply nth_error_None in Hvs_k0; lia].
+                      destruct (eval_fuel_many_nth _ _ _ _ _ _ _ _ Heval_args Hes_k0 Hvs_k0)
+                        as [fk0 [tk0 Heval_k0]].
+                      (* anf_cvt_cmap_eval: v_src_k0 evaluates body in [] *)
+                      destruct (anf_cvt_cmap_eval _ _ _ _ _ Heval_k0 _ _ _ _ _ kn decl body
+                                  Hcvt_k0
+                                  ltac:(eapply Disjoint_Included_r; [exact Hsub_k0 |];
+                                        eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis])
+                                  ltac:(eapply Disjoint_Included_r; [exact Hsub_k0 |];
+                                        eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis_cmap])
+                                  Hcons Hcmap Hlk_kn Hdecl Hbody)
+                        as [fk0' [tk0' Heval_body_k0]].
+                      (* v_y = vs'0[k0] is anf_val_rel to v_src_k0 *)
+                      destruct (Forall2_nth_error_l _ _ _ _ _ HF2_vs Hvs_k0)
+                        as [v_y' [Hvy' Hrel_vy]].
+                      rewrite Hv0k in Hvy'. inv Hvy'.
+                      (* v1 = anf_v is related to body eval via Hrel_glob *)
+                      (* alpha-equiv: both related to v_src_k0 = body eval *)
+                      eapply (@anf_cvt_val_alpha_equiv
+                        _ _ _ _ eq_fuel eq_fuel tgm cmap cenv
+                        eq_fuel_compat (fun _ _ H0 => H0)
+                        nat LambdaBox_resource_fuel LambdaBox_resource_trace
+                        Σ Hglob_term func_tag default_tag).
+                      { eapply Hrel_glob. exact Heval_body_k0. }
+                      { exact Hrel_vy. }
+              -- (* y ∉ xs: set_many doesn't affect y *)
+                 eexists. split. rewrite M.gso; auto.
+                 rewrite set_many_get_notin; auto. eassumption.
+                 eapply preord_val_refl. tci. }
+        (* Post inclusion: comp (comp eq_fuel eq_fuel) (anf_bound fs ts) ⊆
+           anf_bound (fs + one_i ...) (ts + one_i ...) *)
+        unfold inclusion, comp, eq_fuel, anf_bound.
+        intros [[[? ?] ?] ?] [[[? ?] ?] ?].
+        intros [[[[? ?] ?] ?] [[[[? ?] ?] ?] [? ?]]].
+        unfold_all. destruct p. destructAll. simpl in *. lia.
   Qed.
 
   (** ** Main correctness theorem *)
@@ -5522,229 +5788,14 @@ Section Correct.
         | [ HF : Forall2 _ vs_src ?vs_tgt |- _ ] => rename HF into HF2_vs;
             rename vs_tgt into vs'0
         end.
-        (* Length equalities *)
-        assert (Hlen_xs_args : Datatypes.length xs = Datatypes.length args)
-          by (eapply anf_cvt_rel_args_length; eassumption).
-        assert (Hlen_vs_src_args : Datatypes.length vs_src = Datatypes.length args)
-          by (eapply eval_fuel_many_length; exact Heval_args).
-        assert (Hlen_xs_vs'0 : Datatypes.length xs = Datatypes.length vs'0).
-        { pose proof (Forall2_length HF2_vs). lia. }
-        (* get_list for Econstr_red *)
-        destruct (get_list_set_many_exists xs vs'0 rho Hlen_xs_vs'0)
-          as [vs_new Hvs_new].
-        (* Rewrite context: comp_ctx_f C0 (Econstr_c ...) |[e_k]| = C0 |[Econstr x c_tag xs e_k]| *)
-        rewrite <- app_ctx_f_fuse.
-        (* Chain: IH_args → Econstr_red → env bridge *)
-        eapply preord_exp_post_monotonic.
-        2:{ eapply preord_exp_trans; [tci | exact eq_fuel_idemp | | ].
-            (* IH_args: args evaluation *)
-            2:{ intros m.
-                unfold anf_cvt_correct_exps in IH_args.
-                eapply IH_args.
-                - exact Hwf.
-                - eapply wellformed_tConstruct. exact Hwfe.
-                - exact Hcons.
-                - exact Hcmap.
-                - eapply Disjoint_Included_r.
-                  eapply Setminus_Included. exact Hdis.
-                - eapply Disjoint_Included_r.
-                  eapply Setminus_Included. exact Hdis_cmap.
-                - exact Henv.
-                - eapply global_env_rel_mono; [exact Hglob |].
-                  intros k0 Hk0. eapply kn_deps_list_subset_construct. exact Hk0.
-                - eassumption.
-                - exact HF2_vs.
-                - (* Disjoint (occurs_free (Econstr x c_tag xs e_k)) ... *)
-                  simpl. rewrite occurs_free_Econstr.
-                  eapply Union_Disjoint_l.
-                  + eapply Disjoint_Setminus_r. eapply Included_refl.
-                  + eapply Setminus_Disjoint_preserv_l.
-                    eapply Setminus_Disjoint_preserv_r.
-                    eapply Disjoint_Included_r.
-                    2: exact Hdis_ek.
-                    intros y [[Hy_S Hy_nx] Hy_nS'].
-                    split; [split; [exact Hy_S | exact Hy_nS'] | exact Hy_nx]. }
-            (* Econstr_red + env bridge *)
-            eapply preord_exp_trans; [tci | exact eq_fuel_idemp | | ].
-            (* Right step: Econstr reduction *)
-            2:{ intros m0. eapply preord_exp_Econstr_red. exact Hvs_new. }
-            (* Left step: env bridge
-               M.set x (Vconstr c_tag vs'0) rho ≈
-               M.set x (Vconstr c_tag vs_new) (set_many xs vs'0 rho) *)
-            eapply preord_exp_refl. now eapply eq_fuel_compat.
-            intros y Hy v1 Hget.
-            destruct (Pos.eq_dec y x) as [Heq|Hneq].
-            * (* y = x: constructor value *)
-              subst. rewrite M.gss in Hget. inv Hget.
-              eexists. split. rewrite M.gss. reflexivity.
-              rewrite preord_val_eq. simpl. split; eauto.
-              { congruence. }
-              { (* Forall2 (preord_val cenv eq_fuel i) vs'0 vs_new *)
-                assert (Hcons_xs : list_consistent (preord_val cenv eq_fuel i) xs vs'0).
-                { eapply anf_cvt_args_consistent; try eassumption.
-                  - eapply Disjoint_Included_r.
-                    eapply Setminus_Included. exact Hdis.
-                  - eapply Disjoint_Included_r.
-                    eapply Setminus_Included. exact Hdis_cmap.
-                  - eapply global_env_rel_mono; [exact Hglob |].
-                    intros k0 Hk0. eapply kn_deps_list_subset_construct. exact Hk0. }
-                destruct (get_list_set_many_consistent
-                            (preord_val cenv eq_fuel i) xs vs'0 rho)
-                  as [vs_new' [Hvs_new' HF2_new]].
-                - intros x0. eapply preord_val_refl. tci.
-                - exact Hlen_xs_vs'0.
-                - exact Hcons_xs.
-                - rewrite Hvs_new in Hvs_new'. inv Hvs_new'. exact HF2_new. }
-            * (* y ≠ x *)
-              rewrite M.gso in Hget; auto.
-              destruct (in_dec Pos.eq_dec y xs) as [Hyin | Hynin].
-              -- (* y ∈ xs: three sub-cases *)
-                rewrite M.gso; [ | assumption ].
-                edestruct set_many_get_in as [v_y Hget_y]; eauto.
-                rewrite Hget_y. eexists. split; [ reflexivity | ].
-                destruct (anf_cvt_rel_args_In_range _ _ _ _ _ _ H9 y Hyin)
-                  as [Hy_vn | [Hy_S | Hy_cm]].
-                ++ (* y ∈ FromList vnames: position tracking + alpha-equiv *)
-                   destruct (In_nth_error _ _ Hy_vn) as [n Hn].
-                   destruct (In_nth_error _ _ Hyin) as [k Hk].
-                   destruct (first_occurrence_exists xs k y Hk) as [k0 [Hle [Hk0 Hfirst]]].
-                   destruct (set_many_get_first xs vs'0 rho y k0 Hlen_xs_vs'0 Hk0 Hfirst)
-                     as [v0 [Hv0k Hget_v0]].
-                   assert (Hvy_eq : v_y = v0) by congruence. subst v0.
-                   (* Common source value via var_lookup *)
-                   destruct (anf_cvt_rel_args_var_lookup _ _ _ _ _ Heval_args
-                               _ _ _ _ _ H9 ltac:(eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis])
-                               ltac:(eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis_cmap])
-                               Hcons Hcmap _ _ _ Hk0 Hn)
-                     as [v_src [Hvsrc_k0 Hvsrc_n]].
-                   unfold anf_env_rel' in Henv.
-                   destruct (Forall2_nth_error_r _ _ _ n _ Henv Hn)
-                     as [v_env [Hv_env [v_tgt [Hget_tgt Hrel_tgt]]]].
-                   rewrite Hvsrc_n in Hv_env. inv Hv_env.
-                   rewrite Hget in Hget_tgt. inv Hget_tgt.
-                   destruct (Forall2_nth_error_l _ _ _ _ _ HF2_vs Hvsrc_k0)
-                     as [v_y' [Hvy' Hrel_vy]].
-                   rewrite Hv0k in Hvy'. inv Hvy'.
-                   eapply (@anf_cvt_val_alpha_equiv
-                     _ _ _ _ eq_fuel eq_fuel tgm cmap cenv
-                     eq_fuel_compat (fun _ _ H0 => H0)
-                     nat LambdaBox_resource_fuel LambdaBox_resource_trace
-                     Σ Hglob_term func_tag default_tag); eassumption.
-                ++ (* y ∈ S \ {x} (fresh): contradiction with Hdis_ek *)
-                   exfalso.
-                   assert (Hy_not_S' : ~ y \in S').
-                   { eapply anf_cvt_rel_args_results_not_in_output; try eassumption.
-                     eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis].
-                     eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis_cmap]. }
-                   destruct Hdis_ek as [Hdis_ek'].
-                   apply (Hdis_ek' y). constructor; [ exact Hy | ].
-                   constructor.
-                   { inv Hy_S. constructor; assumption. }
-                   { intro Heq_yx. apply Hneq. symmetry. inv Heq_yx. reflexivity. }
-                ++ (* y ∈ cmap_vars: if also y ∈ FromList vnames, use sub-case A.
-                      Otherwise use anf_cvt_cmap_eval via Hglob. *)
-                   destruct (@Dec _ _ (Decidable_FromList vnames) y) as [Hy_vn2 | Hni_y].
-                   ** (* y ∈ FromList vnames: reuse sub-case A logic *)
-                      destruct (In_nth_error _ _ Hy_vn2) as [n Hn].
-                      destruct (In_nth_error _ _ Hyin) as [k Hk].
-                      destruct (first_occurrence_exists xs k y Hk) as [k0 [Hle [Hk0 Hfirst]]].
-                      destruct (set_many_get_first xs vs'0 rho y k0 Hlen_xs_vs'0 Hk0 Hfirst)
-                        as [v0 [Hv0k Hget_v0]].
-                      assert (Hvy_eq : v_y = v0) by congruence. subst v0.
-                      destruct (anf_cvt_rel_args_var_lookup _ _ _ _ _ Heval_args
-                                  _ _ _ _ _ H9 ltac:(eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis])
-                                  ltac:(eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis_cmap])
-                                  Hcons Hcmap _ _ _ Hk0 Hn)
-                        as [v_src [Hvsrc_k0 Hvsrc_n]].
-                      unfold anf_env_rel' in Henv.
-                      destruct (Forall2_nth_error_r _ _ _ n _ Henv Hn)
-                        as [v_env [Hv_env [v_tgt [Hget_tgt Hrel_tgt]]]].
-                      rewrite Hvsrc_n in Hv_env. inv Hv_env.
-                      rewrite Hget in Hget_tgt. inv Hget_tgt.
-                      destruct (Forall2_nth_error_l _ _ _ _ _ HF2_vs Hvsrc_k0)
-                        as [v_y' [Hvy' Hrel_vy]].
-                      rewrite Hv0k in Hvy'. inv Hvy'.
-                      eapply (@anf_cvt_val_alpha_equiv
-                        _ _ _ _ eq_fuel eq_fuel tgm cmap cenv
-                        eq_fuel_compat (fun _ _ H0 => H0)
-                        nat LambdaBox_resource_fuel LambdaBox_resource_trace
-                        Σ Hglob_term func_tag default_tag); eassumption.
-                   ** (* y ∉ FromList vnames: cmap approach *)
-                      destruct (In_nth_error _ _ Hyin) as [k Hk].
-                      destruct (first_occurrence_exists xs k y Hk) as [k0 [Hle [Hk0 Hfirst]]].
-                      destruct (set_many_get_first xs vs'0 rho y k0 Hlen_xs_vs'0 Hk0 Hfirst)
-                        as [v0 [Hv0k Hget_v0]].
-                      assert (Hvy_eq : v_y = v0) by congruence. subst v0.
-                      (* Extract individual conversion *)
-                      assert (Hk0_range : (k0 < Datatypes.length args)%nat).
-                      { rewrite <- Hlen_xs_args. apply nth_error_Some.
-                        intro Habs. rewrite Habs in Hk0. discriminate. }
-                      destruct (nth_error args k0) as [e_k0|] eqn:Hes_k0;
-                        [| exfalso; apply nth_error_None in Hes_k0; lia].
-                      destruct (anf_cvt_rel_args_nth_cvt _ _ _ _ _ _ H9 _ _ _ Hes_k0 Hk0)
-                        as [Sk0 [Sk0' [Ck0 [Hcvt_k0 Hsub_k0]]]].
-                      assert (Hdis_k0 : Disjoint _ (FromList vnames) Sk0).
-                      { eapply Disjoint_Included_r.
-                        - eapply Included_trans; [exact Hsub_k0 | apply Setminus_Included].
-                        - exact Hdis. }
-                      assert (Hdis_cmap_k0 : Disjoint _ (cmap_vars cmap) Sk0).
-                      { eapply Disjoint_Included_r.
-                        - eapply Included_trans; [exact Hsub_k0 | apply Setminus_Included].
-                        - exact Hdis_cmap. }
-                      destruct (anf_cvt_cmap_result_in_deps _ _ _ _ _ _ Hcvt_k0 Hy_cm
-                                  Hdis_k0 Hdis_cmap_k0
-                                  Hni_y)
-                        as [kn [Hlk_kn Hkn_term]].
-                      (* kn ∈ kn_deps_list args *)
-                      assert (Hkn_in : kn_deps_list args kn).
-                      { unfold kn_deps_list. apply Exists_exists. exists e_k0. split.
-                        - eapply nth_error_In. exact Hes_k0.
-                        - exact Hkn_term. }
-                      (* Hglob gives declared_constant for kn *)
-                      assert (Hkn_construct : KernameSet.In kn (term_global_deps (EAst.tConstruct ind c args))).
-                      { eapply kn_deps_list_subset_construct. exact Hkn_in. }
-                      destruct (Hglob kn y Hkn_construct Hlk_kn)
-                        as [decl [body [anf_v [Hdecl [Hbody [Hget_glob Hrel_glob]]]]]].
-                      (* v1 = anf_v from Hglob *)
-                      rewrite Hget in Hget_glob. inv Hget_glob.
-                      (* Get source value at k0 for v_y *)
-                      assert (Hlen_vs_es := eval_fuel_many_length _ _ _ _ _ Heval_args).
-                      destruct (nth_error vs_src k0) as [v_src_k0|] eqn:Hvs_k0;
-                        [| exfalso; apply nth_error_None in Hvs_k0; lia].
-                      destruct (eval_fuel_many_nth _ _ _ _ _ _ _ _ Heval_args Hes_k0 Hvs_k0)
-                        as [fk0 [tk0 Heval_k0]].
-                      (* anf_cvt_cmap_eval: v_src_k0 evaluates body in [] *)
-                      destruct (anf_cvt_cmap_eval _ _ _ _ _ Heval_k0 _ _ _ _ _ kn decl body
-                                  Hcvt_k0
-                                  ltac:(eapply Disjoint_Included_r; [exact Hsub_k0 |];
-                                        eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis])
-                                  ltac:(eapply Disjoint_Included_r; [exact Hsub_k0 |];
-                                        eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis_cmap])
-                                  Hcons Hcmap Hlk_kn Hdecl Hbody)
-                        as [fk0' [tk0' Heval_body_k0]].
-                      (* v_y = vs'0[k0] is anf_val_rel to v_src_k0 *)
-                      destruct (Forall2_nth_error_l _ _ _ _ _ HF2_vs Hvs_k0)
-                        as [v_y' [Hvy' Hrel_vy]].
-                      rewrite Hv0k in Hvy'. inv Hvy'.
-                      (* v1 = anf_v is related to body eval via Hrel_glob *)
-                      (* alpha-equiv: both related to v_src_k0 = body eval *)
-                      eapply (@anf_cvt_val_alpha_equiv
-                        _ _ _ _ eq_fuel eq_fuel tgm cmap cenv
-                        eq_fuel_compat (fun _ _ H0 => H0)
-                        nat LambdaBox_resource_fuel LambdaBox_resource_trace
-                        Σ Hglob_term func_tag default_tag).
-                      { eapply Hrel_glob. exact Heval_body_k0. }
-                      { exact Hrel_vy. }
-              -- (* y ∉ xs: set_many doesn't affect y *)
-                 eexists. split. rewrite M.gso; auto.
-                 rewrite set_many_get_notin; auto. eassumption.
-                 eapply preord_val_refl. tci. }
-        (* Post inclusion: comp (comp eq_fuel eq_fuel) (anf_bound fs ts) ⊆
-           anf_bound (fs + one_i ...) (ts + one_i ...) *)
-        unfold inclusion, comp, eq_fuel, anf_bound.
-        intros [[[? ?] ?] ?] [[[? ?] ?] ?].
-        intros [[[[? ?] ?] ?] [[[[? ?] ?] ?] [? ?]]].
-        unfold_all. destruct p. destructAll. simpl in *. lia.
+        match goal with
+        | H1 : dcon_to_tag ?d _ = Some ?t1, H2 : dcon_to_tag ?d _ = Some ?t2 |- _ =>
+          rewrite H1 in H2; injection H2 as H2; subst t2
+        end.
+        eapply anf_cvt_correct_block; try eassumption.
+        + eapply wellformed_tConstruct. exact Hwfe.
+        + eapply global_env_rel_mono; [exact Hglob |].
+          intros k0 Hk0. eapply kn_deps_list_subset_construct. exact Hk0.
 
     (* eval_Construct_step_OOT *)
     - intros ind c args args_done args_rest e0 vs0 rho0 fs f0 t0 ts
@@ -6553,27 +6604,34 @@ Section Correct.
     - intros rho p v htr.
       unfold anf_cvt_correct_exp_step.
       intros rho' vnames C x S S' i Hwf Hwfe Hcons Hcmap Hdis Hdis_cmap Henv Hglob Hrel e_k Hdis_ek.
-      intros v0 v' [= <-] Hrel'. inversion Hrel'; subst.
-      inversion Hrel; subst.
+      intros v0 v' [= <-] Hrel'. apply anf_val_rel_prim_inv in Hrel'. subst v'.
+      inversion Hrel; subst;
+        [| match goal with
+           | H : trans_prim_val (EPrimitive.prim_array _) = Some _ |- _ => discriminate H
+           end].
       cbn -[preord_exp'].
       intros v1 cin cout hin hev.
       do 3 eexists. split.
       econstructor 2. econstructor; try eassumption.
-      match goal with H : prim_of_primitive_value _ = prim_of_primitive_value _ |- _ =>
-        apply prim_of_primitive_value_inj in H; subst end.
       assert (v = pv) by congruence. subst pv. reflexivity.
       split.
       red. cbn. lia.
       eapply preord_res_refl. tci.
-    - (* PrimArray: no ANF translation *)
-      intros a rho d vs_a fs ts Hmany IHmany.
+    - (* PrimArray: as a constructor, a block of the default value and the elements *)
+      intros a rho0 d vs_a fs ts Hmany IHmany.
       unfold anf_cvt_correct_exp_step.
-      intros rho' vnames C x S S' i Hwf Hwfe Hcons Hcmap Hdis Hdis_cmap Henv Hglob Hrel.
-      exfalso. exact (anf_cvt_rel_no_array _ _ _ _ _ _ Hrel).
-    - (* PrimArray_OOT: no ANF translation *)
-      intros. unfold anf_cvt_correct_exp_step. intros. exfalso.
-      match goal with H : anf_cvt_rel' _ (EAst.tPrim (EPrimitive.prim_array _)) _ _ _ _ |- _ =>
-        exact (anf_cvt_rel_no_array _ _ _ _ _ _ H) end.
+      intros rho vnames C x S S' i Hwf Hwfe Hcons Hcmap Hdis Hdis_cmap Henv Hglob Hrel
+             e_k Hdis_ek.
+      apply anf_cvt_rel_prim_array_inv in Hrel as (C0 & xs & Hx & Hargs & ->).
+      intros v v' Heq Hrel'. injection Heq as <-.
+      apply anf_val_rel_prim_array_inv in Hrel' as (d' & vs' & -> & Hd' & Hvs').
+      eapply anf_cvt_correct_block; try eassumption.
+      + apply wellformed_tPrim_array in Hwfe as [_ Hwfe]. exact Hwfe.
+      + eapply global_env_rel_mono; [exact Hglob |].
+        intros k0 Hk0. eapply kn_deps_prim_array. exact Hk0.
+      + constructor; assumption.
+    - (* PrimArray_OOT *)
+      intros. unfold anf_cvt_correct_exp_step. intros. congruence.
 
     (* ================================================================ *)
     (* P0 cases: eval_fuel_many (2 cases)                               *)

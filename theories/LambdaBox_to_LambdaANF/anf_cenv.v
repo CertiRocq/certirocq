@@ -238,11 +238,10 @@ Section ANF.
     - apply pres_convert_anf_args. eapply All_impl; [exact X|]. cbn. auto.
     - apply pres_convert_anf_mfix. eapply All_impl; [exact X|]. cbn. intros d.
       destruct EAst.dbody => //.
-    - (* an array literal: its default value... *)
-      destruct (primProp_array_inv X) as [hd _]. apply hd.
-    - (* ... and its elements *)
-      destruct (primProp_array_inv X) as [_ hvs].
-      apply pres_convert_anf_args. eapply All_impl; [exact hvs|]. cbn. auto.
+    - (* an array literal: its default value and its elements *)
+      destruct (primProp_array_inv X) as [hd hvs].
+      apply pres_convert_anf_args. constructor; [intros; apply hd |].
+      eapply All_impl; [exact hvs|]. cbn. auto.
   Qed.
 
   Lemma pres_convert_global_decls preferred gd cm :
