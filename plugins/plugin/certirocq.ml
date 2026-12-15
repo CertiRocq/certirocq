@@ -412,6 +412,7 @@ let get_name (gr : Names.GlobRef.t) : string =
 
 (* Quote Coq term *)
 let quote_term ~opaque_access opts env sigma c =
+  Plugin_utils.check_closed env sigma c;
   let debug = opts.debug in
   let bypass = opts.bypass_qed in
   debug_msg debug "Quoting";
@@ -436,6 +437,7 @@ let quote ~opaque_access opts gr =
   let env = Global.env () in
   let sigma = Evd.from_env env in
   let sigma, c = Evd.fresh_global env sigma gr in
+  Plugin_utils.check_closed ~gr env sigma c;
   quote_term ~opaque_access opts env sigma c
 
 (* Compile Quoted term with CertiRocq *)
@@ -998,6 +1000,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let env = Global.env () in
     let sigma = Evd.from_env env in
     let sigma, c = Evd.fresh_global env sigma gr in
+    Plugin_utils.check_closed ~gr env sigma c;
     let filename = get_name gr in
     let name = toplevel_name_of_filename filename in
     let opts = { opts with toplevel_name = name; filename = filename } in
@@ -1065,6 +1068,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let env = Global.env () in
     let sigma = Evd.from_env env in
     let sigma, c = Evd.fresh_global env sigma gr in
+    Plugin_utils.check_closed ~gr env sigma c;
     let name = match gr with
       | Names.GlobRef.IndRef i ->
           let (mut, _) = i in
@@ -1182,6 +1186,7 @@ let compile_io ~opaque_access (opts : options) (gr : Names.GlobRef.t) : unit =
     let env = Global.env () in
     let sigma = Evd.from_env env in
     let sigma, f = Evd.fresh_global env sigma gr in
+    Plugin_utils.check_closed ~gr env sigma f;
     let fty = Retyping.get_type_of env sigma f in
     let a, b = match EConstr.kind sigma (Reductionops.whd_all env sigma fty) with
       | Constr.Prod (_, a, b) when EConstr.Vars.noccurn sigma 1 b -> a, b

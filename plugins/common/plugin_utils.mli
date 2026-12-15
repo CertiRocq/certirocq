@@ -64,6 +64,11 @@ val with_quote_sharing : bool -> (unit -> 'a) -> 'a
 (** The quotation of a term, by the chosen quoter. The constants [prims] are implemented
     in C: the verified quoter removes their bodies ([Pipeline_utils.strip_prim_bodies]),
     MetaRocq's leaves it to the caller. *)
+(** [check_closed ?gr env sigma c] fails with a user error if [c] depends on variables of
+    the section or of the goal, which cannot be quoted to a closed program; [gr] names
+    the constant that [c] is, if any. *)
+val check_closed : ?gr:Names.GlobRef.t -> Environ.env -> Evd.evar_map -> EConstr.t -> unit
+
 val quote_term_rec : quoter
 
 (** {6 Raw programs}
