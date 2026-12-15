@@ -174,21 +174,25 @@ let pr_prim_signature env gref target alloc args =
      else fnl () ++ str "to which the wrapper does not pass the types and proofs " ++
        prlist_with_sep (fun () -> str ", ") pr_dropped dropped ++ str "."))
 
-(* A constant implemented by a C function: the primitive, and its C prototype, printed when
-   the command runs (see [register_prims]) rather than when its arguments are parsed *)
-let interp_extract_cnst ~loc gr str arity alloc =
+(* A constant implemented by a C function: the primitive, and its C prototype. The argument
+   [extract_cnst] gives this function, called by the command (see [register_prims]): the
+   name is resolved at interpretation, as the command runs, not when the argument is parsed
+   (synterp), which may come before the commands that define or load it, e.g. in VsRocq,
+   which parses a document ahead of its interpretation *)
+let interp_extract_cnst ~loc gr str arity alloc () =
   let gref = globref_of_qualid ~loc gr in
   let env = Global.env () in
   let arity, args = prim_arguments env gref arity in
   let mask = List.map (fun (_, _, logical) -> logical) args in
   ((extract_constant gref str, (arity, mask), alloc),
-   (fun () -> pr_prim_signature env gref str alloc args))
+   pr_prim_signature env gref str alloc args)
 
 (* The primitives of a command, whose C prototypes are printed in interactive mode only:
    [Flags.if_verbose], as for the messages "X is defined", silences them under rocq c *)
 let register_prims l =
-  List.map (fun (p, signature) ->
-    Flags.if_verbose (fun () -> Option.iter Feedback.msg_info (signature ())) (); p) l
+  List.map (fun interp ->
+    let p, signature = interp () in
+    Flags.if_verbose (fun () -> Option.iter Feedback.msg_info signature) (); p) l
 
 #if CERTIROCQ_HAS_WASM
 let help_msg = make_help_msg ~supports_wasm:true
