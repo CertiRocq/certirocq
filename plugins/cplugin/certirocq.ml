@@ -458,6 +458,12 @@ module type CompilerInterface = sig
   val generate_glue : Pipeline_utils.coq_Options -> Ast0.Env.global_declarations ->
     (((name_env * Clight.program) * Clight.program) * Bytestring.String.t list) CompM.error
 
+  (** The pipeline to WebAssembly, if the compiler has one: the module, in the binary
+      format *)
+  val compile_wasm :
+    (Pipeline_utils.coq_Options -> Ast0.Env.program ->
+     Bytestring.String.t CompM.error * Bytestring.String.t) option
+
 end
 
 
@@ -650,6 +656,8 @@ module MLCompiler : CompilerInterface with
   let compile opts prg =
     let opts = fix_opts opts in
     Pipeline.compile opts (FixRepr.fix_quoted_program (Plugin_utils.ml_program prg))
+  (* The extraction of this plugin leaves out the backend to WebAssembly *)
+  let compile_wasm = None
   let printProg prog names (dest : string) (imports : import list) =
     let imports' = List.filter_map (fun i -> match i with
       | FromRelativePath s -> Some ("#include \"" ^ s ^ "\"")
@@ -1245,6 +1253,36 @@ module CompileFunctor (CI : CompilerInterface) = struct
     Printf.fprintf f "%s\n" s;
     close_out f
 
+  let print_to_file_no_nl (s : string) (file : string) =
+    let f = open_out file in
+    Printf.fprintf f "%s" s;
+    close_out f
+
+  (* Compiles [gr] to a WebAssembly module, in the file [F.wasm] of the build directory *)
+  let compile_wasm ~opaque_access opts gr =
+    let compile_wasm = match CI.compile_wasm with
+      | Some f -> f
+      | None -> CErrors.user_err Pp.(str "This compiler has no backend to WebAssembly.") in
+    let term = quote ~opaque_access opts gr in
+    let debug = opts.debug in
+    let options = make_pipeline_options opts in
+    let p = compile_wasm options (Obj.magic term) in
+    match p with
+    | (CompM.Ret prg, dbg) ->
+      debug_msg debug "Finished compiling, printing to file.";
+      let time = Unix.gettimeofday() in
+      (* Under the build directory, as the files of the other commands *)
+      let file = make_fname opts (opts.filename ^ opts.ext ^ ".wasm") in
+      print_to_file_no_nl (string_of_bytestring prg) file;
+      let time = (Unix.gettimeofday() -. time) in
+      debug_msg debug (Printf.sprintf "Printed to file %s in %f s.." file time);
+      debug_msg debug "Pipeline debug:";
+      debug_msg debug (string_of_bytestring dbg)
+    | (CompM.Err s, dbg) ->
+      debug_msg debug "Pipeline debug:";
+      debug_msg debug (string_of_bytestring dbg);
+      CErrors.user_err Pp.(str "compile_wasm" ++ (str "Could not compile: " ++ (pr_string s) ++ str "\n"))
+
 
   let show_ir ~opaque_access opts gr =
     let term = quote ~opaque_access opts gr in
@@ -1319,4 +1357,5 @@ let () =
        ~glue:glue_command
        ~build_C:(fun ~opaque_access o gr -> build_C ~opaque_access o gr [])
        ~eval_gr:(fun ~opaque_access o gr -> eval_gr ~opaque_access o gr [])
-       ~show_ir)
+       ~show_ir
+       ~compile_wasm)

@@ -24,6 +24,9 @@ type compiler = {
   show_ir : opaque_access:Global.indirect_accessor ->
             Certirocq.options -> Names.GlobRef.t -> unit;
   (** Writes the last IR (λANF) of a definition, in [F.ir] of the build directory *)
+  compile_wasm : opaque_access:Global.indirect_accessor ->
+                 Certirocq.options -> Names.GlobRef.t -> unit;
+  (** Compiles a definition to a WebAssembly module, in [F.wasm] of the build directory *)
 }
 
 (** As [Certirocq_registry.scope] *)

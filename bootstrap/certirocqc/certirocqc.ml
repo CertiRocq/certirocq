@@ -25,6 +25,9 @@ module MLCompiler : Certirocq.CompilerInterface with
     PrintClight.print_dest_names_imports prog (Term0.M.elements names) dest imports'
 
   let generate_glue = Glue.generate_glue
+
+  (* The second pipeline of the compiled compiler *)
+  let compile_wasm = Some Certirocqc_plugin_wrapper.compile_wasm
 end
 
 module CCompile = Certirocq.CompileFunctor (MLCompiler)
@@ -37,4 +40,5 @@ let () =
       glue = glue_command;
       build_C = (fun ~opaque_access opts gr -> build_C ~opaque_access opts gr []);
       eval_gr = (fun ~opaque_access opts gr -> eval_gr ~opaque_access opts gr []);
-      show_ir }
+      show_ir;
+      compile_wasm }

@@ -83,6 +83,10 @@ type compiler = {
   show_ir : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> string;
   (** Writes the last IR (λANF) of a definition, as [CertiRocq Show IR], in the file of
       [compile_only] but with the extension [.ir], whose path it returns *)
+  compile_wasm : opaque_access:Global.indirect_accessor -> options -> Names.GlobRef.t -> string;
+  (** Compiles a definition to a WebAssembly module, as [CertiRocq Compile Wasm], in the
+      file of [compile_only] but with the extension [.wasm], whose path it returns; fails
+      if the compiler has no backend to WebAssembly (the vanilla plugin) *)
 }
 
 (** The compiler of a plugin, from its functions on its own options ['o]: [options args
@@ -97,6 +101,7 @@ val make_compiler :
   build_C:(opaque_access:Global.indirect_accessor -> 'o -> Names.GlobRef.t -> string) ->
   eval_gr:(opaque_access:Global.indirect_accessor -> 'o -> Names.GlobRef.t -> Constr.t) ->
   show_ir:(opaque_access:Global.indirect_accessor -> 'o -> Names.GlobRef.t -> unit) ->
+  compile_wasm:(opaque_access:Global.indirect_accessor -> 'o -> Names.GlobRef.t -> unit) ->
   compiler
 
 (** The compilers, by name: [ocaml] (CertiRocq.Plugin), [vanilla-ocaml] (the vanilla

@@ -47,7 +47,8 @@ in
       compcert.job = false;
       compcert.override.version = "3.17";
       wasmcert.job = false;
-      wasmcert.override.version = "v2.2.1";
+      ## v2.2.1 + WasmCert/WasmCert-Coq PR: transparent definitions that programs compute with
+      wasmcert.override.version = "mattam82:v2.2.1-transparent-defs";
       ExtLib.job = false;
       ExtLib.override.version = "0.13.0";
       # Equations by its nixpkgs release name: it is then built with the coq

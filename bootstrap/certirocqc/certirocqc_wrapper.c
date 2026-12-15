@@ -116,18 +116,23 @@ value copy_value(value v) {
    a thread with a stack of CERTIROCQC_STACK_SIZE megabytes instead (4GB by default). */
 #define DEFAULT_STACK_SIZE_MB 4096
 
+/* The compiled compiler is a pair of functions (certirocqc in compiler/CertiRocqC.v): the
+   pipeline to C, and the pipeline to WebAssembly */
+enum pipeline { PIPELINE_C = 0, PIPELINE_WASM = 1 };
+
 struct pipeline_call {
   value opts, prog, res;
+  enum pipeline which;
   int ran;
 };
 
-static value run_pipeline(value opts, value prog);
+static value run_pipeline(value opts, value prog, enum pipeline which);
 
 static void *pipeline_thread(void *arg) {
   struct pipeline_call *c = arg;
   if (!caml_c_thread_register()) return NULL;
   caml_acquire_runtime_system();
-  caml_modify_generational_global_root(&c->res, run_pipeline(c->opts, c->prog));
+  caml_modify_generational_global_root(&c->res, run_pipeline(c->opts, c->prog, c->which));
   c->ran = 1;
   caml_release_runtime_system();
   caml_c_thread_unregister();
@@ -140,8 +145,7 @@ static size_t pipeline_stack_size(void) {
   return (mb > 0 ? mb : DEFAULT_STACK_SIZE_MB) * 1024 * 1024;
 }
 
-// external certirocq_pipeline : (coq_Options × ExtractedASTBaseQuoter.quoted_program) -> coq_Cprogram error * Bytestring.String.t = "certirocq_pipeline"
-CAMLprim value certirocq_pipeline_wrapper(value opts, value prog) {
+static value pipeline_wrapper(value opts, value prog, enum pipeline which) {
   CAMLparam2 (opts, prog);
   CAMLlocal1 (res);
   struct pipeline_call c;
@@ -159,6 +163,7 @@ CAMLprim value certirocq_pipeline_wrapper(value opts, value prog) {
   c.prog = raw != NULL ? raw->program : prog;
   raw_input = raw;
   c.res = Val_unit;
+  c.which = which;
   c.ran = 0;
 
   caml_register_generational_global_root(&c.res);
@@ -174,7 +179,7 @@ CAMLprim value certirocq_pipeline_wrapper(value opts, value prog) {
     res = c.res;
   else {
     printf("could not run the compiler on a large stack, using the current one\n");
-    res = run_pipeline(opts, c.prog);
+    res = run_pipeline(opts, c.prog, which);
   }
   caml_remove_generational_global_root(&c.res);
   raw_input = NULL;
@@ -182,8 +187,18 @@ CAMLprim value certirocq_pipeline_wrapper(value opts, value prog) {
   CAMLreturn(res);
 }
 
+// external certirocq_pipeline : coq_Options -> Ast0.Env.program -> coq_Cprogram error * Bytestring.String.t
+CAMLprim value certirocq_pipeline_wrapper(value opts, value prog) {
+  return pipeline_wrapper(opts, prog, PIPELINE_C);
+}
+
+// external certirocq_wasm_pipeline : coq_Options -> Ast0.Env.program -> Bytestring.String.t error * Bytestring.String.t
+CAMLprim value certirocq_wasm_pipeline_wrapper(value opts, value prog) {
+  return pipeline_wrapper(opts, prog, PIPELINE_WASM);
+}
+
 // [prog] is not a root: it can be a raw program, and the caller keeps it alive
-static value run_pipeline(value opts, value prog) {
+static value run_pipeline(value opts, value prog, enum pipeline which) {
   CAMLparam1 (opts);
   CAMLlocal1 (res);
   value closure;
@@ -196,7 +211,8 @@ static value run_pipeline(value opts, value prog) {
   // Run Coq program
   tinfo = make_tinfo();
   // printf("about to call compiler\n");
-  closure = body(tinfo);
+  // The pair of the two pipelines, of which [which] runs
+  closure = Field(body(tinfo), which);
   closure = call(tinfo, closure, opts);
   closure = call(tinfo, closure, prog);
   // Placeholders for the two proofs that certirocqc takes: erasure removed their uses
