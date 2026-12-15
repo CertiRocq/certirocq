@@ -16,12 +16,24 @@
 # (or delete .nix/shell-env) to recompute it, e.g. after a change of the
 # files under .nix/ that the shell uses.
 #
+# A checkout can choose another environment in .nix/shell-local (not under
+# version control), a bash file read before nix-shell runs: its array
+# shell_args holds extra arguments of nix-shell, and the variables that it
+# exports are seen by the evaluation.  E.g. a checkout for OCaml 4.14, as in
+# CI (see shell.nix), building against a MetaRocq PR (see .nix/config.nix):
+#
+#   shell_args=(--arg ocaml5 false)
+#   export PR_BODY='MetaRocq: #1414'
+#
+# The environment is recomputed when that file is newer than it too.
+#
 # Nothing is written to stdout but by the command, which may talk a protocol
 # on it (LSP, MCP).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 env_file="$root/.nix/shell-env"
+local_file="$root/.nix/shell-local"
 
 update_env() {
   echo "nix env-exec: computing the nix-shell environment" >&2
@@ -34,10 +46,12 @@ update_env() {
   local path
   path="$(printf '%s' "$PATH" | tr ':' '\n' \
     | grep -v -e '/\.opam/' -e '/_opam/' | paste -sd: -)"
-  (cd "$root" && env -u OPAM_SWITCH_PREFIX -u OPAMSWITCH \
+  (cd "$root" && shell_args=() \
+    && { [[ ! -f "$local_file" ]] || source "$local_file"; } \
+    && env -u OPAM_SWITCH_PREFIX -u OPAMSWITCH \
       -u OCAMLPATH -u OCAMLFIND_CONF -u CAML_LD_LIBRARY_PATH -u COQPATH -u ROCQPATH \
       -u OCAML_TOPLEVEL_PATH -u OCAMLTOP_INCLUDE_PATH PATH="$path" \
-      nix-shell shell.nix --run 'export -p' </dev/null >"$tmp") \
+      nix-shell shell.nix ${shell_args[@]+"${shell_args[@]}"} --run 'export -p' </dev/null >"$tmp") \
     1>&2 || { rm -f "$tmp"; exit 1; }
   # Drop the variables describing the shell itself rather than the
   # environment, and the temporary directory of the nix-shell, which is
@@ -58,7 +72,8 @@ if [[ $# -eq 0 ]]; then
 fi
 
 if [[ ! -f "$env_file" || "$root/shell.nix" -nt "$env_file" \
-      || "$root/.nix/config.nix" -nt "$env_file" ]]; then
+      || "$root/.nix/config.nix" -nt "$env_file" \
+      || "$local_file" -nt "$env_file" ]]; then
   update_env
 fi
 

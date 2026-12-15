@@ -90,6 +90,8 @@ rocq_mcp_cache_*
 
 # Cached nix-shell environment of .nix/env-exec
 .nix/shell-env
+# Local choice of that environment (see .nix/env-exec)
+.nix/shell-local
 
 # Output of the benchmarks (tests/benchmarks)
 _bench
