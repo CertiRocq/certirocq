@@ -38,6 +38,14 @@ Example unboxed :
   (ReadBack ({| unwrap := 3 |}, KB true, KL (cons 1 (cons 2 nil)), KO None)) =
   ({| unwrap := 3 |}, KB true, KL (cons 1 (cons 2 nil)), KO None) := eq_refl.
 
+(* A constructor registered with Unbox Constructors (#282): the value of ULeaf n is n
+   itself when n is an integer (ULeaf 0), and a block when it is a pointer (ULeaf 2) *)
+Inductive utree := ULeaf (n : nat) | UNode (l r : utree).
+CertiRocq Unbox Constructors [ ULeaf ].
+Example registered_unboxed :
+  (ReadBack (ULeaf 0, ULeaf 2, UNode (ULeaf 0) (UNode (ULeaf 2) (ULeaf 0)))) =
+  (ULeaf 0, ULeaf 2, UNode (ULeaf 0) (UNode (ULeaf 2) (ULeaf 0))) := eq_refl.
+
 (* Proofs, erased (#266) *)
 Fail Definition proof := ReadBack (I, 3).
 Fail Definition sig_proof := ReadBack (exist (fun n => n = 2) 2 eq_refl).
@@ -59,6 +67,12 @@ CertiRocq Extract Inductive To Constants [ num => [ int [ num_Zero num_Succ | nu
 Fail Definition remapped :=
   ltac:(certirocq_eval --allow-unverified-remappings (Succ Zero) (fun v => exact v)).
 Example not_remapped : (ReadBack (Succ Zero)) = Succ Zero := eq_refl.
+
+(* An unknown name is a user error, which Fail catches, not an anomaly (#281) *)
+Fail CertiRocq Unbox Constructors [ nonexistent ].
+Fail CertiRocq Extract Inductives [ nonexistent => "x" [ 0 ] ].
+Fail CertiRocq Extract Inline [ nonexistent ].
+Fail CertiRocq Extract Inductive To Constants [ nonexistent => [ int [ num_Zero num_Succ | num_elim ] ] ].
 
 (* Names with primes (#262) *)
 Definition r' : nat := 1.

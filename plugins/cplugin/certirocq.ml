@@ -978,17 +978,35 @@ module CompileFunctor (CI : CompilerInterface) = struct
           0 [] (List.rev ctx) in
         Term.applistc (Constr.mkConstructU ((hd, i + 1), u)) (params @ List.rev args)
       in
+      (* The constructor registered with [CertiRocq Unbox Constructors] for this type, if
+         any: the registrations name the inductive and the constructor, unqualified (see
+         Codegen.toplevel.unboxed_tags), and the code generator accepts only constructors
+         with one argument, of a type whose constructors all take arguments *)
+      let registered_unboxed () =
+        let ind_name = Names.Id.to_string (snd spec).mind_typename in
+        let registered = global_unboxed opts in
+        CArray.findi (fun i c ->
+            Context.Rel.nhyps cstrs.(i).cs_args = 1
+            && List.mem (ind_name, Names.Id.to_string c) registered)
+          (snd spec).mind_consnames
+      in
       if Array.length cstrs = 1 && Context.Rel.nhyps cstrs.(0).cs_args = 1 then
         (* The pipeline unboxes the constructor: the value is its argument *)
         construct 0 (fun _ -> v)
       else
         let boxed = Obj.is_block v in
+        (* An integer of a type with a registered unboxed constructor is that constructor,
+           whose argument is the integer itself (a pointer argument is kept in a block) *)
+        begin match if boxed then None else registered_unboxed () with
+        | Some i -> construct i (fun _ -> v)
+        | None ->
         let ord = if boxed then get_boxed_ordinal v else (Obj.magic v : int) in
         let () = debug (Printf.sprintf "Reifying constructor %i, boxed: %b" ord boxed) in
         let order = constructor_order qhd opts.inductives_mapping (Array.length cstrs) in
         (match find_nth ~boxed cstrs order ord with
          | Some i -> construct i (Obj.field v)
          | None -> ill_formed env sigma ty)
+        end
     | IsPrimitive (c, u, args) ->
       if Environ.is_array_type env c then
         let elty = match args with [a] -> a | _ -> ill_formed env sigma ty in
