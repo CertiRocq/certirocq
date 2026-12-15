@@ -262,12 +262,14 @@ Definition env_flags :=
   let efl' := efl_coind_to_ind efl in
   switch_off_thunk (switch_off_box efl').
 
-(* CertiRocq does not support primitive arrays yet *)
-Definition no_primitive_array_flags := {|
+(** The primitive values that CertiRocq supports: integers, floats, strings and arrays. Array
+    literals are built by the LambdaANF translation, as the reserved constructor
+    [array_ctor_tag] (see LambdaANF/term.v). *)
+Definition primitive_flags := {|
   has_primint := true;
   has_primfloat := true;
   has_primstring := true;
-  has_primarray := false; |}.
+  has_primarray := true; |}.
 
 Definition set_primitives (fl : ETermFlags) p :=
 {| has_tBox := fl.(has_tBox)
@@ -288,31 +290,23 @@ Definition set_primitives (fl : ETermFlags) p :=
 |}.
 
 (** The flags supported by CertiRocq's ANF correctness proof:
-    - primitives are supported, but not primitive arrays;
-    - the environment must be axiom free, as usual. *)
+    - primitive values are supported, array literals included;
+    - the environment must be axiom free, as usual: the operations on primitive values are
+      axioms. *)
 Definition certirocq_flags (efl : EEnvFlags) :=
   {| has_axioms := false;
      has_cstr_params := efl.(has_cstr_params);
-     term_switches := set_primitives efl.(term_switches) no_primitive_array_flags;
+     term_switches := set_primitives efl.(term_switches) primitive_flags;
      cstr_as_blocks := efl.(cstr_as_blocks) |}.
 
 (** The flags checked by the pipeline on erased programs ([check_wellformed]). Axioms are allowed
     when [axioms] is true: they may be realized by registered primitives, which [check_axioms]
-    checks precisely. *)
-Definition primitive_flags (arrays : bool) := {|
-  has_primint := true;
-  has_primfloat := true;
-  has_primstring := true;
-  has_primarray := arrays; |}.
-
-(** Primitive arrays are also allowed when [axioms] is true: their operations must then be
-    registered primitives (see plugins/plugin/PrimArray.v), and their literals are built by
-    the LambdaANF translation, as the reserved constructor [array_ctor_tag] (see
-    LambdaANF/term.v). *)
+    checks precisely, such as the operations on primitive arrays (see
+    plugins/plugin/PrimArray.v). *)
 Definition certirocq_check_flags (axioms : bool) :=
   {| has_axioms := axioms;
      has_cstr_params := env_flags.(has_cstr_params);
-     term_switches := set_primitives env_flags.(term_switches) (primitive_flags axioms);
+     term_switches := set_primitives env_flags.(term_switches) primitive_flags;
      cstr_as_blocks := env_flags.(cstr_as_blocks) |}.
 
 Lemma certirocq_check_flags_false : certirocq_check_flags false = certirocq_flags env_flags.

@@ -572,6 +572,26 @@ Proof.
   rewrite -hcenv0. exact (anf_pipeline_cenv_extends _ _ _ _ _ _ hok hanf).
 Qed.
 
+(** The constructor of primitive arrays is not in the final constructor environment: the C
+    code builds array literals as blocks of ordinal 0 ([ctor_rep_at]) *)
+Lemma CertiRocq_pipeline_array_tag (next_id : positive) (dbg : bool) (o : Options)
+  (p : Ast.Env.program) hwt hmap w w' r :
+  direct o = true ->
+  runState (CertiRocq_pipeline next_id [] dbg o p hwt hmap) o w = (compM.Ret r, w') ->
+  M.get array_ctor_tag (anf_cenv r) = None.
+Proof.
+  intros hdirect hrun.
+  move: (CertiRocq_pipeline_inv _ _ _ _ _ _ _ _ _ hdirect hrun).
+  rewrite -/(erased_program o p hwt hmap).
+  intros (_ & _ & e_anf & data & log & hcvt & hrun').
+  apply run_anf_pipeline_inv in hrun' as (c & e' & c' & hnv & hc & hctag & hanf & -> & _ & _).
+  cbn in hc, hctag, hanf.
+  destruct (convert_top_anf_cenv _ _ _ _ _ _ _ _ _ _ _ _ hcvt) as (hcenv0 & htags & hlt).
+  rewrite -hc -hctag in htags hlt.
+  have hok := cenv_ok_init c htags hlt.
+  exact (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (anf_pipeline_cenv_ok _ _ _ _ _ _ hok hanf))))))).
+Qed.
+
 (** The erased program is well-formed: the pipeline checks it *)
 Lemma CertiRocq_pipeline_wf (next_id : positive) (dbg : bool) (o : Options)
   (p : Ast.Env.program) hwt hmap w w' r :

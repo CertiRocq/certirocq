@@ -30,3 +30,9 @@ Definition v_boxed := Boxed (Wrap2 (Wrap 7)) Green.
 Record flags := { fa : bool; fb : bool; fc : color }.
 
 Definition v_flags := {| fa := negb false; fb := andb true false; fc := Green |}.
+
+(* Primitive arrays: the verified pipeline builds their literals, as the block of the default
+   value and the elements, which the verified readback does not read back *)
+From Corelib Require PrimArray.
+
+Definition v_array : PrimArray.array color := [| Red; Green; Blue | Red |].
