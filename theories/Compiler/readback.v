@@ -77,7 +77,7 @@ Section Readback.
     forall v, obs_val tgm t v -> readback_val v = Some t.
   Proof.
     induction 1 as [ind c args hl hargs IH] using firstorder_evalue_block_elim.
-    intros v hobs. inversion hobs as [? ? ? tag vs htag hvs| | |]; subst;
+    intros v hobs. inversion hobs as [? ? ? tag vs htag hvs| | | |]; subst;
       try (cbn in *; contradiction).
     rewrite readback_val_constr (readback_val_tag _ _ _ htag) Nnat.Nat2N.id.
     rewrite (readback_vals_Forall2 (obs_val tgm) args vs) //.

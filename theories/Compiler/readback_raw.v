@@ -175,7 +175,7 @@ Proof.
   intros hwf.
   induction 1 as [ind c args hl hargs IH] using firstorder_evalue_block_elim.
   intros v r hobs hrep.
-  inversion hobs as [? ? ? tag vs htag hvs| | |]; subst; try (cbn in *; contradiction).
+  inversion hobs as [? ? ? tag vs htag hvs| | | |]; subst; try (cbn in *; contradiction).
   destruct (convert_env_ctor _ _ _ _ _ _ hwf htag)
     as (pack & ity & k & info & h1 & h2 & h3 & h4 & h5 & h6).
   have hdec := decode_raw_spec _ _ _ _ _ _ [] h1 h2 h3. cbn zeta in hdec.

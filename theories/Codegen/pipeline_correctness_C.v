@@ -213,6 +213,15 @@ Section Layout.
       template_prim v = Some p ->
       prim_layout p w ->
       layout v w
+  (* A primitive array literal is a pointer to the words that represent its default value and
+     then its elements. The word before them is a header of ordinal 0. *)
+  | layout_array u vs def ty b ofs ws :
+      Mem.load Mptr m b (Ptrofs.unsigned ofs - 8) =
+        Some (Vlong (Int64.repr (1024 * Z.of_nat (S #|vs|)))) ->
+      (forall i w, nth_error ws i = Some w ->
+                   Mem.load Mptr m b (Ptrofs.unsigned ofs + 8 * Z.of_nat i) = Some w) ->
+      Forall2 layout (def :: vs) ws ->
+      layout (Ast.tArray u vs def ty) (Vptr b ofs)
   (* Any other value (a function, a proof, a type, a coinductive value) is a closure *)
   | layout_closure v w :
       ~ data_value Σ v ->
@@ -383,16 +392,36 @@ Proof.
   destruct p as [[] x], p' as [[] y]; cbn; congruence.
 Qed.
 
-Lemma prim_val_not_array p : ~ is_array (prim_val_of_primitive_value p).
-Proof. destruct p as [[] x]; cbn; auto. Qed.
+Lemma prim_val_not_array p d vs :
+  prim_val_of_primitive_value p <>
+  EPrimitive.prim_array {| EPrimitive.array_default := d; EPrimitive.array_value := vs |}.
+Proof. destruct p as [[] x]; cbn; discriminate. Qed.
 
 Lemma obs_val_prim_inv tgm t p v :
   obs_val tgm t v -> t = EAst.tPrim (prim_val_of_primitive_value p) -> v = Vprim p.
 Proof.
-  intros [ind c args tag vs _ _ | t' clo rho fds f env hfun | t' clo rho fds f env g hfun | p'] e;
+  intros [ind c args tag vs _ _ | t' clo rho fds f env hfun | t' clo rho fds f env g hfun | p'
+         | d vs d' vs' _ _] e;
     try discriminate.
   1-2: subst t'; destruct hfun.
-  injection e as e. apply prim_val_of_primitive_value_inj in e. now subst.
+  - injection e as e. apply prim_val_of_primitive_value_inj in e. now subst.
+  - injection e as e. exfalso. exact (prim_val_not_array p d vs (eq_sym e)).
+Qed.
+
+(* The value of an array is the block of its default value and its elements *)
+Lemma obs_val_array_inv tgm t d vs v :
+  obs_val tgm t v ->
+  t = EAst.tPrim (EPrimitive.prim_array
+        {| EPrimitive.array_default := d; EPrimitive.array_value := vs |}) ->
+  exists d' vs', v = Vconstr array_ctor_tag (d' :: vs') /\ obs_val tgm d d' /\
+    Forall2 (obs_val tgm) vs vs'.
+Proof.
+  intros [ind c args tag vs0 _ _ | t' clo rho fds f env hfun | t' clo rho fds f env g hfun | p'
+         | d0 vs0 d' vs' hd hvs] e;
+    try discriminate.
+  1-2: subst t'; destruct hfun.
+  - injection e as e. exfalso. exact (prim_val_not_array p' d vs e).
+  - injection e as -> ->. exists d', vs'. now split.
 Qed.
 
 (* An erased value headed by a function is a closure with one or two fields after its code *)
@@ -400,7 +429,8 @@ Lemma obs_val_headed_fun tgm t v :
   obs_val tgm t v -> headed head_fun t ->
   exists clo rho fds f vs, v = Vconstr clo (Vfun rho fds f :: vs) /\ (#|vs| = 1 \/ #|vs| = 2).
 Proof.
-  intros [ind c args' tag vs _ _ | t' clo rho fds f env _ | t' clo rho fds f env g _ | p]
+  intros [ind c args' tag vs _ _ | t' clo rho fds f env _ | t' clo rho fds f env g _ | p
+         | d vs d' vs' _ _]
          (hd & args & e & hh).
   - destruct args as [|a args].
     + cbn in e. subst hd. destruct hh.
@@ -409,7 +439,11 @@ Proof.
   - exists clo, rho, fds, f, [env]. now split; [|left].
   - exists clo, rho, fds, f, [env; g]. now split; [|right].
   - destruct args as [|a args].
-    + cbn in e. subst hd. exact (False_ind _ (prim_val_not_array p hh)).
+    + cbn in e. subst hd. destruct hh.
+    + exfalso. apply (f_equal EAst.isApp) in e.
+      rewrite (mkApps_nonnil_isApp hd (a :: args) ltac:(discriminate)) in e. discriminate.
+  - destruct args as [|a args].
+    + cbn in e. subst hd. destruct hh.
     + exfalso. apply (f_equal EAst.isApp) in e.
       rewrite (mkApps_nonnil_isApp hd (a :: args) ltac:(discriminate)) in e. discriminate.
 Qed.
@@ -465,13 +499,15 @@ Lemma vrel_layout {efl : EEnvFlags} (Σ0 : Ast.Env.global_env) Σe cenv ge h m :
   (forall kn sh, erased_shape Σe kn = Some sh -> template_shape Σ0 kn = Some sh) ->
   wf_glob Σe ->
   cenv_extends (top_cenv default_ctor_tag default_ind_tag (inductive_env_east Σe)) cenv ->
+  (* The constructor of arrays is not in the table: array literals are blocks of ordinal 0 *)
+  M.get array_ctor_tag cenv = None ->
   forall v t, vrel Σ0 (form_unboxed Σ0) (headed head_fun) v t ->
   forall v_tgt w,
     obs_val (top_tgm default_ctor_tag default_ind_tag (inductive_env_east Σe)) t v_tgt ->
     repr_val cenv (M.empty unit) ge (fun _ _ => True) h m v_tgt w ->
     layout Σ0 ge m v w.
 Proof.
-  intros hshape hwfg hext.
+  intros hshape hwfg hext harr.
   apply (vrel_ind' Σ0 (form_unboxed Σ0) (headed head_fun) (fun v t => forall v_tgt w,
     obs_val (top_tgm default_ctor_tag default_ind_tag (inductive_env_east Σe)) t v_tgt ->
     repr_val cenv (M.empty unit) ge (fun _ _ => True) h m v_tgt w -> layout Σ0 ge m v w)).
@@ -487,7 +523,7 @@ Proof.
       inversion IH as [|? ? ? ? hP _]; subst.
       apply layout_unboxed; [exact hd|exact h1|exact (hP v_tgt w hobs hrepr)].
     + (* A constant or a block *)
-      inversion hobs as [? ? ? tag vs htag hvs| ? ? ? ? ? ? hfun| ? ? ? ? ? ? ? hfun|]; subst;
+      inversion hobs as [? ? ? tag vs htag hvs| ? ? ? ? ? ? hfun| ? ? ? ? ? ? ? hfun| |]; subst;
         [|destruct hfun..].
       have hlenv := Forall2_length hvs.
       (* Its arity and its ordinal in the constructor table *)
@@ -549,6 +585,29 @@ Proof.
     destruct (obs_val_headed_fun _ _ _ hobs ho) as (clo & rho & fds & f & vs & -> & hlen).
     exact (layout_closure _ _ _ _ _ hnd hnp
              (repr_val_closure _ _ _ _ _ _ _ _ _ _ _ _ hlen hrepr)).
+  - (* A primitive array literal: the block of its default value and its elements *)
+    intros u vs def ty def' vs' _ IHd _ IHvs v_tgt w hobs hrepr.
+    destruct (obs_val_array_inv _ _ _ _ _ hobs eq_refl) as (d' & vs'' & -> & hd & hvs).
+    destruct (repr_val_constr_inv _ _ _ _ _ _ _ _ _ hrepr)
+      as [(ord & hnil & _ & _) | [(ord & b0 & ofs & hrep & -> & hheader & hfields) |
+                                  (? & ? & ? & _ & hrep & _)]];
+      [discriminate hnil| |rewrite /ctor_rep_of harr in hrep; discriminate hrep].
+    rewrite /ctor_rep_at harr Pos.eqb_refl /= in hrep. injection hrep as <-.
+    destruct (repr_fields_words _ _ _ _ _ _ _ _ _ hfields) as (ws & hws & hloads).
+    apply layout_array with (ws := ws).
+    + rewrite hheader. do 3 f_equal.
+      have hl1 := Forall2_length IHvs. have hl2 := Forall2_length hvs.
+      rewrite /block_header Z.shiftl_mul_pow2; [|lia].
+      change (2 ^ 10)%Z with 1024%Z. cbn [length]. lia.
+    + exact hloads.
+    + inversion hws as [|? w1 ? ws' hw1 hws']; subst.
+      constructor; [exact (IHd _ _ hd hw1)|].
+      clear -IHvs hvs hws'.
+      induction IHvs as [|a t0 vs ts hP _ IHl] in vs'', ws', hvs, hws' |- *.
+      * inversion hvs; subst. inversion hws'; subst. constructor.
+      * inversion hvs as [|? v1 ? vs2 hv1 hvs2]; subst.
+        inversion hws' as [|? w1 ? ws2 hw1 hws2]; subst.
+        constructor; [exact (hP v1 w1 hv1 hw1)|exact (IHl _ hvs2 _ hws2)].
 Qed.
 
 (** ** The theorem *)
@@ -602,6 +661,7 @@ Proof.
     exact (vrel_layout (reorder_genv im p.1) (erased_program o p hwt hmap).1 (anf_cenv r)
              (globalenv pc') h' m'
              (fun kn sh => erased_program_shape o p hwt hmap kn sh htyped hunsafe)
-             (proj1 hwf) hcenv _ v_er hrel v_tgt w0 hobs hrepr).
+             (proj1 hwf) hcenv (CertiRocq_pipeline_array_tag _ _ _ _ _ _ _ _ _ hdirect hrun)
+             _ v_er hrel v_tgt w0 hobs hrepr).
   - right. exact habort.
 Qed.

@@ -332,9 +332,8 @@ Section ANF.
           match p with
           | existT _ (EPrimitive.primArrayModel {| EPrimitive.array_default := d; EPrimitive.array_value := vs |}) =>
             x <- get_named_or_reserve rname (nNamed "arr"%bs) ;;
-            '(yd, Cd) <- convert_anf d vm None pn ;;
-            '(ys, Cs) <- convert_anf_args (fun t vm => convert_anf t vm None pn) vs vm ;;
-            ret (x, comp_ctx_f Cd (comp_ctx_f Cs (Econstr_c x array_ctor_tag (yd :: ys) Hole_c)))
+            '(ys, C) <- convert_anf_args (fun t vm => convert_anf t vm None pn) (d :: vs) vm ;;
+            ret (x, comp_ctx_f C (Econstr_c x array_ctor_tag ys Hole_c))
           | _ => failwith "Unsupported primitive value"
           end
         end
@@ -546,6 +545,16 @@ Section ANF.
           trans_prim_val p = Some pv ->
           x \in S ->
           anf_cvt_rel S (EAst.tPrim p) vn (S \\ [set x]) (Eprim_val_c x pv Hole_c) x
+    | anf_PrimArray :
+        forall S1 S2 a C xs x vn,
+          x \in S1 ->
+          anf_cvt_rel_args (S1 \\ [set x])
+                           (EPrimitive.array_default a :: EPrimitive.array_value a) vn S2 C xs ->
+          anf_cvt_rel S1
+                      (EAst.tPrim (EPrimitive.prim_array a))
+                      vn S2
+                      (comp_ctx_f C (Econstr_c x array_ctor_tag xs Hole_c))
+                      x
 
     with anf_cvt_rel_args :
            Ensemble var -> list EAst.term -> list var ->

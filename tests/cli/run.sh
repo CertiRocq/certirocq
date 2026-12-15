@@ -148,6 +148,8 @@ expect_output eval_source_demo1 eval_source_demo1 eval source/Programs.v demo1
 for d in v_color v_z v_tree v_shape v_flags; do
     expect_output "eval_$d" "eval_verified_$d" eval Verified.vo "$d"
 done
+# A primitive array literal
+expect_output eval_v_array eval_v_array eval Verified.vo v_array
 
 # eval --verified: the verified pipeline, with CompCert, which compiles the runtime too
 if command -v ccomp >/dev/null 2>&1; then
@@ -163,6 +165,9 @@ if command -v ccomp >/dev/null 2>&1; then
     done
     expect_message eval_verified_readback "Verified readback executed" \
         eval -v --verified --time Verified.vo v_shape
+    # The verified pipeline builds array literals, which the verified readback does not
+    # read back
+    expect_output eval_verified_v_array eval_v_array eval --verified Verified.vo v_array
 else
     echo "SKIP the tests of eval --verified: ccomp is not in the PATH"
 fi

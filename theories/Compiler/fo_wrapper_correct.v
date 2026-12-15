@@ -58,8 +58,8 @@ Section ToFuel.
     rewrite map_map. f_equal. exact: map_id_Forall hP.
   Qed.
 
-  Local Notation cvt_vals := (@eval_SI_to_fuel_sem.convert_vals efl eq_refl eq_refl eq_refl eq_refl Σ).
-  Local Notation cvt_list := (@eval_SI_to_fuel_sem.convert_list efl eq_refl eq_refl eq_refl eq_refl Σ).
+  Local Notation cvt_vals := (@eval_SI_to_fuel_sem.convert_vals efl eq_refl eq_refl eq_refl Σ).
+  Local Notation cvt_list := (@eval_SI_to_fuel_sem.convert_list efl eq_refl eq_refl eq_refl Σ).
 
   Lemma cvt_list_trees ts :
     Forall (fun t => forall h, cvt_vals (si_of_tree t) h = fs_of_tree t) ts ->
@@ -115,7 +115,7 @@ End ToFuel.
 Lemma eval_to_fuel_vals (Σ : global_context) Γ fvs u v :
   @wf_glob efl Σ -> forallb (@Values.wellformed_val efl Σ) Γ ->
   (forall h, eval_SI_to_fuel_sem.convert_list' Σ
-     (@eval_SI_to_fuel_sem.convert_vals efl eq_refl eq_refl eq_refl eq_refl Σ) Γ h = fvs) ->
+     (@eval_SI_to_fuel_sem.convert_vals efl eq_refl eq_refl eq_refl Σ) Γ h = fvs) ->
   @wellformed efl Σ #|Γ| u ->
   @EWcbvEval.eval final_wcbv_flags Σ (SubstLemmas.substlg (map Values.term_of_val Γ) 0 u) v ->
   exists fv, @evals_to nat LambdaBox_resource_fuel LambdaBox_resource_trace Σ fvs u fv /\
@@ -128,7 +128,7 @@ Proof.
   have hwfw : @Values.wellformed_val efl Σ w.
   { exact (@EvalStepIndex.eval_SI_wellformed_val efl Σ _ u w n eq_refl eq_refl eq_refl hΣ hwfΓ hu hsi). }
   have [f [tr hstep]] := @eval_SI_to_fuel_sem.evalSI_to_fuel_sem efl
-    eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl Σ hΣ nat
+    eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl Σ hΣ nat
     LambdaBox_resource_fuel LambdaBox_resource_trace _ u w n hwfΓ hwfw eq_refl hu hsi.
   move: hstep. rewrite /eval_SI_to_fuel_sem.convert_list hcv => h.
   eexists; split; first by do 2 eexists; exact: eval_step h.
@@ -242,7 +242,7 @@ Section Wrapper.
     by rewrite /wf_fix_gen /test_def /=.
   Qed.
 
-  Lemma box_si_cvt s h : @eval_SI_to_fuel_sem.convert_vals efl eq_refl eq_refl eq_refl eq_refl W
+  Lemma box_si_cvt s h : @eval_SI_to_fuel_sem.convert_vals efl eq_refl eq_refl eq_refl W
     (box_si s) h = box_fs s.
   Proof.
     rewrite /box_si /box_fs /=. do 2 f_equal. apply: si_of_tree_cvt.

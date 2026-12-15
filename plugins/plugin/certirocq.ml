@@ -726,6 +726,32 @@ module CompileFunctor (CI : CompilerInterface) = struct
         CErrors.anomaly Pp.(str "The readback function " ++ str name ++ str " of " ++
           Printer.pr_inductive env hd ++ str " is not linked with the program.")
 
+  (* The default value and the elements of the array [v], as the run-time system represents
+     it (see runtime/prim_array.h): a literal, the block [default; v_0; ...] of tag 0, or a
+     reference (tag 1) to a store (tag 2), the same block, or to a diff node (tag 3)
+     [i; v; next], the array [next] with [v] at index [i]. Tags are read with
+     get_boxed_ordinal: on OCaml 4, Obj.tag answers out_of_heap_tag for these blocks,
+     which are not in the OCaml heap *)
+  let array_contents v =
+    let fields b = Array.init (Obj.size b) (Obj.field b) in
+    if get_boxed_ordinal v = 0 then fields v
+    else
+      (* The diff nodes on the way to the store, the nearest last, applied to a copy of it *)
+      let rec go r diffs =
+        if get_boxed_ordinal r <> 1 then raise Not_found;
+        let k = Obj.field r 0 in
+        match get_boxed_ordinal k with
+        | 2 ->
+          let s = fields k in
+          List.iter (fun (i, x) ->
+              if i < 0 || i + 1 >= Array.length s then raise Not_found;
+              s.(i + 1) <- x) diffs;
+          s
+        | 3 -> go (Obj.field k 2) (((Obj.magic (Obj.field k 0) : int), Obj.field k 1) :: diffs)
+        | _ -> raise Not_found
+      in
+      go v []
+
   let reify opts readbacks env sigma ty v : Constr.t =
     let open Declarations in
     let debug s = debug_reify Pp.(fun () -> str s) in
@@ -767,9 +793,16 @@ module CompileFunctor (CI : CompilerInterface) = struct
         (match find_nth ~boxed cstrs order ord with
          | Some i -> construct i (Obj.field v)
          | None -> ill_formed env sigma ty)
-    | IsPrimitive (c, u, _args) ->
+    | IsPrimitive (c, u, args) ->
       if Environ.is_array_type env c then
-        CErrors.user_err Pp.(str "Primitive arrays are not supported yet in CertiRocq reification")
+        let elty = match args with [a] -> a | _ -> ill_formed env sigma ty in
+        let read = aux (check_reifyable env sigma (EConstr.of_constr elty)) in
+        let contents = try array_contents v with Not_found -> ill_formed env sigma ty in
+        let n = Array.length contents in
+        if n = 0 then ill_formed env sigma ty
+        else
+          let elems = Array.map read (Array.sub contents 1 (n - 1)) in
+          Constr.mkArray (u, elems, read contents.(0), elty)
       else if Environ.is_float64_type env c then
         Constr.mkFloat (Obj.magic v)
       else if Environ.is_int63_type env c then

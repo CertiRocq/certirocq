@@ -27,21 +27,14 @@ From CertiRocq Require Import metarocq_pipeline pipeline.
     [eval_SI_to_fuel_sem.convert_vals] (see [pipeline_correctness.fs_value_to_term_convert]). *)
 
 Definition prim_val_of_primitive_value (p : primitive_value) : EPrimitive.prim_val EAst.term :=
-  match p with
-  | existT t v =>
-    match t return AstCommon.prim_value t -> EPrimitive.prim_val EAst.term with
-    | AstCommon.primInt => fun i => EPrimitive.prim_int i
-    | AstCommon.primFloat => fun f => EPrimitive.prim_float f
-    | AstCommon.primString => fun s => EPrimitive.prim_string s
-    end v
-  end.
+  prim_of_primitive_value p.
 
 Fixpoint fs_value_to_term (v : fuel_sem.value) : EAst.term :=
   match v with
   | Con_v (ind, c) vs => EAst.tConstruct ind (N.to_nat c) (map fs_value_to_term vs)
   | Clos_v rho na b => ECSubst.substl (map fs_value_to_term rho) (EAst.tLambda na b)
   | ClosFix_v rho mfix idx => ECSubst.substl (map fs_value_to_term rho) (EAst.tFix mfix idx)
-  | Prim_v p => EAst.tPrim (prim_val_of_primitive_value p)
+  | Prim_v p => EAst.tPrim (EPrimitive.map_prim fs_value_to_term p)
   end.
 
 (** ** Projections of LambdaANF programs *)

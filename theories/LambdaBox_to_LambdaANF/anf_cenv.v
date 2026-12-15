@@ -238,11 +238,10 @@ Section ANF.
     - apply pres_convert_anf_args. eapply All_impl; [exact X|]. cbn. auto.
     - apply pres_convert_anf_mfix. eapply All_impl; [exact X|]. cbn. intros d.
       destruct EAst.dbody => //.
-    - (* an array literal: its default value... *)
-      destruct (primProp_array_inv X) as [hd _]. apply hd.
-    - (* ... and its elements *)
-      destruct (primProp_array_inv X) as [_ hvs].
-      apply pres_convert_anf_args. eapply All_impl; [exact hvs|]. cbn. auto.
+    - (* an array literal: its default value and its elements *)
+      destruct (primProp_array_inv X) as [hd hvs].
+      apply pres_convert_anf_args. constructor; [intros; apply hd |].
+      eapply All_impl; [exact hvs|]. cbn. auto.
   Qed.
 
   Lemma pres_convert_global_decls preferred gd cm :
@@ -362,7 +361,9 @@ Definition cenv_ok (c : comp_data) : Prop :=
   fresh_ctor_tags (state.cenv c) (nect_ctor_tag c) /\ (clo_tag < nect_ctor_tag c)%positive /\
   (M.get clo_tag (state.cenv c) = None \/ M.get clo_tag (state.cenv c) = Some clo_info) /\
   (clo2_tag < nect_ctor_tag c)%positive /\
-  (M.get clo2_tag (state.cenv c) = None \/ M.get clo2_tag (state.cenv c) = Some clo2_info).
+  (M.get clo2_tag (state.cenv c) = None \/ M.get clo2_tag (state.cenv c) = Some clo2_info) /\
+  (* the constructor of primitive arrays is never registered *)
+  (array_ctor_tag < nect_ctor_tag c)%positive /\ M.get array_ctor_tag (state.cenv c) = None.
 
 (** The passes preserve the invariant and only extend the constructor environment *)
 Definition cenv_R (c c' : comp_data) : Prop :=
@@ -386,14 +387,16 @@ Ltac pres_R := pres_gen cenv_R_preorder cenv_R_stable.
 
 Lemma pres_make_record_ctor_tag {S} n : pres (S := S) cenv_R (make_record_ctor_tag n).
 Proof.
-  intros [] s [hfresh [hclo [hget [hclo2 hget2]]]]; cbn in *. rewrite /cenv_ok /=.
-  split; [split; [|split; [|split; [|split]]]|].
+  intros [] s [hfresh [hclo [hget [hclo2 [hget2 [hlt harr]]]]]]; cbn in *. rewrite /cenv_ok /=.
+  split; [split; [|split; [|split; [|split; [|split; [|split]]]]]|].
   - intros t i. rewrite M.gsspec. destruct Coqlib.peq; [subst; lia|].
     intros h. specialize (hfresh _ _ h). lia.
   - lia.
   - rewrite M.gso //. intros heq. rewrite heq in hclo. lia.
   - lia.
   - rewrite M.gso //. intros heq. rewrite heq in hclo2. lia.
+  - lia.
+  - rewrite M.gso //. intros heq. rewrite heq in hlt. lia.
   - intros t i h. rewrite M.gso //. intros ->. specialize (hfresh _ _ h). lia.
 Qed.
 
@@ -401,13 +404,16 @@ Lemma add_closure_tag_R c :
   cenv_R c (put_ctor_env (add_closure_tag clo_tag clo_ind_tag (state.cenv c)) c).
 Proof.
   destruct c as [? ? ? ? cenv ? ? ? ?]. rewrite /cenv_R /cenv_ok /=.
-  intros [hfresh [hclo [hget [hclo2 hget2]]]].
-  split; [split; [|split; [|split; [|split]]]|].
+  intros [hfresh [hclo [hget [hclo2 [hget2 [hlt harr]]]]]].
+  split; [split; [|split; [|split; [|split; [|split; [|split]]]]]|].
   - intros t i. rewrite M.gsspec. destruct Coqlib.peq; [subst; lia|]. apply hfresh.
   - lia.
   - right. now rewrite M.gss.
   - lia.
   - have hne : clo2_tag <> clo_tag by (unfold clo2_tag, clo_tag; discriminate).
+    rewrite M.gso //.
+  - exact hlt.
+  - have hne : array_ctor_tag <> clo_tag by (unfold array_ctor_tag, clo_tag; discriminate).
     rewrite M.gso //.
   - intros t i h. rewrite M.gsspec. destruct Coqlib.peq => //. subst.
     destruct hget as [hget|hget]; rewrite h in hget; [discriminate|].
@@ -423,7 +429,7 @@ Lemma cenv_ok_init c :
   tags_between (state.cenv c) default_ctor_tag (nect_ctor_tag c) ->
   (default_ctor_tag < nect_ctor_tag c)%positive -> cenv_ok c.
 Proof.
-  intros htags hlt. split; [|split; [|split; [|split]]].
+  intros htags hlt. split; [|split; [|split; [|split; [|split; [|split]]]]].
   - intros t i h. now apply (htags t i h).
   - rewrite /clo_tag. rewrite /default_ctor_tag in hlt. lia.
   - left. destruct (M.get clo_tag (state.cenv c)) eqn:h => //.
@@ -431,6 +437,9 @@ Proof.
   - rewrite /clo2_tag. rewrite /default_ctor_tag in hlt. lia.
   - left. destruct (M.get clo2_tag (state.cenv c)) eqn:h => //.
     apply htags in h. rewrite /clo2_tag /default_ctor_tag in h. lia.
+  - rewrite /array_ctor_tag. rewrite /default_ctor_tag in hlt. lia.
+  - destruct (M.get array_ctor_tag (state.cenv c)) eqn:h => //.
+    apply htags in h. rewrite /array_ctor_tag /default_ctor_tag in h. lia.
 Qed.
 
 Lemma apres_ret {A} (x : A) : apres (ret x).
@@ -829,7 +838,7 @@ Proof.
   intros c. unfold apply_n_trans.
   have [htab htag] := apply_n_correct.apply_n_state clo_tag clo2_tag apply_fun_tag sel_fun_tag e c.
   destruct (apply_n.apply_n _ _ _ _ e c) as [e' c']. cbn [snd] in htab, htag |- *.
-  intros [hfresh [hclo [hget [hclo2 hget2]]]].
+  intros [hfresh [hclo [hget [hclo2 [hget2 [hlt harr]]]]]].
   have hreg : state.cenv c' = state.cenv c \/
               state.cenv c' = M.set clo2_tag clo2_info (state.cenv c).
   { rewrite htab. destruct c as [? ? ? ? tbl ? ? ? ?]. cbn in hget |- *.
@@ -838,7 +847,7 @@ Proof.
   - split.
     + unfold cenv_ok. rewrite heq htag. repeat (split; [assumption|]). assumption.
     + intros t i h. rewrite heq. exact h.
-  - split; [split; [|split; [|split; [|split]]]|].
+  - split; [split; [|split; [|split; [|split; [|split; [|split]]]]]|].
     + intros t i. rewrite heq htag M.gsspec.
       destruct (Coqlib.peq t clo2_tag) as [->|hne]; [intros _; exact hclo2|apply hfresh].
     + rewrite htag. exact hclo.
@@ -846,6 +855,9 @@ Proof.
       rewrite heq M.gso //.
     + rewrite htag. exact hclo2.
     + right. rewrite heq. apply M.gss.
+    + rewrite htag. exact hlt.
+    + have hne : array_ctor_tag <> clo2_tag by (unfold array_ctor_tag, clo2_tag; discriminate).
+      rewrite heq M.gso //.
     + intros t i h. rewrite heq M.gsspec.
       destruct (Coqlib.peq t clo2_tag) as [->|hne]; [|exact h].
       destruct hget2 as [hn|hs]; [rewrite h in hn; discriminate|rewrite h in hs; symmetry; exact hs].
@@ -893,6 +905,17 @@ Theorem anf_pipeline_cenv_extends next_var opts e c e' c' :
 Proof.
   intros hok hrun. have h := apres_anf_pipeline next_var opts e c.
   rewrite hrun in h. exact (proj2 (h hok)).
+Qed.
+
+(** ... and keeps its invariant: in particular, the constructor of primitive arrays is never
+    registered *)
+Theorem anf_pipeline_cenv_ok next_var opts e c e' c' :
+  cenv_ok c ->
+  anf_pipeline next_var opts e c = (compM.Ret e', c') ->
+  cenv_ok c'.
+Proof.
+  intros hok hrun. have h := apres_anf_pipeline next_var opts e c.
+  rewrite hrun in h. exact (proj1 (h hok)).
 Qed.
 
 (** *** With the apply pass, the final table has the two closure constructors in one type *)

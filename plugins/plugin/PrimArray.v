@@ -2,9 +2,9 @@
 
     Array literals [[| v_0; ...; v_{n-1} | d |]] need no primitive: the code
     generated for them builds the block [d; v_0; ...; v_{n-1}], as the
-    constructor [array_ctor_tag] (see theories/LambdaANF/term.v). They are
-    only accepted when primitives are registered, which requiring this file
-    does. Each operation takes the erased type of the elements first. *)
+    constructor [array_ctor_tag] (see theories/LambdaANF/term.v); the verified
+    pipeline accepts them too. Each operation takes the erased type of the
+    elements first. *)
 
 From CertiRocq.Plugin Require Import Loader PrimInt63.
 From Corelib Require Import PrimInt63 PrimArray.

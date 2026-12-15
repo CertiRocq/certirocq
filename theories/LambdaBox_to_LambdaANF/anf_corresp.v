@@ -319,8 +319,7 @@ Section Corresp.
           (HnoEvar : has_tEvar = false)
           (HnoCoFix : has_tCoFix = false)
           (HnoLazy : has_tLazy_Force = false)
-          (Hblocks : cstr_as_blocks = true)
-          (HnoArray : has_primarray = false).
+          (Hblocks : cstr_as_blocks = true).
 
   Let convert_anf' (pn : bytestring.string) (t : EAst.term) (vm : var_map) :=
     convert_anf func_tag default_tag prim_map tgm prims cmap t vm None pn.
@@ -790,14 +789,31 @@ Section Corresp.
         intros x w. eapply return_triple.
         intros _ s0 [Hx [_ [_ Hfr]]].
         eexists. split; [econstructor; [exact Hpv | exact Hx] | exact Hfr].
-      + (* Arrays: trans_prim_val = None only for primArrayModel.
-           wellformed requires has_prim p = true, but has_primarray = false. *)
-        exfalso.
-        (* p is a prim_val with primArrayModel *)
+      + (* Arrays: trans_prim_val = None only for primArrayModel *)
         destruct p as [tag model].
-        destruct model; simpl in Hpv; try discriminate.
-        (* model = primArrayModel, so has_prim = has_primarray = false *)
-        unfold has_prim in Hwf. simpl in Hwf. rewrite HnoArray in Hwf. discriminate.
+        destruct model as [| | | a]; simpl in Hpv; try discriminate.
+        destruct (primProp_array_inv X) as [IHd IHvs].
+        assert (Hwf_a : Forall (fun e => wellformed Σ (List.length vn) e = true)
+                          (EPrimitive.array_default a :: EPrimitive.array_value a))
+          by (apply (wellformed_tPrim_array Σ (List.length vn) a); exact Hwf).
+        destruct a as [d vs]. cbn beta match.
+        eapply bind_triple. eapply get_named_str_fresh.
+        intros x w. eapply pre_curry_l; intros Hx.
+        eapply pre_strenghtening. { intros ? ? [_ [_ Hfr]]. exact Hfr. }
+        eapply bind_triple.
+        { (* [simpl] unfolded the conversion of the arguments [d :: vs]: fold it back *)
+          lazymatch goal with |- context [triple _ ?m _] =>
+            change m with (convert_anf_args (convert_anf' pn) (d :: vs) vm) end.
+          exact (anf_cvt_args_corresp pn (d :: vs) vn vm
+                   ltac:(constructor; [exact IHd | exact IHvs])
+                   ltac:(apply forallb_forall; intros t Ht;
+                         eapply Forall_forall in Hwf_a; eassumption)
+                   Hvm (S0 \\ [set x])). }
+        intros [ys C] w'.
+        eapply pre_existential; intros S2.
+        eapply pre_curry_l; intros Hcvt_args.
+        eapply return_triple. intros _ s Hfr.
+        eexists. split; [eapply anf_PrimArray; [exact Hx | exact Hcvt_args] | exact Hfr].
 
     - (* tLazy *) rewrite HnoLazy in Hwf. discriminate.
     - (* tForce *) rewrite HnoLazy in Hwf. discriminate.
@@ -963,8 +979,7 @@ Section GlobalCorresp.
           (HnoEvar : has_tEvar = false)
           (HnoCoFix : has_tCoFix = false)
           (HnoLazy : has_tLazy_Force = false)
-          (Hblocks : cstr_as_blocks = true)
-          (HnoArray : has_primarray = false).
+          (Hblocks : cstr_as_blocks = true).
 
   Context (no_prims : forall s, find_prim prims s = None).
 
@@ -1029,7 +1044,7 @@ Section GlobalCorresp.
           { eapply (@anf_cvt_exp_corresp
                       func_tag default_tag prim_map tgm prims cm_acc
                       efl Σ_proc
-                      HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+                      HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
                       no_prims Hcm_complete_proc Hreg
                       body (snd k) [] new_var_map S0 Hwf_body var_map_correct_nil). }
           intros [v C] w.
@@ -1114,8 +1129,7 @@ Section TopLevelCorresp.
           (HnoEvar : has_tEvar = false)
           (HnoCoFix : has_tCoFix = false)
           (HnoLazy : has_tLazy_Force = false)
-          (Hblocks : cstr_as_blocks = true)
-          (HnoArray : has_primarray = false).
+          (Hblocks : cstr_as_blocks = true).
   Context (no_prims : forall s, find_prim prims s = None).
   Context (Htgm : registered_constructors tgm Σ).
 
@@ -1145,7 +1159,7 @@ Section TopLevelCorresp.
     { eapply (@anf_cvt_global_corresp
                 func_tag default_tag prim_map tgm prims
                 efl Σ Hwf_glob HnoAxioms
-                HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+                HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
                 no_prims
                 (List.rev Σ) [] [] Sg
                 HΣ_top Hcm_empty Htgm). }
@@ -1160,7 +1174,7 @@ Section TopLevelCorresp.
     { eapply (@anf_cvt_exp_corresp
                 func_tag default_tag prim_map tgm prims cm
                 efl Σ
-                HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+                HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
                 no_prims Hcm_complete Htgm
                 e "main" [] new_var_map Sg'
                 Hwf var_map_correct_nil). }
@@ -1330,8 +1344,7 @@ Section ValRelExists.
           (HnoEvar : has_tEvar = false)
           (HnoCoFix : has_tCoFix = false)
           (HnoLazy : has_tLazy_Force = false)
-          (Hblocks : cstr_as_blocks = true)
-          (HnoArray : has_primarray = false).
+          (Hblocks : cstr_as_blocks = true).
 
   Context (no_prims : forall s, find_prim prims s = None).
   Context (cmap_complete : forall s d,
@@ -1382,7 +1395,8 @@ Section ValRelExists.
     well_formed_val Σ_big v.
   Proof.
     intros Hwf_big Hext Hwf_v. revert Hwf_v.
-    induction v using value_ind'; intros Hwf_v; inv Hwf_v.
+    induction v using value_ind'; intros Hwf_v;
+      [inv Hwf_v | inv Hwf_v | inv Hwf_v | |].
     - (* Con_v *)
       constructor. clear -H H2.
       induction H; inv H2; constructor; auto.
@@ -1402,6 +1416,10 @@ Section ValRelExists.
           [exact Hlam | eapply EWellformed.extends_wellformed; eassumption].
     - (* Prim_v *)
       constructor.
+    - (* Prim_v, arrays *)
+      apply well_formed_val_prim_array_inv in Hwf_v as (Ha & Hd & Hvs).
+      constructor; auto.
+      clear -H Hvs. induction H; inv Hvs; constructor; auto.
   Qed.
 
   (* If e is wellformed w.r.t. Σ0 and k ∈ kn_deps e, then k is declared in Σ0.
@@ -1464,7 +1482,7 @@ Section ValRelExists.
     { rewrite <- (Forall2_length _ _ _ Hvs'). unfold names. eapply pos_seq_len. }
     (* ANF conversion of body *)
     edestruct (anf_rel_exists func_tag default_tag prim_map tgm prims cmap Σ
-      HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray no_prims cmap_complete Htgm
+      HnoVar HnoEvar HnoCoFix HnoLazy Hblocks no_prims cmap_complete Htgm
       e (x :: names) next_id) as [C1 [r1 [S2 Hcvt]]].
     { simpl. subst names. rewrite pos_seq_len. exact Hwf_e. }
     (* Freshness helpers *)
@@ -1576,7 +1594,7 @@ Section ValRelExists.
       unfold fnames, names. rewrite !pos_seq_len. exact (proj2 Hwf_mfix). }
     (* ANF conversion of mfix bodies *)
     edestruct (anf_cvt_rel_mfix_exists func_tag default_tag prim_map tgm prims cmap Σ
-      HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray no_prims cmap_complete Htgm
+      HnoVar HnoEvar HnoCoFix HnoLazy Hblocks no_prims cmap_complete Htgm
       mfix fnames (List.rev fnames ++ names) next_id) as [fdefs [S' Hcvt_mfix]].
     { unfold fnames. rewrite pos_seq_len. reflexivity. }
     { exact Hlam. }
@@ -1704,7 +1722,7 @@ Section ValRelExists.
 
     (* ---- Base: Σ0 = [] ---- *)
     - intros Hext v0 Hwf_v0.
-      induction v0 using value_ind'; intros; inv Hwf_v0.
+      induction v0 using value_ind'; intros; [inv Hwf_v0 | inv Hwf_v0 | inv Hwf_v0 | |].
       + (* Con_v *)
         assert (Hvs' : exists vs', Forall2 anf_val_rel' vs vs').
         { clear -H H2. induction vs.
@@ -1754,8 +1772,27 @@ Section ValRelExists.
             destruct Hmfix as [_ Hwf_d] end.
           exact (@term_global_deps_fresh _ [] _ _ Hwf_d k Hk_dep).
 
-      + exists (Vprim v0).
-        constructor.
+      + (* Prim_v *)
+        eexists. constructor.
+      + (* Prim_v, arrays *)
+        apply well_formed_val_prim_array_inv in Hwf_v0 as (_ & Hwf_d & Hwf_vs).
+        match goal with
+        | IHd : well_formed_val _ ?d -> exists _, _, Hwf_d : well_formed_val _ ?d |- _ =>
+          destruct (IHd Hwf_d) as [d' Hd']
+        end.
+        match goal with
+        | IHvs : Forall (fun _ => _ -> _) ?vs, Hwf_vs : Forall _ ?vs |- _ =>
+          assert (Hvs' : exists vs', Forall2 anf_val_rel' vs vs');
+          [ clear -IHvs Hwf_vs; induction IHvs as [| v1 vs1 IHv1 IHvs1 IH1];
+            inv Hwf_vs;
+            [ exists []; constructor
+            | destruct (IHv1 ltac:(assumption)) as [v' Hv'];
+              destruct (IH1 ltac:(assumption)) as [vs' Hvs'];
+              exists (v' :: vs'); constructor; assumption ]
+          | ]
+        end.
+        destruct Hvs' as [vs' Hvs'].
+        eexists. eapply anf_rel_PrimArray; eassumption.
 
     (* ---- Step: Σ0 = (kn, d) :: Σ' ---- *)
     - intros Hext v0 Hwf_v0.
@@ -1767,7 +1804,7 @@ Section ValRelExists.
         exfalso. exact (EGlobalEnv.lookup_env_Some_fresh Hlk Hfresh). }
       specialize (IH Hext').
 
-      induction v0 using value_ind'; intros; inv Hwf_v0.
+      induction v0 using value_ind'; intros; [inv Hwf_v0 | inv Hwf_v0 | inv Hwf_v0 | |].
       + (* Con_v *)
         assert (Hvs' : exists vs', Forall2 anf_val_rel' vs vs').
         { clear -H H2. induction vs.
@@ -2073,8 +2110,26 @@ Section ValRelExists.
             [exact Hlam | eapply EWellformed.extends_wellformed;
              [exact Hwf_glob | exact Hext | exact Hwf_d]] end.
       + (* Prim_v *)
-        exists (Vprim v0). 
-        constructor.
+        eexists. constructor.
+      + (* Prim_v, arrays *)
+        apply well_formed_val_prim_array_inv in Hwf_v0 as (_ & Hwf_d & Hwf_vs).
+        match goal with
+        | IHd : well_formed_val _ ?d -> exists _, _, Hwf_d : well_formed_val _ ?d |- _ =>
+          destruct (IHd Hwf_d) as [d' Hd']
+        end.
+        match goal with
+        | IHvs : Forall (fun _ => _ -> _) ?vs, Hwf_vs : Forall _ ?vs |- _ =>
+          assert (Hvs' : exists vs', Forall2 anf_val_rel' vs vs');
+          [ clear -IHvs Hwf_vs; induction IHvs as [| v1 vs1 IHv1 IHvs1 IH1];
+            inv Hwf_vs;
+            [ exists []; constructor
+            | destruct (IHv1 ltac:(assumption)) as [v' Hv'];
+              destruct (IH1 ltac:(assumption)) as [vs' Hvs'];
+              exists (v' :: vs'); constructor; assumption ]
+          | ]
+        end.
+        destruct Hvs' as [vs' Hvs'].
+        eexists. eapply anf_rel_PrimArray; eassumption.
   Qed.
 
 End ValRelExists.

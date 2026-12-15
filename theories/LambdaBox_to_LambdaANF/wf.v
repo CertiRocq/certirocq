@@ -58,11 +58,37 @@ Section WF.
                   wellformed Σ (List.length mfix + List.length vs) d.(EAst.dbody) = true)
                mfix ->
         well_formed_val (ClosFix_v vs mfix idx)
+  (* Integers, floats and strings *)
   | Wf_Prim :
-      forall v, well_formed_val (Prim_v v).
+      forall v, well_formed_val (Prim_v (prim_of_primitive_value v))
+  (* Arrays, when the flags allow them, as in MetaRocq's [wellformed_val] *)
+  | Wf_PrimArray :
+      forall d vs,
+        has_primarray = true ->
+        well_formed_val d ->
+        Forall well_formed_val vs ->
+        well_formed_val (Prim_v (EPrimitive.prim_array
+                                   {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})).
 
   Definition well_formed_env (rho : env) : Prop :=
     Forall well_formed_val rho.
+
+  (** Inversion on arrays, without injecting dependent pairs *)
+  Lemma well_formed_val_prim_array_inv d vs :
+    well_formed_val (Prim_v (EPrimitive.prim_array
+                               {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) ->
+    has_primarray = true /\ well_formed_val d /\ Forall well_formed_val vs.
+  Proof.
+    intros H.
+    remember (Prim_v (EPrimitive.prim_array
+                        {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) as v eqn:He.
+    destruct H; try discriminate He;
+      apply (f_equal (fun v => match v with Prim_v q => q | _ => EPrimitive.prim_array
+                        {| EPrimitive.array_default := d; EPrimitive.array_value := vs |} end)) in He;
+      cbn in He.
+    - symmetry in He. now apply prim_array_neq_prim_of_primitive_value in He.
+    - apply prim_array_inj in He. injection He as -> ->. auto.
+  Qed.
 
 
   (** ** Wellformed decomposition lemmas *)
@@ -154,6 +180,20 @@ Section WF.
   Proof.
     unfold wellformed. simpl. fold (@wellformed efl).
     intro H. apply andb_true_iff in H as [_ H2]. exact H2.
+  Qed.
+
+  (** Array literals are allowed by the flags, and their default value and their elements
+      are well formed *)
+  Lemma wellformed_tPrim_array n a :
+    wellformed Σ n (EAst.tPrim (EPrimitive.prim_array a)) = true ->
+    has_primarray = true /\
+    Forall (fun e => wellformed Σ n e = true)
+      (EPrimitive.array_default a :: EPrimitive.array_value a).
+  Proof.
+    cbn. intros H. apply andb_prop in H as [Ha H]. split; [exact Ha|].
+    unfold EPrimitive.test_array_model in H. apply andb_prop in H as [Hd Hvs].
+    constructor; [exact Hd|]. apply Forall_forall. intros x Hx.
+    eapply forallb_forall in Hvs; eassumption.
   Qed.
 
   Lemma wellformed_tConstruct n ind c args :
@@ -287,7 +327,7 @@ Section WF_EVAL.
              _ IH1 _ IH2 _ IH3 Hwfe Hwft.
       destruct r; [| exact I].
       apply wellformed_tApp in Hwft as [Hwf1 Hwf2].
-      specialize (IH1 Hwfe Hwf1). inversion IH1 as [| ? ? ? Hwf_rho' Hwf_body | | ]. subst.
+      specialize (IH1 Hwfe Hwf1). inversion IH1 as [| ? ? ? Hwf_rho' Hwf_body | | |]. subst.
       specialize (IH2 Hwfe Hwf2).
       apply IH3.
       + constructor; assumption.
@@ -299,7 +339,7 @@ Section WF_EVAL.
       destruct r; [| exact I].
       apply wellformed_tApp in Hwft as [Hwf1 Hwf2].
       specialize (IH1 Hwfe Hwf1).
-      inversion IH1 as [| | ? ? ? Hwf_rho' Hidx Hwf_mfix|]. subst.
+      inversion IH1 as [| | ? ? ? Hwf_rho' Hidx Hwf_mfix| |]. subst.
       specialize (IH2 Hwfe Hwf2).
       unfold fix_body in Hfb.
       destruct (nth_error mfix idx) as [d |] eqn:Hd; [| discriminate].
@@ -331,7 +371,7 @@ Section WF_EVAL.
              _ IH1 Hdc Hfind _ IH2 Hwfe Hwft.
       destruct r; [| exact I].
       pose proof (wellformed_tCase_mch Σ _ _ _ _ _ Hwft) as Hwf_mch.
-      specialize (IH1 Hwfe Hwf_mch). inversion IH1 as [? ? Hwf_vs | | |]. subst.
+      specialize (IH1 Hwfe Hwf_mch). inversion IH1 as [? ? Hwf_vs | | | |]. subst.
       pose proof (find_branch_wellformed Σ _ _ _ _ _ _ _ _ Hwft Hfind) as Hwf_body.
       apply IH2.
       + unfold well_formed_env. apply Forall_app. split.
@@ -342,7 +382,7 @@ Section WF_EVAL.
     (* eval_Proj_step *)
     - intros p c rho0 vs v0 f1 t1 _ IH Hnth Hwfe Hwft.
       apply (wellformed_tProj Σ) in Hwft.
-      specialize (IH Hwfe Hwft). inversion IH as [? ? Hwf_vs | | |]. subst.
+      specialize (IH Hwfe Hwft). inversion IH as [? ? Hwf_vs | | | |]. subst.
       eapply Forall_forall in Hwf_vs; [exact Hwf_vs |].
       eapply nth_error_In. exact Hnth.
     (* eval_Const_step *)
@@ -353,6 +393,11 @@ Section WF_EVAL.
     (* eval_Prim_step *)
     - intros rho0 p p' htr Hwf Hwft.
       constructor.
+    (* eval_PrimArray_step *)
+    - intros a rho0 d vs fs ts _ IH Hwfe Hwft.
+      apply wellformed_tPrim_array in Hwft as [Ha Hwft].
+      specialize (IH Hwfe Hwft).
+      constructor; [exact Ha | exact (Forall_inv IH) | exact (Forall_inv_tail IH)].
     (* eval_many_nil *)
     - intros rho0 _ _. constructor.
     (* eval_many_cons *)
@@ -446,7 +491,7 @@ Section WF_EVAL.
              _ IH1 _ IH2 _ IH3 Hwfe Hwft.
       destruct r; [| exact I].
       apply (wellformed_tApp Σ_tail) in Hwft as [Hwf1 Hwf2].
-      specialize (IH1 Hwfe Hwf1). inversion IH1 as [| ? ? ? Hwf_rho' Hwf_body | | ]. subst.
+      specialize (IH1 Hwfe Hwf1). inversion IH1 as [| ? ? ? Hwf_rho' Hwf_body | | |]. subst.
       specialize (IH2 Hwfe Hwf2).
       apply IH3.
       + constructor; assumption.
@@ -458,7 +503,7 @@ Section WF_EVAL.
       destruct r; [| exact I].
       apply (wellformed_tApp Σ_tail) in Hwft as [Hwf1 Hwf2].
       specialize (IH1 Hwfe Hwf1).
-      inversion IH1 as [| | ? ? ? Hwf_rho' Hidx Hwf_mfix|]. subst.
+      inversion IH1 as [| | ? ? ? Hwf_rho' Hidx Hwf_mfix| |]. subst.
       specialize (IH2 Hwfe Hwf2).
       unfold fix_body in Hfb.
       destruct (nth_error mfix idx) as [d |] eqn:Hd; [| discriminate].
@@ -489,7 +534,7 @@ Section WF_EVAL.
              _ IH1 Hdc Hfind _ IH2 Hwfe Hwft.
       destruct r; [| exact I].
       pose proof (wellformed_tCase_mch Σ_tail _ _ _ _ _ Hwft) as Hwf_mch.
-      specialize (IH1 Hwfe Hwf_mch). inversion IH1 as [? ? Hwf_vs | | |]. subst.
+      specialize (IH1 Hwfe Hwf_mch). inversion IH1 as [? ? Hwf_vs | | | |]. subst.
       pose proof (find_branch_wellformed Σ_tail _ _ _ _ _ _ _ _ Hwft Hfind) as Hwf_body.
       apply IH2.
       + unfold well_formed_env. apply Forall_app. split.
@@ -500,7 +545,7 @@ Section WF_EVAL.
     (* eval_Proj_step *)
     - intros p c rho0 vs v0 f1 t1 _ IH Hnth Hwfe Hwft.
       apply (wellformed_tProj Σ_tail) in Hwft.
-      specialize (IH Hwfe Hwft). inversion IH as [? ? Hwf_vs | | |]. subst.
+      specialize (IH Hwfe Hwft). inversion IH as [? ? Hwf_vs | | | |]. subst.
       eapply Forall_forall in Hwf_vs; [exact Hwf_vs |].
       eapply nth_error_In. exact Hnth.
     (* eval_Const_step — KEY CASE: bridge from Σ to Σ_tail *)
@@ -522,6 +567,11 @@ Section WF_EVAL.
     (* eval_Prim_step *)
     - intros rho0 p p' htr Hwf Hwft.
       constructor.
+    (* eval_PrimArray_step *)
+    - intros a rho0 d vs fs ts _ IH Hwfe Hwft.
+      apply wellformed_tPrim_array in Hwft as [Ha Hwft].
+      specialize (IH Hwfe Hwft).
+      constructor; [exact Ha | exact (Forall_inv IH) | exact (Forall_inv_tail IH)].
     (* eval_many_nil *)
     - intros rho0 _ _. constructor.
     (* eval_many_cons *)
@@ -606,7 +656,7 @@ Section EVAL_RESTRICT.
              _ IH1 _ IH2 _ IH3 Hwfe Hwft.
       apply (wellformed_tApp Σ_tail) in Hwft as [Hwf1 Hwf2].
       destruct (IH1 Hwfe Hwf1) as [Heval1' Hwf_clos].
-      inversion Hwf_clos as [| ? ? ? Hwf_rho' Hwf_body | |]. subst.
+      inversion Hwf_clos as [| ? ? ? Hwf_rho' Hwf_body | | |]. subst.
       destruct (IH2 Hwfe Hwf2) as [Heval2' Hwf_v2].
       destruct (IH3 ltac:(constructor; assumption) Hwf_body) as [Heval3' Hwf_r].
       split; [| destruct r0; [exact Hwf_r | exact I]].
@@ -630,7 +680,7 @@ Section EVAL_RESTRICT.
              _ IH1 Hfb Hmre _ IH2 _ IH3 Hwfe Hwft.
       apply (wellformed_tApp Σ_tail) in Hwft as [Hwf1 Hwf2].
       destruct (IH1 Hwfe Hwf1) as [Heval1' Hwf_fix].
-      inversion Hwf_fix as [| | ? ? ? Hwf_rho' Hidx Hwf_mfix|]. subst.
+      inversion Hwf_fix as [| | ? ? ? Hwf_rho' Hidx Hwf_mfix| |]. subst.
       destruct (IH2 Hwfe Hwf2) as [Heval2' Hwf_v2].
       unfold fix_body in Hfb.
       destruct (nth_error mfix idx) as [d |] eqn:Hd; [| discriminate].
@@ -686,7 +736,7 @@ Section EVAL_RESTRICT.
              _ IH1 Hdc Hfind _ IH2 Hwfe Hwft.
       pose proof (wellformed_tCase_mch Σ_tail _ _ _ _ _ Hwft) as Hwf_mch.
       destruct (IH1 Hwfe Hwf_mch) as [Heval1' Hwf_con].
-      inversion Hwf_con as [? ? Hwf_vs | | |]. subst.
+      inversion Hwf_con as [? ? Hwf_vs | | | |]. subst.
       pose proof (find_branch_wellformed Σ_tail _ _ _ _ _ _ _ _ Hwft Hfind) as Hwf_body.
       assert (Hwfe' : well_formed_env Σ_tail (List.rev vs ++ rho0)).
       { unfold well_formed_env. apply Forall_app. split.
@@ -708,7 +758,7 @@ Section EVAL_RESTRICT.
     - intros p c rho0 vs v0 f1 t1 _ IH Hnth Hwfe Hwft.
       apply (wellformed_tProj Σ_tail) in Hwft.
       destruct (IH Hwfe Hwft) as [Heval1' Hwf_con].
-      inversion Hwf_con as [? ? Hwf_vs | | |]. subst.
+      inversion Hwf_con as [? ? Hwf_vs | | | |]. subst.
       split.
       + eapply fuel_sem.eval_Proj_step; eassumption.
       + eapply Forall_forall in Hwf_vs; [exact Hwf_vs |].
@@ -736,6 +786,24 @@ Section EVAL_RESTRICT.
     (* eval_Prim_step *)
     - intros rho0 p p' htr Hwf Hwft.
       split. constructor; assumption. constructor.
+    (* eval_PrimArray_step *)
+    - intros a rho0 d vs fs ts _ IH Hwfe Hwft.
+      apply (wellformed_tPrim_array Σ_tail) in Hwft as [Ha Hwft].
+      destruct (IH Hwfe Hwft) as [Hmany' Hwfs].
+      split; [eapply fuel_sem.eval_PrimArray_step; exact Hmany' |].
+      constructor; [exact Ha | exact (Forall_inv Hwfs) | exact (Forall_inv_tail Hwfs)].
+    (* eval_PrimArray_step_OOT *)
+    - intros a args_done args_rest e0 vs rho0 fs f0 t0 ts
+             Hargs _ IHmany _ IHe Hwfe Hwft.
+      apply (wellformed_tPrim_array Σ_tail) in Hwft as [_ Hwft].
+      pose proof Hargs as Hargs'.
+      rewrite Hargs in Hwft. apply Forall_app in Hwft as [Hwf_done Hwf_rest].
+      inversion Hwf_rest as [| ? ? Hwf_e0 _]. subst.
+      destruct (IHmany Hwfe Hwf_done) as [Hmany' _].
+      destruct (IHe Hwfe Hwf_e0) as [Heval_e' _].
+      split; [| exact I].
+      eapply fuel_sem.eval_PrimArray_step_OOT;
+        [exact Hargs' | exact Hmany' | exact Heval_e'].
     (* eval_many_nil *)
     - intros rho0 _ _. split; [constructor | constructor].
     (* eval_many_cons *)
@@ -797,6 +865,8 @@ Section EVAL_RESTRICT.
       eapply fuel_sem.eval_Const_step; [| eassumption | eassumption].
       unfold declared_constant in *. exact (Hext _ _ H).
     - constructor; assumption.
+    - eapply fuel_sem.eval_PrimArray_step; eassumption.
+    - eapply fuel_sem.eval_PrimArray_step_OOT; eassumption.
     - constructor.
     - eapply fuel_sem.eval_many_cons; eassumption.
     - eapply fuel_sem.eval_OOT; eassumption.

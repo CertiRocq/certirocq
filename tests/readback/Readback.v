@@ -75,3 +75,24 @@ Definition green := Green.
 CertiRocq Eval green.
 CertiRocq Extract Inductives [ color => "color" [ 1 0 2 ] ].
 CertiRocq Eval green.
+
+(* Primitive arrays: literals, the blocks of their default value and elements, and the
+   arrays that the operations build, references to a store or to a diff node (see
+   runtime/prim_array.h) *)
+From Corelib Require PrimArray.
+CertiRocq Register [
+  Corelib.Array.PrimArray.array => "erased",
+  Corelib.Array.PrimArray.make => "prim_array_make" with tinfo,
+  Corelib.Array.PrimArray.set => "prim_array_set" with tinfo
+]
+Include [ Library "prim_array.h" ].
+Definition lit : PrimArray.array color := [| Red; Green | Blue |].
+(* [set] moves the store to the new version [a1]: the older [a0] becomes a diff node to it *)
+Definition persistent :=
+  let a0 := PrimArray.make 3 Red in
+  let a1 := PrimArray.set a0 1 Green in
+  (a0, a1).
+Example arrays :
+  (ReadBack (lit, PrimArray.set lit 0 Blue, persistent)) =
+  ([| Red; Green | Blue |], [| Blue; Green | Blue |],
+   ([| Red; Red; Red | Red |], [| Red; Green; Red | Red |])) := eq_refl.

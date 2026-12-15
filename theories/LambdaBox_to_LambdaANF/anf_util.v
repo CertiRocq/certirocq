@@ -144,14 +144,54 @@ Section ANF_Val.
         anf_fix_rel fnames names S1 fnames mfix Bs S2 ->
         global_env_rel' anf_val_rel (kn_deps_mfix mfix) rho ->
         anf_val_rel (ClosFix_v vs mfix n) (Vfun rho Bs f)
+  (* Integers, floats and strings *)
   | anf_rel_Prim :
       forall p,
-        anf_val_rel (Prim_v p) (Vprim p).
+        anf_val_rel (Prim_v (prim_of_primitive_value p)) (Vprim p)
+  (* Arrays: the block [d; v_0; ...; v_{n-1}] with tag [array_ctor_tag] *)
+  | anf_rel_PrimArray :
+      forall d vs d' vs',
+        anf_val_rel d d' ->
+        Forall2 (fun v v' => anf_val_rel v v') vs vs' ->
+        anf_val_rel (Prim_v (EPrimitive.prim_array
+                               {| EPrimitive.array_default := d; EPrimitive.array_value := vs |}))
+                    (Vconstr array_ctor_tag (d' :: vs')).
 
   Definition anf_env_rel : list var -> list fuel_sem.value -> M.t val -> Prop :=
     anf_env_rel' anf_val_rel.
 
   Definition global_env_rel := global_env_rel' anf_val_rel.
+
+  (** Inversions on primitive values, without injecting dependent pairs *)
+  Lemma anf_val_rel_prim_inv p v' :
+    anf_val_rel (Prim_v (prim_of_primitive_value p)) v' -> v' = Vprim p.
+  Proof.
+    intros H. remember (Prim_v (prim_of_primitive_value p)) as v eqn:He.
+    destruct H; try discriminate He;
+      apply (f_equal (fun v => match v with Prim_v q => q | _ => prim_of_primitive_value p end)) in He;
+      cbn in He.
+    - now apply prim_of_primitive_value_inj in He as ->.
+    - now apply prim_array_neq_prim_of_primitive_value in He.
+  Qed.
+
+  Lemma anf_val_rel_prim_array_inv d vs v' :
+    anf_val_rel (Prim_v (EPrimitive.prim_array
+                           {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) v' ->
+    exists d' vs',
+      v' = Vconstr array_ctor_tag (d' :: vs') /\
+      anf_val_rel d d' /\
+      Forall2 (fun v v' => anf_val_rel v v') vs vs'.
+  Proof.
+    intros H.
+    remember (Prim_v (EPrimitive.prim_array
+                        {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) as v eqn:He.
+    destruct H; try discriminate He;
+      apply (f_equal (fun v => match v with Prim_v q => q | _ => EPrimitive.prim_array
+                        {| EPrimitive.array_default := d; EPrimitive.array_value := vs |} end)) in He;
+      cbn in He.
+    - symmetry in He. now apply prim_array_neq_prim_of_primitive_value in He.
+    - apply prim_array_inj in He. injection He as -> ->. eauto.
+  Qed.
 
 
 (* ================================================================= *)
@@ -253,6 +293,23 @@ Section ANF_Val.
   Qed.
 
 
+  (** Inversion of the translation of an array literal, without injecting
+      dependent pairs *)
+  Lemma anf_cvt_rel_prim_array_inv S a vn S' C x :
+    anf_cvt_rel' S (EAst.tPrim (EPrimitive.prim_array a)) vn S' C x ->
+    exists C' xs,
+      x \in S /\
+      anf_cvt_rel_args func_tag default_tag tgm cmap (S \\ [set x])
+        (EPrimitive.array_default a :: EPrimitive.array_value a) vn S' C' xs /\
+      C = comp_ctx_f C' (Econstr_c x array_ctor_tag xs Hole_c).
+  Proof.
+    intros H. remember (EAst.tPrim (EPrimitive.prim_array a)) as e eqn:He.
+    destruct H; try discriminate He.
+    - injection He as ->. discriminate.
+    - apply (f_equal (fun t => match t with EAst.tPrim p => p | _ => EPrimitive.prim_array a end)) in He.
+      cbn in He. apply prim_array_inj in He. subst. eauto.
+  Qed.
+
   (* The result variable is NOT in the output fresh set.
      For tRel: x ∈ vn and vn ⊥ S, so x ∉ S = S'.
      For tConst: x ∈ cmap_vars and cmap_vars ⊥ S, so x ∉ S = S'.
@@ -325,6 +382,10 @@ Section ANF_Val.
       inv Hin. match goal with H : ~ _ |- _ => apply H; constructor end.
     (* anf_Prim *)
     - intros S0 vn0 p pv x0 Hpv Hx Hdis Hdis_cm Hin. inv Hin.
+      match goal with H : ~ _ |- _ => apply H; constructor end.
+    (* anf_PrimArray *)
+    - intros ? ? ? ? ? ? ? Hx Hargs _ Hdis Hdis_cm Hin.
+      eapply anf_cvt_args_subset in Hargs. eapply Hargs in Hin. inv Hin.
       match goal with H : ~ _ |- _ => apply H; constructor end.
     - intros; exact I.
     - intros; exact I.
@@ -2403,8 +2464,56 @@ Section AlphaEquiv.
 
     (* tCoFix — impossible *) 1: inv Hrel1.
 
-    { (* tPrim: Eprim_val_c x pv Hole_c *)
-      inv Hrel1. inv Hrel2. simpl.
+    { (* tPrim: Eprim_val_c x pv Hole_c, or an array block *)
+      inv Hrel1.
+      2:{ (* an array literal: as for a constructor *)
+      match goal with
+      | H : EPrimitive.primProp _ (EPrimitive.prim_array ?a) |- _ =>
+        destruct (primProp_array_inv (a := a) H) as [IHd IHvs]
+      end.
+      apply anf_cvt_rel_prim_array_inv in Hrel2 as (C2' & xs2 & Hx2 & Hargs2 & ->).
+      rewrite <- !app_ctx_f_fuse.
+      eapply anf_cvt_args_alpha_from_all;
+        [(constructor; [exact IHd | exact IHvs]) | lia | eassumption | eassumption
+        | eapply Disjoint_Included_r; [apply Setminus_Included | exact Hdis1]
+        | eapply Disjoint_Included_r; [apply Setminus_Included | exact Hdis2]
+        | eapply Disjoint_Included_r; [apply Setminus_Included | exact Hdis_cm1]
+        | eapply Disjoint_Included_r; [apply Setminus_Included | exact Hdis_cm2]
+        | exact Henv
+        | eapply preord_env_P_antimon; [exact Hglob |];
+          eapply cmap_vars_of_monotone; intros kname Hkname;
+          apply kn_deps_prim_array; exact Hkname
+        |].
+      intros j rho1' rho2' Hj Hxs Henvvars Htransfer.
+      eapply preord_exp_constr_compat.
+      - eapply Hprops.
+      - eapply Hprops.
+      - exact Hxs.
+      - intros m0 vs1 vs2 Hlt Hvals.
+        eapply Hcont.
+        + lia.
+        + intros v0 Hg1. rewrite M.gss in Hg1. inv Hg1.
+          eexists. split; [rewrite M.gss; reflexivity |].
+          rewrite preord_val_eq. simpl. split; [reflexivity | exact Hvals].
+        + eapply Forall2_preord_var_env_set.
+          * eapply Forall2_preord_var_env_monotonic with (k := j); [lia | exact Henvvars].
+          * intros Hin. eapply Hdis1. constructor; [exact Hin | eassumption].
+          * intros Hin. eapply Hdis2. constructor; [exact Hin | eassumption].
+        + intros a0 b0 Hab Ha Hb.
+          eapply preord_var_env_extend_neq.
+          * eapply preord_var_env_monotonic with (k := j).
+            -- eapply Htransfer.
+               ++ exact Hab.
+               ++ intros Hc. apply Ha. inv Hc. assumption.
+               ++ intros Hc. apply Hb. inv Hc. assumption.
+            -- lia.
+          * intros Heq. subst. apply Ha. eassumption.
+          * intros Heq. subst. apply Hb. eassumption. }
+      inv Hrel2;
+        [| match goal with
+           | H : trans_prim_val (EPrimitive.prim_array _) = Some _ |- _ => discriminate H
+           end].
+      simpl.
       (* Equate the two pv from trans_prim_val *)
       match goal with
       | [H1 : trans_prim_val ?p = Some ?pv1,
@@ -2796,9 +2905,20 @@ Section AlphaEquiv.
           intros j0 rho1'' rho2'' Hle Hvar_cont Henv_cont _.
           eapply preord_exp_halt_compat;
             [eapply Hprops | eapply Hprops | exact Hvar_cont].
-    - (* Prim_v *)
-      intros pv v1 v2 Hrel1 Hrel2. inv Hrel1. inv Hrel2.
+    - (* Prim_v: integers, floats and strings *)
+      intros pv v1 v2 Hrel1 Hrel2.
+      apply anf_val_rel_prim_inv in Hrel1, Hrel2. subst.
       now rewrite preord_val_eq; simpl.
+    - (* Prim_v: arrays *)
+      intros d vs IHd IHvs v1 v2 Hrel1 Hrel2.
+      apply anf_val_rel_prim_array_inv in Hrel1 as (d1 & vs1 & -> & Hd1 & Hvs1).
+      apply anf_val_rel_prim_array_inv in Hrel2 as (d2 & vs2 & -> & Hd2 & Hvs2).
+      rewrite preord_val_eq. simpl. split; [reflexivity |].
+      constructor; [now eapply IHd |].
+      revert vs1 vs2 Hvs1 Hvs2.
+      induction IHvs; intros vs1 vs2 Hvs1 Hvs2;
+        [ inv Hvs1; inv Hvs2; constructor
+        | inv Hvs1; inv Hvs2; constructor; eauto ].
   Qed.
 
 End AlphaEquiv.

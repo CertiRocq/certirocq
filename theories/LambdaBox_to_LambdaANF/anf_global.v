@@ -208,6 +208,9 @@ Section ValRelWeaken.
       eapply (@anf_Proj func_tag default_tag tgm cm); eauto.
     - (* anf_Prim *) intros S0 vn0 p pv x0 Htrans Hx Hwf.
       apply (@anf_Prim func_tag default_tag tgm cm); assumption.
+    - (* anf_PrimArray *) intros S1 S2 a Cargs xs x0 vn0 Hx Hcvt IH Hwf.
+      apply (wellformed_tPrim_array Σ_tail) in Hwf as [_ Hwf].
+      eapply (@anf_PrimArray func_tag default_tag tgm cm); eauto.
     - (* anf_Args_nil *) intros S0 vn0 _.
       apply (@anf_Args_nil func_tag default_tag tgm cm).
     - (* anf_Args_cons *) intros S1 S2 S3 vn0 t ts C1 x1 C2 xs Hcvt IH Hcvt_args IH_args Hwf_all.
@@ -283,14 +286,14 @@ Section ValRelWeaken.
       induction v using fuel_sem.value_ind';
         intros Hwf v' Hrel.
       + (* Con_v *)
-        inversion Hwf as [? ? Hwf_vs| | |]; subst.
+        inversion Hwf as [? ? Hwf_vs| | | |]; subst.
         Transparent bind. cbn in H0. congruence.
         (* inversion Hrel; subst.
         apply (@anf_rel_Con func_tag default_tag tgm cm _ Hf_src Ht_src Σ_tail);
           [| reflexivity].
         eapply (forall2_val_rel_weaken (well_formed_val [])); eassumption. *)
       + (* Clos_v *)
-        inversion Hwf as [|? ? ? Hwf_vs Hwf_body| |]; subst.
+        inversion Hwf as [|? ? ? Hwf_vs Hwf_body| | |]; subst.
         inversion Hrel; subst.
         eapply (@anf_rel_Clos func_tag default_tag tgm cm _ Hf_src Ht_src Σ_tail);
           try eassumption.
@@ -318,7 +321,7 @@ Section ValRelWeaken.
           exfalso.
           exact (kn_deps_declared [] _ e k Hwf_body Hkdep).
       + (* ClosFix_v *)
-        inversion Hwf as [| |? ? ? Hwf_vs Hidx Hwf_mfix|]; subst.
+        inversion Hwf as [| |? ? ? Hwf_vs Hidx Hwf_mfix| |]; subst.
         inversion Hrel; subst.
         eapply (@anf_rel_ClosFix func_tag default_tag tgm cm _ Hf_src Ht_src Σ_tail);
           try eassumption.
@@ -351,8 +354,17 @@ Section ValRelWeaken.
           eapply Forall_forall in Hwf_mfix; [| exact Hd0_in].
           destruct Hwf_mfix as [_ Hwf_d].
           exact (kn_deps_declared [] _ _ _ Hwf_d Hk_dep).
-      + inversion Hrel; subst.
+      + (* Prim_v *)
+        apply anf_val_rel_prim_inv in Hrel. subst v'. constructor.
+      + (* Prim_v, arrays *)
+        apply well_formed_val_prim_array_inv in Hwf as (_ & Hwf_d & Hwf_vs).
+        apply anf_val_rel_prim_array_inv in Hrel as (d' & vs' & -> & Hd' & Hvs').
         constructor.
+        * match goal with
+          | IHd : well_formed_val _ ?d -> _, Hwf_d : well_formed_val _ ?d |- _ =>
+            exact (IHd Hwf_d _ Hd')
+          end.
+        * eapply (forall2_val_rel_weaken (well_formed_val _)); eassumption.
 
     (* ============ STEP: Σ0 = (kn, d) :: Σ' ============ *)
     - intros Hext0.
@@ -368,13 +380,13 @@ Section ValRelWeaken.
       induction v using fuel_sem.value_ind';
         intros Hwf v' Hrel.
       + (* Con_v *)
-        inversion Hwf as [? ? Hwf_vs| | |]; subst.
+        inversion Hwf as [? ? Hwf_vs| | | |]; subst.
         inversion Hrel; subst.
         apply (@anf_rel_Con func_tag default_tag tgm cm _ Hf_src Ht_src Σ_tail);
           [| assumption].
         eapply (forall2_val_rel_weaken (well_formed_val ((kn, d) :: Σ'))); eassumption.
       + (* Clos_v *)
-        inversion Hwf as [|? ? ? Hwf_vs Hwf_body| |]; subst.
+        inversion Hwf as [|? ? ? Hwf_vs Hwf_body| | |]; subst.
         inversion Hrel; subst.
         eapply (@anf_rel_Clos func_tag default_tag tgm cm _ Hf_src Ht_src Σ_tail);
           try eassumption.
@@ -458,7 +470,7 @@ Section ValRelWeaken.
           (* Apply outer IH *)
           eapply IH; [exact Hwf_src | exact Hrel_full].
       + (* ClosFix_v *)
-        inversion Hwf as [| |? ? ? Hwf_vs Hidx Hwf_mfix |]; subst.
+        inversion Hwf as [| |? ? ? Hwf_vs Hidx Hwf_mfix | |]; subst.
         inversion Hrel; subst.
         eapply (@anf_rel_ClosFix func_tag default_tag tgm cm _ Hf_src Ht_src Σ_tail);
           try eassumption.
@@ -541,7 +553,16 @@ Section ValRelWeaken.
               [exact Hwf' | exact Hext_full | constructor | exact Hwf_body_Σ' | exact Heval_full]. }
           eapply IH; [exact Hwf_src | exact Hrel_full].
       + (* Prim_v *)
-        inversion Hrel; subst. constructor.
+        apply anf_val_rel_prim_inv in Hrel. subst v'. constructor.
+      + (* Prim_v, arrays *)
+        apply well_formed_val_prim_array_inv in Hwf as (_ & Hwf_d & Hwf_vs).
+        apply anf_val_rel_prim_array_inv in Hrel as (d' & vs' & -> & Hd' & Hvs').
+        constructor.
+        * match goal with
+          | IHd : well_formed_val _ ?d -> _, Hwf_d : well_formed_val _ ?d |- _ =>
+            exact (IHd Hwf_d _ Hd')
+          end.
+        * eapply (forall2_val_rel_weaken (well_formed_val _)); eassumption.
   Qed.
 
   (** Weakening: anf_val_rel with bigger cmap/Σ implies anf_val_rel with
@@ -640,8 +661,7 @@ Section GlobalBindingsCorrect.
           (HnoEvar : has_tEvar = false)
           (HnoCoFix : has_tCoFix = false)
           (HnoLazy : has_tLazy_Force = false)
-          (Hblocks : cstr_as_blocks = true)
-          (HnoArray : has_primarray = false).
+          (Hblocks : cstr_as_blocks = true).
   Context (no_prims : forall s, find_prim prims s = None).
   Context (cmap_complete : forall s d,
     lookup_constant Σ s = Some d -> lookup_const cmap s <> None).
@@ -657,7 +677,7 @@ Section GlobalBindingsCorrect.
     @anf_val_rel_exists func_tag default_tag prim_map tgm prims cmap
       _ Σ nat Hf_src Ht_src
       Hglob_term Hwf_glob
-      HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+      HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
       no_prims cmap_complete cmap_sound cmap_nodup_keys Hcmap_eval_coherent Htgm.
 
   Let cvt_correct :=
@@ -719,6 +739,7 @@ Section GlobalBindingsCorrect.
       now apply Hcm_sub.
     - intros. econstructor; eauto.
     - intros. econstructor; eauto.
+    - intros. eapply (@anf_PrimArray func_tag default_tag tgm cmap); eauto.
     - intros. econstructor; eauto.
     - intros. econstructor; eauto.
     - intros. econstructor; eauto.
@@ -2356,8 +2377,7 @@ Section GlobalBindingsTopLevel.
           (HnoEvar : has_tEvar = false)
           (HnoCoFix : has_tCoFix = false)
           (HnoLazy : has_tLazy_Force = false)
-          (Hblocks : cstr_as_blocks = true)
-          (HnoArray : has_primarray = false).
+          (Hblocks : cstr_as_blocks = true).
   Context (no_prims : forall s, find_prim prims s = None).
 
   Lemma global_ctx_cmap_eval_coherent_top :
@@ -2445,7 +2465,7 @@ Section GlobalBindingsTopLevel.
                 cenv_tgm_coh Hcmap_eval_coherent
                 Hglob_term Hglob_fuel_zero Hglob_wf
                 prim_map prims Hwf_glob
-                HnoVar HnoEvar HnoCoFix HnoLazy Hblocks HnoArray
+                HnoVar HnoEvar HnoCoFix HnoLazy Hblocks
                 no_prims Hcmap_complete Hcmap_sound Hcmap_nodup_keys
                 Htgm [] (List.rev Σ) [] cmap C_env S S'
                 Hcvt HΣ_top Hcm_acc_sub (fun s v Hlk => Hlk)

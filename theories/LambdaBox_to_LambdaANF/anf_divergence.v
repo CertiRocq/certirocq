@@ -300,7 +300,17 @@ Section Divergence.
       remember fuel_sem.OOT as r_oot in Hoot.
       destruct Hoot; try discriminate.
     - intros rho p v ht f_oot t_oot ev.
-      inversion ev.
+      inversion ev; subst.
+      match goal with H : trans_prim_val _ = Some _ |- _ => discriminate H end.
+    - intros a rho d vs fs ts Hmany IHmany f_oot t_oot Hoot.
+      remember (EAst.tPrim (EPrimitive.prim_array a)) as e_arr in Hoot.
+      remember fuel_sem.OOT as r_oot in Hoot.
+      destruct Hoot; try discriminate.
+      injection Heqe_arr as Heqa. subst.
+      eapply IHmany; eauto.
+    - intros a args_done args_rest e vs rho fs f t ts
+             Hargs Hdone IHdone Hoot IHoot.
+      exact I.
     - intros rho args_done e args_rest vs_done fs' f_oot t_oot ts'
              Hargs Hdone Hoot.
       destruct args_done; simpl in Hargs; discriminate.
@@ -679,6 +689,42 @@ Section Divergence.
       { eapply Hglob_fuel_zero; eauto. }
       exfalso. lia.
     - intros rho p v ht f' hlt; exfalso; lia.
+    - intros a rho d vs fs ts Hmany IHmany f' Hlt.
+      destruct (IHmany _ Hlt) as
+        (args_done & e & args_rest & vs_done & fs' & f_oot & t_oot & ts' &
+         Hargs & Hmany_done & Hoot & Hfuel).
+      subst.
+      exists (ts' + t_oot).
+      exact (@fuel_sem.eval_PrimArray_step_OOT
+               nat src_fuel_res src_trace_res
+               Σ a args_done args_rest e vs_done rho fs' f_oot t_oot ts'
+               Hargs Hmany_done Hoot).
+    - intros a args_done args_rest e vs rho fs f t ts
+             Hargs Hdone IHdone Hoot IHoot f' Hlt.
+      destruct (Nat.lt_ge_cases f' fs) as [Hlt_done | Hge_done].
+      + destruct (IHdone _ Hlt_done) as
+          (args_done' & e' & args_rest' & vs_done & fs' & f_oot & t_oot & ts' &
+           Hargs' & Hmany_done & Hoot' & Hfuel).
+        exists (ts' + t_oot).
+        assert (Hargs_total :
+                  EPrimitive.array_default a :: EPrimitive.array_value a =
+                  args_done' ++ e' :: (args_rest' ++ e :: args_rest)).
+        { rewrite Hargs. rewrite Hargs'. rewrite <- app_assoc. reflexivity. }
+        rewrite Hfuel.
+        exact (@fuel_sem.eval_PrimArray_step_OOT
+                 nat src_fuel_res src_trace_res
+                 Σ a args_done' (args_rest' ++ e :: args_rest) e'
+                 vs_done rho fs' f_oot t_oot ts'
+                 Hargs_total Hmany_done Hoot').
+      + assert (Hlt_oot : f' - fs < f) by lia.
+        destruct (IHoot _ Hlt_oot) as [t_oot' Hoot'].
+        exists (ts + t_oot').
+        assert (Heqf : f' = (fs + (f' - fs))) by lia.
+        rewrite Heqf.
+        exact (@fuel_sem.eval_PrimArray_step_OOT
+                 nat src_fuel_res src_trace_res
+                 Σ a args_done args_rest e vs rho fs (f' - fs) t_oot' ts
+                 Hargs Hdone Hoot').
     - intros rho f' Hlt. exfalso. lia.
     - intros rho e es v vs f fs t ts He IH_e Hes IH_es f' Hlt.
       destruct (Nat.lt_ge_cases f' f) as [Hlt_hd | Hge_hd].
@@ -1111,7 +1157,7 @@ Section Divergence.
     remember fuel_sem.OOT as r_oot in Hstep.
     remember (fs + f) as f_con in Hstep.
     destruct Hstep as [| | | | | | | | | | ind0 c0 args args_done0 args_rest0 e0 vs
-                         rho0 fs0 f0 t0 ts0 Hargs Hmany Hoot_e | | | | | |];
+                         rho0 fs0 f0 t0 ts0 Hargs Hmany Hoot_e | | | | | | | |];
       try discriminate.
     injection Heqe_con as -> -> Hargs_eq.
     rewrite Hargs_eq in Hargs.
@@ -1153,6 +1199,121 @@ Section Divergence.
             ts_before & t_val & ts_after &
             _ & _ & Hval_bad & _ & _ & _).
       exfalso. eapply Hnoval. exact Hval_bad.
+  Qed.
+
+  (** The same for the elements of an array literal *)
+  Lemma src_eval_prim_array_oot_arg_if_prefix_val_no_arg_val
+        (rho : fuel_sem.env) (a : EPrimitive.array_model EAst.term)
+        (args_done : list EAst.term) (e : EAst.term) (args_rest : list EAst.term)
+        (vs_done : list fuel_sem.value) (fs ts f t : nat) :
+    EPrimitive.array_default a :: EPrimitive.array_value a = args_done ++ e :: args_rest ->
+    @fuel_sem.eval_fuel_many nat src_fuel_res src_trace_res
+                             Σ rho args_done vs_done fs ts ->
+    (forall src_v f' t', ~ src_eval rho e (fuel_sem.Val src_v) f' t') ->
+    src_eval rho (EAst.tPrim (EPrimitive.prim_array a)) fuel_sem.OOT (fs + f) t ->
+    exists t_e, src_eval rho e fuel_sem.OOT f t_e.
+  Proof.
+    intros Hargs_a Hdone Hnoval Hoot_arr.
+    destruct (src_eval_free_step _ _ _ _ _ Hoot_arr eq_refl) as [t_step Hstep].
+    remember (EAst.tPrim (EPrimitive.prim_array a)) as e_arr in Hstep.
+    remember fuel_sem.OOT as r_oot in Hstep.
+    remember (fs + f) as f_arr in Hstep.
+    destruct Hstep as [| | | | | | | | | | | | | | | | | |
+                       a0 args_done0 args_rest0 e0 vs rho0 fs0 f0 t0 ts0 Hargs Hmany Hoot_e];
+      try discriminate.
+    apply (f_equal (fun t => match t with EAst.tPrim p => p | _ => EPrimitive.prim_array a end))
+      in Heqe_arr.
+    cbn in Heqe_arr. apply prim_array_inj in Heqe_arr. subst a0.
+    rewrite Hargs_a in Hargs.
+    destruct (compare_marked_splits args_done args_done0 args_rest args_rest0 e e0 Hargs)
+      as [Hearly | [Hsame | Hlate]].
+    - destruct Hearly as [prefix Hprefix].
+      rewrite Hprefix in Hdone.
+      edestruct (@fuel_sem.eval_many_app_inv
+                    nat src_fuel_res src_trace_res
+                    Σ rho0 args_done0 e0 prefix _ _ _ Hdone)
+        as (vs_before & v_bad & vs_after & fs_before & f_val & fs_after &
+            ts_before & t_val & ts_after &
+            _ & Hmany_before & Hval_bad & Hmany_after & Hfs_done & _).
+      pose proof (@fuel_sem.eval_many_exact_det
+                    nat src_fuel_res src_trace_res
+                    Σ rho0 args_done0 _ _ _ _ _ _ Hmany Hmany_before)
+        as [_ [Hfs_prefix _]].
+      pose proof (src_eval_val_gt_oot _ _ _ _ _ Hval_bad _ _ Hoot_e) as Hlt_bad.
+      subst. simpl in *. lia.
+    - destruct Hsame as [-> [-> ->]].
+      pose proof (@fuel_sem.eval_many_exact_det
+                    nat src_fuel_res src_trace_res
+                    Σ rho0 _ _ _ _ _ _ _ Hmany Hdone)
+        as [_ [Hfs_eq _]].
+      subst fs0. simpl in Heqf_arr.
+      assert (Hff : f0 = f) by lia. subst f0.
+      eexists. exact Hoot_e.
+    - destruct Hlate as [prefix Hprefix].
+      rewrite Hprefix in Hmany.
+      edestruct (@fuel_sem.eval_many_app_inv
+                    nat src_fuel_res src_trace_res
+                    Σ rho0 args_done e prefix _ _ _ Hmany)
+        as (vs_before & v_bad & vs_after & fs_before & f_val & fs_after &
+            ts_before & t_val & ts_after &
+            _ & _ & Hval_bad & _ & _ & _).
+      exfalso. eapply Hnoval. exact Hval_bad.
+  Qed.
+
+  (** An element of an array literal that evaluates has a value *)
+  Lemma src_eval_prim_array_val_arg rho a args_done e args_rest v_arr f t :
+    EPrimitive.array_default a :: EPrimitive.array_value a = args_done ++ e :: args_rest ->
+    src_eval rho (EAst.tPrim (EPrimitive.prim_array a)) (fuel_sem.Val v_arr) f t ->
+    exists v f_e t_e, src_eval rho e (fuel_sem.Val v) f_e t_e.
+  Proof.
+    intros Hargs Harr.
+    remember (EAst.tPrim (EPrimitive.prim_array a)) as e_arr in Harr.
+    remember (fuel_sem.Val v_arr) as r_arr in Harr.
+    destruct Harr; try discriminate. subst.
+    remember (EAst.tPrim (EPrimitive.prim_array a)) as e_arr in H.
+    remember (fuel_sem.Val v_arr) as r_arr in H.
+    destruct H; try discriminate.
+    - injection Heqe_arr as ->.
+      match goal with H : trans_prim_val _ = Some _ |- _ => discriminate H end.
+    - apply (f_equal (fun t => match t with EAst.tPrim p => p | _ => EPrimitive.prim_array a end))
+        in Heqe_arr.
+      cbn in Heqe_arr. apply prim_array_inj in Heqe_arr. subst a0.
+      rewrite Hargs in H.
+      edestruct (@fuel_sem.eval_many_app_inv nat src_fuel_res src_trace_res) as
+        (vs_done & v & vs_rest & fs1 & f_e & fs2 & ts1 & t_e & ts2 &
+         _ & _ & Heval_e & _ & _ & _).
+      { exact H. }
+      exists v, f_e, t_e. exact Heval_e.
+  Qed.
+
+  Lemma src_not_stuck_prim_array_arg
+        (rho : fuel_sem.env) (a : EPrimitive.array_model EAst.term)
+        (args_done : list EAst.term) (e : EAst.term) (args_rest : list EAst.term)
+        (vs_done : list fuel_sem.value) (fs ts : nat) :
+    EPrimitive.array_default a :: EPrimitive.array_value a = args_done ++ e :: args_rest ->
+    @fuel_sem.eval_fuel_many nat src_fuel_res src_trace_res
+                             Σ rho args_done vs_done fs ts ->
+    src_not_stuck rho (EAst.tPrim (EPrimitive.prim_array a)) ->
+    src_not_stuck rho e.
+  Proof.
+    intros Hargs Hdone Hns.
+    destruct (classic (exists src_v f t, src_eval rho e (fuel_sem.Val src_v) f t))
+      as [Hval | Hnoval].
+    - left. exact Hval.
+    - right. intros f.
+      destruct Hns as [Harr_val | Hdiv_arr].
+      + exfalso.
+        destruct Harr_val as [src_v [f_arr [t_arr Harr_val]]].
+        destruct (src_eval_prim_array_val_arg _ _ _ _ _ _ _ _ Hargs Harr_val)
+          as [v_e [f_e [t_e Hval_e]]].
+        apply Hnoval. eexists _, _, _. exact Hval_e.
+      + destruct (Hdiv_arr (fs + f)) as [t_arr Hoot_arr].
+        eapply src_eval_prim_array_oot_arg_if_prefix_val_no_arg_val.
+        * exact Hargs.
+        * exact Hdone.
+        * intros src_v f' t' Hval_e.
+          apply Hnoval. eexists _, _, _. exact Hval_e.
+        * exact Hoot_arr.
   Qed.
 
   Lemma src_not_stuck_construct_arg
@@ -2228,6 +2389,491 @@ Section Divergence.
               func_tag default_tag tgm cmap Σ); eassumption.
   Qed.
 
+  (** The out-of-fuel case of the construction of a block (a constructor
+      application or an array literal): the arguments [args_done] evaluate,
+      then [e1] runs out of fuel *)
+  Lemma anf_cvt_block_oot_lower_bound
+        rho0 args_done e1 args_rest vs0 fs ts f1 rho vnames C_args xs_args x S S' c_tag e_k :
+    @fuel_sem.eval_fuel_many nat src_fuel_res src_trace_res Σ rho0 args_done vs0 fs ts ->
+    anf_cvt_correct_oot_lower_bound_goal rho0 e1 f1 ->
+    src_not_stuck rho0 e1 ->
+    well_formed_env Σ rho0 ->
+    Forall (fun e => wellformed Σ (Datatypes.length vnames) e = true)
+           (args_done ++ e1 :: args_rest) ->
+    env_consistent vnames rho0 ->
+    cmap_consistent' vnames rho0 ->
+    Disjoint _ (FromList vnames) S ->
+    Disjoint _ (cmap_vars cmap) S ->
+    anf_env_rel' vnames rho0 rho ->
+    global_env_rel' (kn_deps_list (args_done ++ e1 :: args_rest)) rho ->
+    x \in S ->
+    anf_cvt_rel_args' (S \\ [set x]) (args_done ++ e1 :: args_rest) vnames S' C_args xs_args ->
+    Disjoint _ (occurs_free e_k) ((S \\ S') \\ [set x]) ->
+    exists c0, fs + f1 <= c0 /\
+      bstep_fuel cenv rho (comp_ctx_f C_args (Econstr_c x c_tag xs_args Hole_c) |[ e_k ]|)
+                 c0 eval.OOT tt.
+  Proof.
+    intros H0 IHe1 Hns_e1 Hwf Hwf_args Hcons Hcmap Hdis Hdis_cmap Henv Hglob Hx_in_S
+           Hcvt_args Hdis_ek.
+          destruct (anf_cvt_rel_args_app_inv (S \\ [set x]) args_done (e1 :: args_rest)
+                                             vnames S' C_args xs_args Hcvt_args)
+            as (S_mid0 & C_done & C_tail & xs_done & xs_tail &
+                Hxs_args & HC_args & Hcvt_done & Hcvt_tail0).
+          remember (e1 :: args_rest) as args_tail in Hcvt_tail0.
+          destruct Hcvt_tail0; try discriminate.
+          injection Heqargs_tail as <- <-.
+          match goal with
+          | [ Hhd : anf_cvt_rel _ _ _ _ _ ?e_bad ?vn0 ?S_mid ?C_e1 ?x_e1,
+              Htl : anf_cvt_rel_args _ _ _ _ ?S_mid ?args_rest0 ?vn0 ?S_end ?C_rest ?xs_rest |- _ ] =>
+              rename Hhd into Hcvt_e1;
+              rename Htl into Hcvt_rest;
+              rename e_bad into e1;
+              rename args_rest0 into args_rest;
+              rename S_mid into S_mid;
+              rename C_e1 into C_e1;
+              rename x_e1 into x_e1;
+              rename C_rest into C_rest;
+              rename xs_rest into xs_rest
+          end.
+          rewrite HC_args.
+          rewrite <- !app_ctx_f_fuse.
+          assert (Hsub_done : S1 \subset (S \\ [set x])).
+          { eapply anf_cvt_args_subset. exact Hcvt_done. }
+          assert (Hsub_e1 : S2 \subset S1).
+          { eapply anf_cvt_exp_subset. exact Hcvt_e1. }
+          assert (Hsub_rest : S3 \subset S2).
+          { eapply anf_cvt_args_subset. exact Hcvt_rest. }
+          assert (Hdis_x :
+                    Disjoint _ (FromList vn) (S \\ [set x])).
+          { eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis]. }
+          assert (Hdis_cmap_x :
+                    Disjoint _ (cmap_vars cmap) (S \\ [set x])).
+          { eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis_cmap]. }
+          assert (Hdis_S1 : Disjoint _ (FromList vn) S1).
+          { eapply Disjoint_Included_r; [exact Hsub_done | exact Hdis_x]. }
+          assert (Hdis_cmap_S1 : Disjoint _ (cmap_vars cmap) S1).
+          { eapply Disjoint_Included_r; [exact Hsub_done | exact Hdis_cmap_x]. }
+          assert (Hctx_e1_inc :
+                    occurs_free_ctx C1 \subset
+                      FromList vn :|: (S1 \\ S2) :|: cmap_vars cmap).
+          { eapply anf_cvt_occurs_free_ctx_exp; eauto. }
+          assert (Hctx_rest_inc :
+                    occurs_free_ctx C2 \subset
+                      FromList vn :|: (S2 \\ S3) :|: cmap_vars cmap).
+          { eapply anf_cvt_occurs_free_ctx_args_local.
+            - exact Hcvt_rest.
+            - eapply Disjoint_Included_r; [exact Hsub_e1 | exact Hdis_S1].
+            - eapply Disjoint_Included_r; [exact Hsub_e1 | exact Hdis_cmap_S1]. }
+          assert (Hxs_rest_inc :
+                    FromList xs \subset FromList vn :|: S2 :|: cmap_vars cmap).
+          { intros z Hz.
+            destruct (@anf_cvt_rel_args_In_range
+                        func_tag default_tag tgm cmap
+                        xs S2 args_rest vn S3 C2 Hcvt_rest z Hz)
+              as [Hz_vn | [Hz_S2 | Hz_cm]];
+              [now left | now left; right | now right]. }
+          assert (Hxs_done_not_S1 : Disjoint _ (FromList xs_done) S1).
+          { constructor. intros z Hc.
+            inversion Hc as [z0 Hz_done Hz_S1]; subst.
+            eapply (@anf_cvt_rel_args_results_not_in_output
+                      func_tag default_tag tgm cmap
+                      xs_done (S \\ [set x]) args_done vn S1 C_done
+                      Hcvt_done Hdis_x Hdis_cmap_x z Hz_done); exact Hz_S1. }
+          assert (Hx1_loc : x1 \in FromList vn \/ x1 \in S1 \/ x1 \in cmap_vars cmap).
+          { eapply anf_cvt_result_in_consumed. exact Hcvt_e1. }
+          assert (Hx1_not_S2 : ~ x1 \in S2).
+          { eapply anf_cvt_result_not_in_output; eauto. }
+          apply Forall_app in Hwf_args.
+          destruct Hwf_args as [Hwf_done Hwf_tail].
+          pose proof (Forall_inv Hwf_tail) as Hwfe1.
+          assert (Hlen_env : Datatypes.length rho0 = Datatypes.length vn).
+          { exact (@anf_env_rel_length
+                     func_tag default_tag tgm cmap Σ
+                     vn rho0 rho Henv). }
+          assert (Hwf_done_rho :
+                    Forall (fun e => wellformed Σ (Datatypes.length rho0) e = true)
+                           args_done).
+          { rewrite Hlen_env. exact Hwf_done. }
+          assert (Hwf_done_vals : Forall (well_formed_val Σ) vs0).
+          { eapply eval_fuel_many_preserves_wf.
+            - exact Hwf.
+            - exact Hwf_done_rho.
+            - exact H0. }
+          destruct (Forall_val_rel_exists _ Hwf_done_vals) as [vs_done' Hrel_done_vals].
+          assert (Henv_done :
+                    anf_env_rel' vn rho0 (set_many xs_done vs_done' rho)).
+          { eapply anf_env_rel_set_many_args with
+                (rho_src := rho0) (es := args_done) (vs_src := vs0)
+                (f := fs) (t := ts)
+                (rho_tgt := rho) (vnames := vn)
+                (S := (S \\ [set x])) (S' := S1)
+                (C := C_done) (xs := xs_done) (vs_tgt := vs_done');
+              eauto. }
+          assert (Hglob_done : global_env_rel' (kn_deps_list args_done) rho).
+          { eapply global_env_rel_mono; [exact Hglob |].
+            intros k Hk.
+            unfold kn_deps_list in *.
+            apply Exists_app. now left. }
+          assert (Hglob_e1_base : global_env_rel' (kn_deps e1) rho).
+          { eapply global_env_rel_mono; [exact Hglob |].
+            intros k Hk.
+            unfold kn_deps_list.
+            apply Exists_exists.
+            exists e1. split.
+            - apply in_or_app. right. simpl. auto.
+            - exact Hk. }
+          assert (Hglob_e1 :
+                    global_env_rel' (kn_deps e1) (set_many xs_done vs_done' rho)).
+          { eapply global_env_rel_set_many_args with
+                (rho_tgt := rho) (vnames := vn)
+                (S := (S \\ [set x])) (S' := S1)
+                (C := C_done) (xs := xs_done)
+                (vs_tgt := vs_done') (D := kn_deps e1); eauto. }
+          (* set (c_tag := dcon_to_tag default_tag (dcon_of_con ind c) tgm) in *. *)
+          set (e_k_inner :=
+                 C2 |[ Econstr x c_tag (xs_done ++ x1 :: xs) e_k ]|) in *.
+          set (e_k_done := C1 |[ e_k_inner ]|) in *.
+          assert (HA_inner_sub :
+                    ((S1 \\ S2) \\ [set x1]) \subset
+                    ((S \\ S3) \\ [set x])).
+          { intros z Hz.
+            destruct Hz as [Hz12 Hzx1].
+            destruct Hz12 as [HzS1 HnotS2].
+            constructor.
+            - constructor.
+              + destruct (Hsub_done _ HzS1) as [HzS _]. exact HzS.
+              + intros HzS3. apply HnotS2. eapply Hsub_rest. exact HzS3.
+            - intros Hzx. inversion Hzx; subst.
+              pose proof (Hsub_done _ HzS1) as HzSx.
+              destruct HzSx as [_ Hnotx]. exact (Hnotx (In_singleton _ _)). }
+          assert (HB_done_sub :
+                    (((S \\ [set x]) \\ S1) \\ FromList xs_done) \subset
+                    ((S \\ S3) \\ [set x])).
+          { intros z Hz.
+            destruct Hz as [HzS1' Hznot_xs].
+            destruct HzS1' as [HzSx HnotS1].
+            constructor.
+            - constructor.
+              + destruct HzSx as [HzS _]. exact HzS.
+              + intros HzS3. apply HnotS1. eapply Hsub_e1. eapply Hsub_rest. exact HzS3.
+            - intros Hzx. inversion Hzx; subst.
+              destruct HzSx as [_ Hnotx]. exact (Hnotx (In_singleton _ _)). }
+          assert (Hdis_ek_inner :
+                    Disjoint _ (occurs_free e_k_inner) ((S1 \\ S2) \\ [set x1])).
+          { set (U_inner :=
+                   FromList vn :|:
+                   (S2 :|:
+                    (cmap_vars cmap :|:
+                     (FromList xs_done :|:
+                      ([set x1] :|: occurs_free e_k))))).
+            assert (Hocc_inner_inc : occurs_free e_k_inner \subset U_inner).
+            { unfold e_k_inner, U_inner.
+              eapply Included_trans; [eapply occurs_free_ctx_app|].
+              eapply Union_Included.
+              - intros z Hz.
+                specialize (Hctx_rest_inc _ Hz) as Hctxz.
+                inversion Hctxz; subst; clear Hctxz.
+                + inversion H; subst; clear H.
+                  * match goal with
+                    | [ Hz_vn : Ensembles.In _ (FromList vn) z |- _ ] =>
+                        left; exact Hz_vn
+                    end.
+                  * match goal with
+                    | [ Hz_s23 : Ensembles.In _ (S2 \\ S3) z |- _ ] =>
+                        destruct Hz_s23 as [Hz_S2 _];
+                        right; left; exact Hz_S2
+                    end.
+                + match goal with
+                  | [ Hz_cm : Ensembles.In _ (cmap_vars cmap) z |- _ ] =>
+                      right; right; left; exact Hz_cm
+                  end.
+              - eapply Included_trans; [eapply Setminus_Included|].
+                rewrite occurs_free_Econstr.
+                rewrite FromList_app, FromList_cons.
+                eapply Union_Included.
+                + eapply Union_Included.
+                  * intros z Hz. right. right. right. left. exact Hz.
+                  * eapply Union_Included.
+                    -- intros z Hz. right. right. right. right. left. exact Hz.
+                    -- intros z Hz.
+                       specialize (Hxs_rest_inc _ Hz) as Hinc.
+                       inversion Hinc; subst; clear Hinc.
+                       { inversion H; subst; clear H.
+                         - match goal with
+                           | [ Hz_vn : Ensembles.In _ (FromList vn) z |- _ ] =>
+                               left; exact Hz_vn
+                           end.
+                         - match goal with
+                           | [ Hz_s2 : Ensembles.In _ S2 z |- _ ] =>
+                               right; left; exact Hz_s2
+                           end. }
+                       { match goal with
+                         | [ Hz_cm : Ensembles.In _ (cmap_vars cmap) z |- _ ] =>
+                             right; right; left; exact Hz_cm
+                         end. }
+                + intros z Hz.
+                  destruct Hz as [Hz_ek _].
+                  right. right. right. right. right. exact Hz_ek. }
+            eapply Disjoint_Included_l; [exact Hocc_inner_inc|].
+            unfold U_inner.
+            repeat eapply Union_Disjoint_l.
+            - eapply Disjoint_Included_r; [eapply Setminus_Included|].
+              eapply Disjoint_Included_r.
+              2:{ exact Hdis_x. }
+              intros z Hz. eapply Hsub_done. eapply Setminus_Included. exact Hz.
+            - constructor. intros z Hc.
+              inversion Hc; subst; clear Hc.
+              match goal with
+              | [ HzS2 : Ensembles.In _ S2 z,
+                  HzA : Ensembles.In _ ((S1 \\ S2) \\ [set x1]) z |- _ ] =>
+                  inversion HzA; subst; clear HzA;
+                  match goal with
+                  | [ Hz12 : Ensembles.In _ (S1 \\ S2) z |- _ ] =>
+                      inversion Hz12; subst; clear Hz12;
+                      match goal with
+                      | [ HnotS2 : ~ Ensembles.In _ S2 z |- _ ] =>
+                          exact (HnotS2 HzS2)
+                      end
+                  end
+              end.
+            - eapply Disjoint_Included_r; [eapply Setminus_Included|].
+              eapply Disjoint_Included_r.
+              2:{ exact Hdis_cmap_x. }
+              intros z Hz. eapply Hsub_done. eapply Setminus_Included. exact Hz.
+            - eapply Disjoint_Included_r; [eapply Setminus_Included|].
+              eapply Disjoint_Included_r.
+              + eapply Setminus_Included.
+              + exact Hxs_done_not_S1.
+            - constructor. intros z Hc.
+              inversion Hc; subst; clear Hc.
+              repeat match goal with
+                     | H : Ensembles.In _ (_ \\ _) _ |- _ =>
+                         inversion H; subst; clear H
+                     | H : Ensembles.In _ [set _] _ |- _ =>
+                         inversion H; subst; clear H
+                     end.
+              match goal with
+              | [ Hnotx1 : ~ Ensembles.In _ [set ?y] ?y |- _ ] =>
+                  exact (Hnotx1 (In_singleton _ _))
+              end.
+            - eapply Disjoint_Included_r; [exact HA_inner_sub | exact Hdis_ek]. }
+          assert (Hdis_ek_done :
+                    Disjoint _ (occurs_free e_k_done)
+                             (((S \\ [set x]) \\ S1) \\ FromList xs_done)).
+          { set (U_done :=
+                   FromList vn :|:
+                   (S1 :|:
+                    (S2 :|:
+                     (cmap_vars cmap :|:
+                      (FromList xs_done :|:
+                       ([set x1] :|: occurs_free e_k)))))).
+            assert (Hocc_done_inc : occurs_free e_k_done \subset U_done).
+            { unfold e_k_done, U_done.
+              eapply Included_trans; [eapply occurs_free_ctx_app|].
+              eapply Union_Included.
+              - intros z Hz.
+                specialize (Hctx_e1_inc _ Hz) as Hctxz.
+                inversion Hctxz; subst; clear Hctxz.
+                + inversion H; subst; clear H.
+                  * match goal with
+                    | [ Hz_vn : Ensembles.In _ (FromList vn) z |- _ ] =>
+                        left; exact Hz_vn
+                    end.
+                  * match goal with
+                    | [ Hz_s12 : Ensembles.In _ (S1 \\ S2) z |- _ ] =>
+                        destruct Hz_s12 as [Hz_S1 _];
+                        right; left; exact Hz_S1
+                    end.
+                + match goal with
+                  | [ Hz_cm : Ensembles.In _ (cmap_vars cmap) z |- _ ] =>
+                      right; right; right; left; exact Hz_cm
+                  end.
+              - eapply Included_trans; [eapply Setminus_Included|].
+                unfold e_k_inner in Hdis_ek_inner |- *.
+                set (U_inner :=
+                       FromList vn :|:
+                       (S2 :|:
+                        (cmap_vars cmap :|:
+                         (FromList xs_done :|:
+                          ([set x1] :|: occurs_free e_k)))) ) in *.
+                assert (occurs_free
+                          (C2 |[ Econstr x c_tag (xs_done ++ x1 :: xs) e_k ]|) \subset U_inner).
+                { unfold U_inner.
+                  eapply Included_trans; [eapply occurs_free_ctx_app|].
+                  eapply Union_Included.
+                  - intros z Hz.
+                    specialize (Hctx_rest_inc _ Hz) as Hctxz.
+                    inversion Hctxz; subst; clear Hctxz.
+                    + inversion H; subst; clear H.
+                      * match goal with
+                        | [ Hz_vn : Ensembles.In _ (FromList vn) z |- _ ] =>
+                            left; exact Hz_vn
+                        end.
+                      * match goal with
+                        | [ Hz_s23 : Ensembles.In _ (S2 \\ S3) z |- _ ] =>
+                            destruct Hz_s23 as [Hz_S2 _];
+                            right; left; exact Hz_S2
+                        end.
+                    + match goal with
+                      | [ Hz_cm : Ensembles.In _ (cmap_vars cmap) z |- _ ] =>
+                          right; right; left; exact Hz_cm
+                      end.
+                  - eapply Included_trans; [eapply Setminus_Included|].
+                    rewrite occurs_free_Econstr.
+                    rewrite FromList_app, FromList_cons.
+                    eapply Union_Included.
+                    + eapply Union_Included.
+                      * intros z Hz. right. right. right. left. exact Hz.
+                      * eapply Union_Included.
+                        -- intros z Hz. right. right. right. right. left. exact Hz.
+                        -- intros z Hz.
+                           specialize (Hxs_rest_inc _ Hz) as Hinc.
+                           inversion Hinc; subst; clear Hinc.
+                           { inversion H; subst; clear H.
+                             - match goal with
+                               | [ Hz_vn : Ensembles.In _ (FromList vn) z |- _ ] =>
+                                   left; exact Hz_vn
+                               end.
+                             - match goal with
+                               | [ Hz_s2 : Ensembles.In _ S2 z |- _ ] =>
+                                   right; left; exact Hz_s2
+                               end. }
+                           { match goal with
+                             | [ Hz_cm : Ensembles.In _ (cmap_vars cmap) z |- _ ] =>
+                                 right; right; left; exact Hz_cm
+                             end. }
+                    + intros z Hz.
+                      destruct Hz as [Hz_ek _].
+                      right. right. right. right. right. exact Hz_ek. }
+                intros z Hz.
+                specialize (H _ Hz) as Hinner.
+                unfold U_inner in Hinner.
+                inversion Hinner; subst; clear Hinner.
+                + left. assumption.
+                + match goal with
+                  | Hs2_rest : Ensembles.In _ (_ :|: _) z |- _ =>
+                      inversion Hs2_rest; subst; clear Hs2_rest
+                  end.
+                  * right. right. left. assumption.
+                  * match goal with
+                    | Hcm_rest : Ensembles.In _ (_ :|: _) z |- _ =>
+                        inversion Hcm_rest; subst; clear Hcm_rest
+                    end.
+                    -- right. right. right. left. assumption.
+                    -- match goal with
+                       | Hxs_rest : Ensembles.In _ (_ :|: _) z |- _ =>
+                           inversion Hxs_rest; subst; clear Hxs_rest
+                       end.
+                       ++ right. right. right. right. left. assumption.
+                       ++ match goal with
+                          | Htail : Ensembles.In _ (_ :|: _) z |- _ =>
+                              inversion Htail; subst; clear Htail
+                          end.
+                          ** right. right. right. right. right. left. assumption.
+                          ** right. right. right. right. right. right. assumption. }
+            eapply Disjoint_Included_l; [exact Hocc_done_inc|].
+            unfold U_done.
+            repeat eapply Union_Disjoint_l.
+            - eapply Disjoint_Included_r; [eapply Setminus_Included|].
+              eapply Disjoint_Included_r.
+              + eapply Setminus_Included.
+              + exact Hdis_x.
+            - constructor. intros z Hc.
+              inversion Hc; subst; clear Hc.
+              match goal with
+              | [ HzS1 : Ensembles.In _ S1 z,
+                  HzB : Ensembles.In _ ((S \\ [set x]) \\ S1 \\ FromList xs_done) z |- _ ] =>
+                  inversion HzB; subst; clear HzB;
+                  match goal with
+                  | [ HzS1' : Ensembles.In _ ((S \\ [set x]) \\ S1) z |- _ ] =>
+                      inversion HzS1'; subst; clear HzS1';
+                      match goal with
+                      | [ HnotS1 : ~ Ensembles.In _ S1 z |- _ ] =>
+                          exact (HnotS1 HzS1)
+                      end
+                  end
+              end.
+            - constructor. intros z Hc.
+              inversion Hc; subst; clear Hc.
+              match goal with
+              | [ HzS2 : Ensembles.In _ S2 z,
+                  HzB : Ensembles.In _ ((S \\ [set x]) \\ S1 \\ FromList xs_done) z |- _ ] =>
+                  inversion HzB; subst; clear HzB;
+                  match goal with
+                  | [ HzS1' : Ensembles.In _ ((S \\ [set x]) \\ S1) z |- _ ] =>
+                      inversion HzS1'; subst; clear HzS1';
+                      match goal with
+                      | [ HnotS1 : ~ Ensembles.In _ S1 z |- _ ] =>
+                          exact (HnotS1 (Hsub_e1 _ HzS2))
+                      end
+                  end
+              end.
+            - eapply Disjoint_Included_r; [eapply Setminus_Included|].
+              eapply Disjoint_Included_r.
+              + eapply Setminus_Included.
+              + exact Hdis_cmap_x.
+            - constructor. intros z Hc.
+              inversion Hc; subst; clear Hc.
+              match goal with
+              | [ Hzxs : Ensembles.In _ (FromList xs_done) z,
+                  HzB : Ensembles.In _ ((S \\ [set x]) \\ S1 \\ FromList xs_done) z |- _ ] =>
+                  inversion HzB; subst; clear HzB;
+                  match goal with
+                  | [ Hnotxs : ~ Ensembles.In _ (FromList xs_done) z |- _ ] =>
+                      exact (Hnotxs Hzxs)
+                  end
+              end.
+            - constructor. intros z Hc.
+              inversion Hc as [z0 Hzx1 HzB]; subst.
+              inversion Hzx1; subst; clear Hzx1.
+              destruct Hx1_loc as [Hx1_vn | [Hx1_S1 | Hx1_cm]].
+              + eapply Hdis_x. constructor; [exact Hx1_vn |].
+                eapply Setminus_Included. eapply Setminus_Included.
+                exact HzB.
+              + inversion HzB; subst; clear HzB.
+                match goal with
+                | [ HzS1' : Ensembles.In _ ((S \\ [set x]) \\ S1) ?y |- _ ] =>
+                    inversion HzS1'; subst; clear HzS1';
+                    match goal with
+                    | [ HnotS1 : ~ Ensembles.In _ S1 ?y |- _ ] =>
+                        exact (HnotS1 Hx1_S1)
+                    end
+                end.
+              + eapply Hdis_cmap_x. constructor; [exact Hx1_cm |].
+                eapply Setminus_Included. eapply Setminus_Included.
+                exact HzB.
+            - eapply Disjoint_Included_r; [exact HB_done_sub | exact Hdis_ek]. }
+          (* The argument [e1] runs out of fuel [f1]; the induction hypothesis
+             applies to that evaluation directly. *)
+          unfold anf_cvt_correct_oot_lower_bound_goal in IHe1.
+          destruct (IHe1 (set_many xs_done vs_done' rho) vn C1 x1 S1 S2
+                         Hwf
+                         Hwfe1
+                         Hcons
+                         Hcmap
+                         Hdis_S1
+                         Hdis_cmap_S1
+                         Henv_done
+                         Hglob_e1
+                         Hcvt_e1
+                         e_k_inner
+                         Hdis_ek_inner
+                         Hns_e1)
+            as [c1' [Hlb1 Hoot1'']].
+          destruct (anf_cvt_correct_exps_oot
+                      rho0 args_done vs0 fs ts rho vn C_done xs_done
+                      (S \\ [set x]) S1 e_k_done vs_done' c1'
+                      H0 Hwf Hwf_done Hcons Hcmap Hdis_x Hdis_cmap_x
+                      Henv Hglob_done Hcvt_done Hrel_done_vals
+                      Hdis_ek_done Hoot1'')
+            as [c0 [Hlb0 Hoot0]].
+    exists c0. split; [lia |].
+    unfold e_k_done, e_k_inner in Hoot0.
+    rewrite Hxs_args.
+    cbn.
+    exact Hoot0.
+  Qed.
+
   Lemma anf_cvt_correct_oot_lower_bound
         vs e f t :
     src_eval vs e fuel_sem.OOT f t ->
@@ -3298,7 +3944,7 @@ Section Divergence.
             { symmetry. exact (@anf_env_rel_length func_tag default_tag tgm cmap Σ
                                                _ _ _ H7). }
             rewrite Hfl, Hle.
-            inversion Hwf_fix as [| | ? ? ? Hwf_rho' Hidx_bound Hwf_mfix_bodies |].
+            inversion Hwf_fix as [| | ? ? ? Hwf_rho' Hidx_bound Hwf_mfix_bodies | |].
             subst.
             eapply Forall_forall in Hwf_mfix_bodies;
               [| eapply nth_error_In; exact Hnth_d].
@@ -3309,7 +3955,7 @@ Section Divergence.
             exact (proj2 Hwf_bod). }
           assert (Hwf_body_env : well_formed_env Σ (v2 :: fuel_sem.make_rec_env mfix rho')).
           { constructor; [exact Hwf_v2 |].
-            inversion Hwf_fix as [| | ? ? ? Hwf_rho' Hidx_bound Hwf_mfix_bodies |].
+            inversion Hwf_fix as [| | ? ? ? Hwf_rho' Hidx_bound Hwf_mfix_bodies | |].
             subst.
             eapply well_formed_env_make_rec_env; eauto. }
           assert (Hcons_body :
@@ -3935,126 +4581,6 @@ Section Divergence.
           rename H13 into Hcvt_args.
           rename C0 into C_args.
           rename xs into xs_args.
-          destruct (anf_cvt_rel_args_app_inv (S \\ [set x]) args_done (e1 :: args_rest)
-                                             vnames S' C_args xs_args Hcvt_args)
-            as (S_mid0 & C_done & C_tail & xs_done & xs_tail &
-                Hxs_args & HC_args & Hcvt_done & Hcvt_tail0).
-          remember (e1 :: args_rest) as args_tail in Hcvt_tail0.
-          destruct Hcvt_tail0; try discriminate.
-          injection Heqargs_tail as <- <-.
-          match goal with
-          | [ Hhd : anf_cvt_rel _ _ _ _ _ ?e_bad ?vn0 ?S_mid ?C_e1 ?x_e1,
-              Htl : anf_cvt_rel_args _ _ _ _ ?S_mid ?args_rest0 ?vn0 ?S_end ?C_rest ?xs_rest |- _ ] =>
-              rename Hhd into Hcvt_e1;
-              rename Htl into Hcvt_rest;
-              rename e_bad into e1;
-              rename args_rest0 into args_rest;
-              rename S_mid into S_mid;
-              rename C_e1 into C_e1;
-              rename x_e1 into x_e1;
-              rename C_rest into C_rest;
-              rename xs_rest into xs_rest
-          end.
-          rewrite HC_args.
-          rewrite <- !app_ctx_f_fuse.
-          assert (Hsub_done : S1 \subset (S \\ [set x])).
-          { eapply anf_cvt_args_subset. exact Hcvt_done. }
-          assert (Hsub_e1 : S2 \subset S1).
-          { eapply anf_cvt_exp_subset. exact Hcvt_e1. }
-          assert (Hsub_rest : S3 \subset S2).
-          { eapply anf_cvt_args_subset. exact Hcvt_rest. }
-          assert (Hdis_x :
-                    Disjoint _ (FromList vn) (S \\ [set x])).
-          { eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis]. }
-          assert (Hdis_cmap_x :
-                    Disjoint _ (cmap_vars cmap) (S \\ [set x])).
-          { eapply Disjoint_Included_r; [eapply Setminus_Included | exact Hdis_cmap]. }
-          assert (Hdis_S1 : Disjoint _ (FromList vn) S1).
-          { eapply Disjoint_Included_r; [exact Hsub_done | exact Hdis_x]. }
-          assert (Hdis_cmap_S1 : Disjoint _ (cmap_vars cmap) S1).
-          { eapply Disjoint_Included_r; [exact Hsub_done | exact Hdis_cmap_x]. }
-          assert (Hctx_e1_inc :
-                    occurs_free_ctx C1 \subset
-                      FromList vn :|: (S1 \\ S2) :|: cmap_vars cmap).
-          { eapply anf_cvt_occurs_free_ctx_exp; eauto. }
-          assert (Hctx_rest_inc :
-                    occurs_free_ctx C2 \subset
-                      FromList vn :|: (S2 \\ S3) :|: cmap_vars cmap).
-          { eapply anf_cvt_occurs_free_ctx_args_local.
-            - exact Hcvt_rest.
-            - eapply Disjoint_Included_r; [exact Hsub_e1 | exact Hdis_S1].
-            - eapply Disjoint_Included_r; [exact Hsub_e1 | exact Hdis_cmap_S1]. }
-          assert (Hxs_rest_inc :
-                    FromList xs \subset FromList vn :|: S2 :|: cmap_vars cmap).
-          { intros z Hz.
-            destruct (@anf_cvt_rel_args_In_range
-                        func_tag default_tag tgm cmap
-                        xs S2 args_rest vn S3 C2 Hcvt_rest z Hz)
-              as [Hz_vn | [Hz_S2 | Hz_cm]];
-              [now left | now left; right | now right]. }
-          assert (Hxs_done_not_S1 : Disjoint _ (FromList xs_done) S1).
-          { constructor. intros z Hc.
-            inversion Hc as [z0 Hz_done Hz_S1]; subst.
-            eapply (@anf_cvt_rel_args_results_not_in_output
-                      func_tag default_tag tgm cmap
-                      xs_done (S \\ [set x]) args_done vn S1 C_done
-                      Hcvt_done Hdis_x Hdis_cmap_x z Hz_done); exact Hz_S1. }
-          assert (Hx1_loc : x1 \in FromList vn \/ x1 \in S1 \/ x1 \in cmap_vars cmap).
-          { eapply anf_cvt_result_in_consumed. exact Hcvt_e1. }
-          assert (Hx1_not_S2 : ~ x1 \in S2).
-          { eapply anf_cvt_result_not_in_output; eauto. }
-          assert (Hwf_args :
-                    Forall (fun e => wellformed Σ (Datatypes.length vn) e = true)
-                           (args_done ++ e1 :: args_rest)).
-          { eapply wellformed_tConstruct. exact Hwfe. }
-          apply Forall_app in Hwf_args.
-          destruct Hwf_args as [Hwf_done Hwf_tail].
-          pose proof (Forall_inv Hwf_tail) as Hwfe1.
-          assert (Hlen_env : Datatypes.length rho0 = Datatypes.length vn).
-          { exact (@anf_env_rel_length
-                     func_tag default_tag tgm cmap Σ
-                     vn rho0 rho Henv). }
-          assert (Hwf_done_rho :
-                    Forall (fun e => wellformed Σ (Datatypes.length rho0) e = true)
-                           args_done).
-          { rewrite Hlen_env. exact Hwf_done. }
-          assert (Hwf_done_vals : Forall (well_formed_val Σ) vs0).
-          { eapply eval_fuel_many_preserves_wf.
-            - exact Hwf.
-            - exact Hwf_done_rho.
-            - exact H0. }
-          destruct (Forall_val_rel_exists _ Hwf_done_vals) as [vs_done' Hrel_done_vals].
-          assert (Henv_done :
-                    anf_env_rel' vn rho0 (set_many xs_done vs_done' rho)).
-          { eapply anf_env_rel_set_many_args with
-                (rho_src := rho0) (es := args_done) (vs_src := vs0)
-                (f := fs) (t := ts)
-                (rho_tgt := rho) (vnames := vn)
-                (S := (S \\ [set x])) (S' := S1)
-                (C := C_done) (xs := xs_done) (vs_tgt := vs_done');
-              eauto. }
-          assert (Hglob_done : global_env_rel' (kn_deps_list args_done) rho).
-          { eapply global_env_rel_mono; [exact Hglob |].
-            intros k Hk.
-            eapply kn_deps_list_subset_construct.
-            unfold kn_deps_list in *.
-            apply Exists_app. now left. }
-          assert (Hglob_e1_base : global_env_rel' (kn_deps e1) rho).
-          { eapply global_env_rel_mono; [exact Hglob |].
-            intros k Hk.
-            eapply kn_deps_list_subset_construct.
-            unfold kn_deps_list.
-            apply Exists_exists.
-            exists e1. split.
-            - apply in_or_app. right. simpl. auto.
-            - exact Hk. }
-          assert (Hglob_e1 :
-                    global_env_rel' (kn_deps e1) (set_many xs_done vs_done' rho)).
-          { eapply global_env_rel_set_many_args with
-                (rho_tgt := rho) (vnames := vn)
-                (S := (S \\ [set x])) (S' := S1)
-                (C := C_done) (xs := xs_done)
-                (vs_tgt := vs_done') (D := kn_deps e1); eauto. }
           assert (Hns_e1 : src_not_stuck rho0 e1).
           { eapply src_not_stuck_construct_arg
                       with (rho := rho0) (ind := ind) (c := c)
@@ -4091,352 +4617,19 @@ Section Divergence.
               { cbv [one_i fuel_resource_LambdaBox fuel_exp] in H3.
                 simpl in H3. revert H3. lia. }
               exact Hlt. }
-          (* set (c_tag := dcon_to_tag default_tag (dcon_of_con ind c) tgm) in *. *)
-          set (e_k_inner :=
-                 C2 |[ Econstr x c_tag (xs_done ++ x1 :: xs) e_k ]|) in *.
-          set (e_k_done := C1 |[ e_k_inner ]|) in *.
-          assert (HA_inner_sub :
-                    ((S1 \\ S2) \\ [set x1]) \subset
-                    ((S \\ S3) \\ [set x])).
-          { intros z Hz.
-            destruct Hz as [Hz12 Hzx1].
-            destruct Hz12 as [HzS1 HnotS2].
-            constructor.
-            - constructor.
-              + destruct (Hsub_done _ HzS1) as [HzS _]. exact HzS.
-              + intros HzS3. apply HnotS2. eapply Hsub_rest. exact HzS3.
-            - intros Hzx. inversion Hzx; subst.
-              pose proof (Hsub_done _ HzS1) as HzSx.
-              destruct HzSx as [_ Hnotx]. exact (Hnotx (In_singleton _ _)). }
-          assert (HB_done_sub :
-                    (((S \\ [set x]) \\ S1) \\ FromList xs_done) \subset
-                    ((S \\ S3) \\ [set x])).
-          { intros z Hz.
-            destruct Hz as [HzS1' Hznot_xs].
-            destruct HzS1' as [HzSx HnotS1].
-            constructor.
-            - constructor.
-              + destruct HzSx as [HzS _]. exact HzS.
-              + intros HzS3. apply HnotS1. eapply Hsub_e1. eapply Hsub_rest. exact HzS3.
-            - intros Hzx. inversion Hzx; subst.
-              destruct HzSx as [_ Hnotx]. exact (Hnotx (In_singleton _ _)). }
-          assert (Hdis_ek_inner :
-                    Disjoint _ (occurs_free e_k_inner) ((S1 \\ S2) \\ [set x1])).
-          { set (U_inner :=
-                   FromList vn :|:
-                   (S2 :|:
-                    (cmap_vars cmap :|:
-                     (FromList xs_done :|:
-                      ([set x1] :|: occurs_free e_k))))).
-            assert (Hocc_inner_inc : occurs_free e_k_inner \subset U_inner).
-            { unfold e_k_inner, U_inner.
-              eapply Included_trans; [eapply occurs_free_ctx_app|].
-              eapply Union_Included.
-              - intros z Hz.
-                specialize (Hctx_rest_inc _ Hz) as Hctxz.
-                inversion Hctxz; subst; clear Hctxz.
-                + inversion H; subst; clear H.
-                  * match goal with
-                    | [ Hz_vn : Ensembles.In _ (FromList vn) z |- _ ] =>
-                        left; exact Hz_vn
-                    end.
-                  * match goal with
-                    | [ Hz_s23 : Ensembles.In _ (S2 \\ S3) z |- _ ] =>
-                        destruct Hz_s23 as [Hz_S2 _];
-                        right; left; exact Hz_S2
-                    end.
-                + match goal with
-                  | [ Hz_cm : Ensembles.In _ (cmap_vars cmap) z |- _ ] =>
-                      right; right; left; exact Hz_cm
-                  end.
-              - eapply Included_trans; [eapply Setminus_Included|].
-                rewrite occurs_free_Econstr.
-                rewrite FromList_app, FromList_cons.
-                eapply Union_Included.
-                + eapply Union_Included.
-                  * intros z Hz. right. right. right. left. exact Hz.
-                  * eapply Union_Included.
-                    -- intros z Hz. right. right. right. right. left. exact Hz.
-                    -- intros z Hz.
-                       specialize (Hxs_rest_inc _ Hz) as Hinc.
-                       inversion Hinc; subst; clear Hinc.
-                       { inversion H; subst; clear H.
-                         - match goal with
-                           | [ Hz_vn : Ensembles.In _ (FromList vn) z |- _ ] =>
-                               left; exact Hz_vn
-                           end.
-                         - match goal with
-                           | [ Hz_s2 : Ensembles.In _ S2 z |- _ ] =>
-                               right; left; exact Hz_s2
-                           end. }
-                       { match goal with
-                         | [ Hz_cm : Ensembles.In _ (cmap_vars cmap) z |- _ ] =>
-                             right; right; left; exact Hz_cm
-                         end. }
-                + intros z Hz.
-                  destruct Hz as [Hz_ek _].
-                  right. right. right. right. right. exact Hz_ek. }
-            eapply Disjoint_Included_l; [exact Hocc_inner_inc|].
-            unfold U_inner.
-            repeat eapply Union_Disjoint_l.
-            - eapply Disjoint_Included_r; [eapply Setminus_Included|].
-              eapply Disjoint_Included_r.
-              2:{ exact Hdis_x. }
-              intros z Hz. eapply Hsub_done. eapply Setminus_Included. exact Hz.
-            - constructor. intros z Hc.
-              inversion Hc; subst; clear Hc.
-              match goal with
-              | [ HzS2 : Ensembles.In _ S2 z,
-                  HzA : Ensembles.In _ ((S1 \\ S2) \\ [set x1]) z |- _ ] =>
-                  inversion HzA; subst; clear HzA;
-                  match goal with
-                  | [ Hz12 : Ensembles.In _ (S1 \\ S2) z |- _ ] =>
-                      inversion Hz12; subst; clear Hz12;
-                      match goal with
-                      | [ HnotS2 : ~ Ensembles.In _ S2 z |- _ ] =>
-                          exact (HnotS2 HzS2)
-                      end
-                  end
-              end.
-            - eapply Disjoint_Included_r; [eapply Setminus_Included|].
-              eapply Disjoint_Included_r.
-              2:{ exact Hdis_cmap_x. }
-              intros z Hz. eapply Hsub_done. eapply Setminus_Included. exact Hz.
-            - eapply Disjoint_Included_r; [eapply Setminus_Included|].
-              eapply Disjoint_Included_r.
-              + eapply Setminus_Included.
-              + exact Hxs_done_not_S1.
-            - constructor. intros z Hc.
-              inversion Hc; subst; clear Hc.
-              repeat match goal with
-                     | H : Ensembles.In _ (_ \\ _) _ |- _ =>
-                         inversion H; subst; clear H
-                     | H : Ensembles.In _ [set _] _ |- _ =>
-                         inversion H; subst; clear H
-                     end.
-              match goal with
-              | [ Hnotx1 : ~ Ensembles.In _ [set ?y] ?y |- _ ] =>
-                  exact (Hnotx1 (In_singleton _ _))
-              end.
-            - eapply Disjoint_Included_r; [exact HA_inner_sub | exact Hdis_ek]. }
-          assert (Hdis_ek_done :
-                    Disjoint _ (occurs_free e_k_done)
-                             (((S \\ [set x]) \\ S1) \\ FromList xs_done)).
-          { set (U_done :=
-                   FromList vn :|:
-                   (S1 :|:
-                    (S2 :|:
-                     (cmap_vars cmap :|:
-                      (FromList xs_done :|:
-                       ([set x1] :|: occurs_free e_k)))))).
-            assert (Hocc_done_inc : occurs_free e_k_done \subset U_done).
-            { unfold e_k_done, U_done.
-              eapply Included_trans; [eapply occurs_free_ctx_app|].
-              eapply Union_Included.
-              - intros z Hz.
-                specialize (Hctx_e1_inc _ Hz) as Hctxz.
-                inversion Hctxz; subst; clear Hctxz.
-                + inversion H; subst; clear H.
-                  * match goal with
-                    | [ Hz_vn : Ensembles.In _ (FromList vn) z |- _ ] =>
-                        left; exact Hz_vn
-                    end.
-                  * match goal with
-                    | [ Hz_s12 : Ensembles.In _ (S1 \\ S2) z |- _ ] =>
-                        destruct Hz_s12 as [Hz_S1 _];
-                        right; left; exact Hz_S1
-                    end.
-                + match goal with
-                  | [ Hz_cm : Ensembles.In _ (cmap_vars cmap) z |- _ ] =>
-                      right; right; right; left; exact Hz_cm
-                  end.
-              - eapply Included_trans; [eapply Setminus_Included|].
-                unfold e_k_inner in Hdis_ek_inner |- *.
-                set (U_inner :=
-                       FromList vn :|:
-                       (S2 :|:
-                        (cmap_vars cmap :|:
-                         (FromList xs_done :|:
-                          ([set x1] :|: occurs_free e_k)))) ) in *.
-                assert (occurs_free
-                          (C2 |[ Econstr x c_tag (xs_done ++ x1 :: xs) e_k ]|) \subset U_inner).
-                { unfold U_inner.
-                  eapply Included_trans; [eapply occurs_free_ctx_app|].
-                  eapply Union_Included.
-                  - intros z Hz.
-                    specialize (Hctx_rest_inc _ Hz) as Hctxz.
-                    inversion Hctxz; subst; clear Hctxz.
-                    + inversion H; subst; clear H.
-                      * match goal with
-                        | [ Hz_vn : Ensembles.In _ (FromList vn) z |- _ ] =>
-                            left; exact Hz_vn
-                        end.
-                      * match goal with
-                        | [ Hz_s23 : Ensembles.In _ (S2 \\ S3) z |- _ ] =>
-                            destruct Hz_s23 as [Hz_S2 _];
-                            right; left; exact Hz_S2
-                        end.
-                    + match goal with
-                      | [ Hz_cm : Ensembles.In _ (cmap_vars cmap) z |- _ ] =>
-                          right; right; left; exact Hz_cm
-                      end.
-                  - eapply Included_trans; [eapply Setminus_Included|].
-                    rewrite occurs_free_Econstr.
-                    rewrite FromList_app, FromList_cons.
-                    eapply Union_Included.
-                    + eapply Union_Included.
-                      * intros z Hz. right. right. right. left. exact Hz.
-                      * eapply Union_Included.
-                        -- intros z Hz. right. right. right. right. left. exact Hz.
-                        -- intros z Hz.
-                           specialize (Hxs_rest_inc _ Hz) as Hinc.
-                           inversion Hinc; subst; clear Hinc.
-                           { inversion H; subst; clear H.
-                             - match goal with
-                               | [ Hz_vn : Ensembles.In _ (FromList vn) z |- _ ] =>
-                                   left; exact Hz_vn
-                               end.
-                             - match goal with
-                               | [ Hz_s2 : Ensembles.In _ S2 z |- _ ] =>
-                                   right; left; exact Hz_s2
-                               end. }
-                           { match goal with
-                             | [ Hz_cm : Ensembles.In _ (cmap_vars cmap) z |- _ ] =>
-                                 right; right; left; exact Hz_cm
-                             end. }
-                    + intros z Hz.
-                      destruct Hz as [Hz_ek _].
-                      right. right. right. right. right. exact Hz_ek. }
-                intros z Hz.
-                specialize (H _ Hz) as Hinner.
-                unfold U_inner in Hinner.
-                inversion Hinner; subst; clear Hinner.
-                + left. assumption.
-                + match goal with
-                  | Hs2_rest : Ensembles.In _ (_ :|: _) z |- _ =>
-                      inversion Hs2_rest; subst; clear Hs2_rest
-                  end.
-                  * right. right. left. assumption.
-                  * match goal with
-                    | Hcm_rest : Ensembles.In _ (_ :|: _) z |- _ =>
-                        inversion Hcm_rest; subst; clear Hcm_rest
-                    end.
-                    -- right. right. right. left. assumption.
-                    -- match goal with
-                       | Hxs_rest : Ensembles.In _ (_ :|: _) z |- _ =>
-                           inversion Hxs_rest; subst; clear Hxs_rest
-                       end.
-                       ++ right. right. right. right. left. assumption.
-                       ++ match goal with
-                          | Htail : Ensembles.In _ (_ :|: _) z |- _ =>
-                              inversion Htail; subst; clear Htail
-                          end.
-                          ** right. right. right. right. right. left. assumption.
-                          ** right. right. right. right. right. right. assumption. }
-            eapply Disjoint_Included_l; [exact Hocc_done_inc|].
-            unfold U_done.
-            repeat eapply Union_Disjoint_l.
-            - eapply Disjoint_Included_r; [eapply Setminus_Included|].
-              eapply Disjoint_Included_r.
-              + eapply Setminus_Included.
-              + exact Hdis_x.
-            - constructor. intros z Hc.
-              inversion Hc; subst; clear Hc.
-              match goal with
-              | [ HzS1 : Ensembles.In _ S1 z,
-                  HzB : Ensembles.In _ ((S \\ [set x]) \\ S1 \\ FromList xs_done) z |- _ ] =>
-                  inversion HzB; subst; clear HzB;
-                  match goal with
-                  | [ HzS1' : Ensembles.In _ ((S \\ [set x]) \\ S1) z |- _ ] =>
-                      inversion HzS1'; subst; clear HzS1';
-                      match goal with
-                      | [ HnotS1 : ~ Ensembles.In _ S1 z |- _ ] =>
-                          exact (HnotS1 HzS1)
-                      end
-                  end
-              end.
-            - constructor. intros z Hc.
-              inversion Hc; subst; clear Hc.
-              match goal with
-              | [ HzS2 : Ensembles.In _ S2 z,
-                  HzB : Ensembles.In _ ((S \\ [set x]) \\ S1 \\ FromList xs_done) z |- _ ] =>
-                  inversion HzB; subst; clear HzB;
-                  match goal with
-                  | [ HzS1' : Ensembles.In _ ((S \\ [set x]) \\ S1) z |- _ ] =>
-                      inversion HzS1'; subst; clear HzS1';
-                      match goal with
-                      | [ HnotS1 : ~ Ensembles.In _ S1 z |- _ ] =>
-                          exact (HnotS1 (Hsub_e1 _ HzS2))
-                      end
-                  end
-              end.
-            - eapply Disjoint_Included_r; [eapply Setminus_Included|].
-              eapply Disjoint_Included_r.
-              + eapply Setminus_Included.
-              + exact Hdis_cmap_x.
-            - constructor. intros z Hc.
-              inversion Hc; subst; clear Hc.
-              match goal with
-              | [ Hzxs : Ensembles.In _ (FromList xs_done) z,
-                  HzB : Ensembles.In _ ((S \\ [set x]) \\ S1 \\ FromList xs_done) z |- _ ] =>
-                  inversion HzB; subst; clear HzB;
-                  match goal with
-                  | [ Hnotxs : ~ Ensembles.In _ (FromList xs_done) z |- _ ] =>
-                      exact (Hnotxs Hzxs)
-                  end
-              end.
-            - constructor. intros z Hc.
-              inversion Hc as [z0 Hzx1 HzB]; subst.
-              inversion Hzx1; subst; clear Hzx1.
-              destruct Hx1_loc as [Hx1_vn | [Hx1_S1 | Hx1_cm]].
-              + eapply Hdis_x. constructor; [exact Hx1_vn |].
-                eapply Setminus_Included. eapply Setminus_Included.
-                exact HzB.
-              + inversion HzB; subst; clear HzB.
-                match goal with
-                | [ HzS1' : Ensembles.In _ ((S \\ [set x]) \\ S1) ?y |- _ ] =>
-                    inversion HzS1'; subst; clear HzS1';
-                    match goal with
-                    | [ HnotS1 : ~ Ensembles.In _ S1 ?y |- _ ] =>
-                        exact (HnotS1 Hx1_S1)
-                    end
-                end.
-              + eapply Hdis_cmap_x. constructor; [exact Hx1_cm |].
-                eapply Setminus_Included. eapply Setminus_Included.
-                exact HzB.
-            - eapply Disjoint_Included_r; [exact HB_done_sub | exact Hdis_ek]. }
-          (* The argument [e1] runs out of fuel [f1]; the induction hypothesis
-             applies to that evaluation directly. *)
           pose proof (IH (f1, e1) Hlt_e1 rho0 t0 H1) as IHe1.
-          unfold anf_cvt_correct_oot_lower_bound_goal in IHe1.
-          destruct (IHe1 (set_many xs_done vs_done' rho) vn C1 x1 S1 S2
-                         Hwf
-                         Hwfe1
-                         Hcons
-                         Hcmap
-                         Hdis_S1
-                         Hdis_cmap_S1
-                         Henv_done
-                         Hglob_e1
-                         Hcvt_e1
-                         e_k_inner
-                         Hdis_ek_inner
-                         Hns_e1)
-            as [c1' [Hlb1 Hoot1'']].
-          destruct (anf_cvt_correct_exps_oot
-                      rho0 args_done vs0 fs ts rho vn C_done xs_done
-                      (S \\ [set x]) S1 e_k_done vs_done' c1'
-                      H0 Hwf Hwf_done Hcons Hcmap Hdis_x Hdis_cmap_x
-                      Henv Hglob_done Hcvt_done Hrel_done_vals
-                      Hdis_ek_done Hoot1'')
-            as [c0 [Hlb0 Hoot0]].
-          exists c0. split.
-          { cbv [one_i fuel_resource_LambdaBox fuel_exp] in H3.
-            simpl in H3, Hlb0, Hlb1 |- *. lia. }
-          unfold e_k_done, e_k_inner in Hoot0.
-          rewrite Hxs_args.
-          cbn.
-          exact Hoot0.
+          destruct (anf_cvt_block_oot_lower_bound
+                      rho0 args_done e1 args_rest vs0 fs ts f1 rho vnames C_args xs_args x S S'
+                      c_tag e_k H0 IHe1 Hns_e1 Hwf
+                      ltac:(eapply wellformed_tConstruct; exact Hwfe)
+                      Hcons Hcmap Hdis Hdis_cmap Henv
+                      ltac:(eapply global_env_rel_mono; [exact Hglob |];
+                            intros k Hk; eapply kn_deps_list_subset_construct; exact Hk)
+                      Hx_in_S Hcvt_args Hdis_ek)
+            as [c0 [Hlb Hoot0]].
+          exists c0. split; [| exact Hoot0].
+          cbv [one_i fuel_resource_LambdaBox fuel_exp] in H3.
+          simpl in H3, Hlb |- *. lia.
         + (* eval_Case_step *)
           rewrite <- Heqe_cur in Hrel, Hwfe, Hglob, Hdiv, H3 |- *.
           subst r.
@@ -5106,6 +5299,39 @@ Section Divergence.
             cbv [one_i fuel_resource_LambdaBox fuel_exp].
             simpl in Hlb |- *. lia. }
           exact Hoot_tgt.
+        + (* eval_PrimArray_step_OOT: as for a constructor, the block of the
+             default value and the elements *)
+          rewrite <- Heqe_cur in Hrel, Hwfe, Hglob, Hdiv, H3 |- *.
+          apply anf_cvt_rel_prim_array_inv in Hrel as (C_args & xs_args & Hx_in_S & Hcvt_args & ->).
+          rewrite H in Hcvt_args.
+          assert (Hns_e1 : src_not_stuck rho0 e1).
+          { eapply src_not_stuck_prim_array_arg; [exact H | exact H0 | right; exact Hdiv]. }
+          assert (Hsize : EInduction.size e1 < EInduction.size (EAst.tPrim (EPrimitive.prim_array a))).
+          { destruct a as [ad avs]. cbn.
+            pose proof (f_equal (MRList.list_size EInduction.size) H) as Hl.
+            cbn in Hl. rewrite MRList.list_size_app in Hl. cbn in Hl. lia. }
+          assert (Hlt_e1 : div_lt (f1, e1) (f0, e0)).
+          { unfold div_lt, div_measure.
+            destruct (Nat.eq_dec f0 f1) as [Heq_f | Hneq_f].
+            - rewrite Heq_f. cbn in Heqe_cur. subst e0.
+              apply Relation_Operators.right_lex. exact Hsize.
+            - apply Relation_Operators.left_lex.
+              cbv [one_i fuel_resource_LambdaBox fuel_exp] in H3.
+              simpl in H3 |- *. lia. }
+          pose proof (IH (f1, e1) Hlt_e1 rho0 t0 H1) as IHe1.
+          destruct (anf_cvt_block_oot_lower_bound
+                      rho0 args_done e1 args_rest vs0 fs ts f1 rho vnames C_args xs_args x S S'
+                      array_ctor_tag e_k H0 IHe1 Hns_e1 Hwf
+                      ltac:(rewrite <- H; apply (wellformed_tPrim_array Σ) in Hwfe as [_ Hwfe];
+                            exact Hwfe)
+                      Hcons Hcmap Hdis Hdis_cmap Henv
+                      ltac:(eapply global_env_rel_mono; [exact Hglob |];
+                            intros k Hk; eapply kn_deps_prim_array; rewrite H; exact Hk)
+                      Hx_in_S Hcvt_args Hdis_ek)
+            as [c0 [Hlb Hoot0]].
+          exists c0. split; [| exact Hoot0].
+          cbv [one_i fuel_resource_LambdaBox fuel_exp] in H3.
+          simpl in H3, Hlb |- *. lia.
     }
     exact (Hmain (f, e) vs t Hoot_init).
   Qed.

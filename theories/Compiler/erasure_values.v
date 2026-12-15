@@ -15,7 +15,7 @@ From MetaRocq.TemplatePCUIC Require TemplateToPCUIC.
 From MetaRocq.Template Require WcbvEval.
 From MetaRocq.ErasurePlugin Require Import Erasure.
 From MetaRocq.ErasurePlugin Require ETransform ErasureCorrectness.
-From MetaRocq.Erasure.Optimizations Require ELboxOpts.
+From MetaRocq.Erasure.Optimizations Require ELboxOpts EOptimizationsShape.
 From MetaRocq.ErasurePlugin.transforms Require Optimizations.
 From MetaRocq.Erasure Require EReorderCstrs.
 From CertiRocq Require Import metarocq_pipeline pipeline pipeline_correctness
@@ -141,7 +141,14 @@ Section Rel.
       ~ data_value Σ v ->
       template_prim v = None ->
       other t ->
-      vrel v t.
+      vrel v t
+  (* A primitive array: its default value and its elements are related *)
+  | vrel_array u vs def ty def' vs' :
+      vrel def def' ->
+      Forall2 vrel vs vs' ->
+      vrel (Ast.tArray u vs def ty)
+        (EAst.tPrim (EPrimitive.prim_array
+           {| EPrimitive.array_default := def'; EPrimitive.array_value := vs' |})).
 
   (* Induction with the property for the arguments of constructors *)
   Lemma vrel_ind' (P : Ast.term -> EAst.term -> Prop) :
@@ -154,14 +161,22 @@ Section Rel.
     (forall v p, template_prim v = Some p ->
        P v (EAst.tPrim (prim_val_of_primitive_value p))) ->
     (forall v t, ~ data_value Σ v -> template_prim v = None -> other t -> P v t) ->
+    (forall u vs def ty def' vs',
+       vrel def def' -> P def def' -> Forall2 vrel vs vs' -> Forall2 P vs vs' ->
+       P (Ast.tArray u vs def ty)
+         (EAst.tPrim (EPrimitive.prim_array
+            {| EPrimitive.array_default := def'; EPrimitive.array_value := vs' |}))) ->
     forall v t, vrel v t -> P v t.
   Proof.
-    intros hdata hprim hother. fix IH 3.
-    intros v t [ind c u params args ts t' hd ha hargs hf | v' p hp | v' t' hnd hnp ho].
+    intros hdata hprim hother harr. fix IH 3.
+    intros v t [ind c u params args ts t' hd ha hargs hf | v' p hp | v' t' hnd hnp ho
+               | u vs def ty def' vs' hdef hvs].
     - apply (hdata ind c u params args ts t' hd ha hargs); [|exact hf].
       clear -IH hargs. induction hargs as [|a t0 args ts h0 _ IHargs]; constructor; auto.
     - now apply hprim.
     - now apply hother.
+    - apply (harr u vs def ty def' vs' hdef (IH _ _ hdef) hvs).
+      clear -IH hvs. induction hvs as [|a t0 vs ts h0 _ IHvs]; constructor; auto.
   Qed.
 End Rel.
 
@@ -176,9 +191,14 @@ Lemma vrel_step Σ form form' other other' (S : EAst.term -> EAst.term -> Prop) 
   (forall p t', S (EAst.tPrim (prim_val_of_primitive_value p)) t' ->
      t' = EAst.tPrim (prim_val_of_primitive_value p)) ->
   (forall t t', other t -> S t t' -> other' t') ->
+  (forall d vs t', S (EAst.tPrim (EPrimitive.prim_array
+                     {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) t' ->
+     exists d' vs', t' = EAst.tPrim (EPrimitive.prim_array
+                     {| EPrimitive.array_default := d'; EPrimitive.array_value := vs' |}) /\
+       S d d' /\ Forall2 S vs vs') ->
   forall v t, vrel Σ form other v t -> forall t', S t t' -> vrel Σ form' other' v t'.
 Proof.
-  intros hdata hprim hother.
+  intros hdata hprim hother harr.
   apply (vrel_ind' Σ form other (fun v t => forall t', S t t' -> vrel Σ form' other' v t')).
   - intros ind c u params args ts t hd ha hargs IH hf t' hs.
     have hlen := Forall2_length hargs.
@@ -188,6 +208,10 @@ Proof.
       inversion hts; subst; constructor; auto.
   - intros v p hp t' hs. rewrite (hprim p t' hs). now apply vrel_prim.
   - intros v t hnd hnp ho t' hs. apply vrel_other; try assumption. exact (hother t t' ho hs).
+  - intros u vs def ty def' vs' _ IHd _ IHvs t' hs.
+    destruct (harr def' vs' t' hs) as (d'' & vs'' & -> & hd & hvs).
+    apply vrel_array; [now apply IHd|].
+    clear -IHvs hvs. induction IHvs in vs'', hvs |- *; inversion hvs; subst; constructor; auto.
 Qed.
 
 (* A step that is a function *)
@@ -199,20 +223,24 @@ Lemma vrel_step_fun Σ form form' ok ok' (f : EAst.term -> EAst.term) :
   (forall p, f (EAst.tPrim (prim_val_of_primitive_value p)) =
              EAst.tPrim (prim_val_of_primitive_value p)) ->
   (forall t, ok t -> ok' (f t)) ->
+  (forall d vs, f (EAst.tPrim (EPrimitive.prim_array
+                  {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) =
+     EAst.tPrim (EPrimitive.prim_array
+       {| EPrimitive.array_default := f d; EPrimitive.array_value := map f vs |})) ->
   forall v t, vrel Σ form ok v t -> vrel Σ form' ok' v (f t).
 Proof.
-  intros hdata hprim hother v t h.
-  apply (vrel_step Σ form form' ok ok' (fun t t' => t' = f t)) with t; [| | |exact h|reflexivity].
+  intros hdata hprim hother harr v t h.
+  apply (vrel_step Σ form form' ok ok' (fun t t' => t' = f t)) with t;
+    [| | | |exact h|reflexivity].
   - intros ind c params ts t0 t' hd ha hf ->. exists (map f ts). split; [now apply hdata|].
     clear. induction ts; constructor; auto.
   - intros p t' ->. apply hprim.
   - intros t0 t' ho ->. now apply hother.
+  - intros d vs t' ->. rewrite harr. do 2 eexists. split; [reflexivity|].
+    split; [reflexivity|]. clear. induction vs; constructor; auto.
 Qed.
 
 (** ** The representations of the passes *)
-
-Definition is_array (p : EPrimitive.prim_val EAst.term) : Prop :=
-  match p.π1 with Primitive.primArray => True | _ => False end.
 
 Section Stages.
   Context (Σ0 : Ast.Env.global_env).
@@ -246,8 +274,8 @@ Section Stages.
     (ind_arities Σ0 ind <> [1] /\ t = EAst.tConstruct ind c ts).
 End Stages.
 
-(* The other values right after erasure: boxes, functions, coinductive values, constructors
-   applied to fewer arguments than they take, and primitive arrays *)
+(* The other values right after erasure: boxes, functions, coinductive values and constructors
+   applied to fewer arguments than they take *)
 Inductive other_erased (Σe : EAst.global_declarations) : EAst.term -> Prop :=
 | oe_box : other_erased Σe EAst.tBox
 | oe_lambda na b : other_erased Σe (EAst.tLambda na b)
@@ -257,8 +285,7 @@ Inductive other_erased (Σe : EAst.global_declarations) : EAst.term -> Prop :=
     EGlobalEnv.is_coind Σe (inductive_mind ind) \/
     (forall p a, EGlobalEnv.lookup_constructor_pars_args Σe ind c = Some (p, a) ->
        #|args| < p + a) ->
-    other_erased Σe (EAst.mkApps (EAst.tConstruct ind c []) args)
-| oe_array p : is_array p -> other_erased Σe (EAst.tPrim p).
+    other_erased Σe (EAst.mkApps (EAst.tConstruct ind c []) args).
 
 (* A term whose head satisfies [ok] *)
 Definition headed (ok : EAst.term -> Prop) (t : EAst.term) : Prop :=
@@ -269,7 +296,6 @@ Definition head_coind (Σe : EAst.global_declarations) (h : EAst.term) : Prop :=
   match h with
   | EAst.tBox | EAst.tLambda _ _ | EAst.tFix _ _ | EAst.tCoFix _ _ => True
   | EAst.tConstruct ind _ _ => EGlobalEnv.is_coind Σe (inductive_mind ind)
-  | EAst.tPrim p => is_array p
   | _ => False
   end.
 
@@ -277,7 +303,6 @@ Definition head_coind (Σe : EAst.global_declarations) (h : EAst.term) : Prop :=
 Definition head_lazy (h : EAst.term) : Prop :=
   match h with
   | EAst.tBox | EAst.tLambda _ _ | EAst.tFix _ _ | EAst.tLazy _ => True
-  | EAst.tPrim p => is_array p
   | _ => False
   end.
 
@@ -285,7 +310,6 @@ Definition head_lazy (h : EAst.term) : Prop :=
 Definition head_box (h : EAst.term) : Prop :=
   match h with
   | EAst.tBox | EAst.tLambda _ _ | EAst.tFix _ _ => True
-  | EAst.tPrim p => is_array p
   | _ => False
   end.
 
@@ -293,7 +317,6 @@ Definition head_box (h : EAst.term) : Prop :=
 Definition head_fun (h : EAst.term) : Prop :=
   match h with
   | EAst.tLambda _ _ | EAst.tFix _ _ => True
-  | EAst.tPrim p => is_array p
   | _ => False
   end.
 
@@ -748,17 +771,6 @@ Section EraseStep.
     intros ht hf hv. rewrite (ht _ hf) in hv |- *. rewrite (evalue_box _ _ hv). constructor.
   Qed.
 
-  Lemma other_array p f' L' :
-    match p.π1 with Primitive.primArray => True | _ => False end ->
-    Extract.erases ΣP [] (PCUICAst.tPrim p) f' ->
-    evalue (EAst.mkApps f' L') -> other_erased Σe (EAst.mkApps f' L').
-  Proof.
-    intros ha hf hv. inversion hf as [| | | | | | | | | | | | p0 p' hp| t hise]; subst.
-    - rewrite (evalue_prim _ _ _ hv). constructor.
-      destruct hp as [t m m' _]. exact ha.
-    - rewrite (evalue_box _ _ hv). constructor.
-  Qed.
-
   Lemma erase_prim_inv (p : PCUICPrimitive.prim_val PCUICAst.term) ve :
     Extract.erases ΣP [] (PCUICAst.tPrim p) ve ->
     exists p', ve = EAst.tPrim p' /\ Extract.erase_prim_val (Extract.erases ΣP []) p p'.
@@ -780,6 +792,23 @@ Section EraseStep.
     cbn. intros hf. destruct (erase_prim_inv _ _ hf) as (p' & -> & hp).
     depelim hp. match goal with h : Extract.erase_prim_model _ _ _ |- _ => depelim h end.
     exact (vrel_prim _ _ _ (Ast.tFloat f) (existT _ AstCommon.primFloat f) eq_refl).
+  Qed.
+
+  (* A primitive array: its default value and its elements are erased *)
+  Lemma erase_array u vs def ty ve :
+    (forall ve, Extract.erases ΣP [] (tr def) ve -> evalue ve -> vrelE def ve) ->
+    Forall (fun a => forall ve, Extract.erases ΣP [] (tr a) ve -> evalue ve -> vrelE a ve) vs ->
+    Extract.erases ΣP [] (tr (Ast.tArray u vs def ty)) ve -> evalue ve ->
+    vrelE (Ast.tArray u vs def ty) ve.
+  Proof.
+    intros IHd IHvs hf hv. cbn in hf.
+    destruct (erase_prim_inv _ _ hf) as (p' & -> & hp).
+    depelim hp. match goal with h : Extract.erase_prim_model _ _ _ |- _ => depelim h end.
+    destruct (EOptimizationsShape.value_prim_array_inv _ _ _ hv) as [hvd hvs].
+    apply vrel_array; [now apply IHd|].
+    apply vrel_args; [exact IHvs| |exact hvs].
+    match goal with h : All2 _ _ ev |- _ => apply All2_Forall2 in h; cbn in h end.
+    match goal with h : Forall2 _ (map _ (map _ vs)) _ |- _ => rewrite map_map in h; exact h end.
   Qed.
 
   Theorem erase_value v0 : WcbvEval.value Σ0 v0 ->
@@ -810,10 +839,8 @@ Section EraseStep.
         cbn. intros f' L'. apply other_cofix.
       + intros hf _. exact (erase_int i ve hf).
       + intros hf _. exact (erase_float f ve hf).
-    - intros u v def ty _ _ _ _ ve.
-      apply (erase_other _ (tr (Ast.tArray u v def ty)) []);
-        [apply (not_data_value _ _ []); reflexivity|reflexivity|reflexivity|].
-      cbn. intros f' L'. apply other_array. exact I.
+    - intros u v def ty _ IHv _ IHd ve.
+      apply erase_array; [exact IHd|now apply All_Forall].
     - intros f args hh hne _ IH ve.
       have hnapp := WcbvEval.value_head_nApp Σ0 hh.
       destruct hh as [ind c u mdecl idecl cdecl _ _|mfix idx|ind u|mfix idx rarg fn _ _].
@@ -1023,7 +1050,7 @@ Section EtaStep.
   Lemma eta_other t t' : other_erased Σe t -> eta_S t t' -> headed (head_coind Σe') t'.
   Proof.
     intros ho (hR & [hv] & heta).
-    destruct ho as [| na b | mfix idx args | mfix idx args | ind c args hc | p ha].
+    destruct ho as [| na b | mfix idx args | mfix idx args | ind c args hc].
     - apply EEtaExpandSim.R_inv_s in hR; [|reflexivity|reflexivity]. depelim hR.
       exists EAst.tBox, []. split; [reflexivity|exact I].
     - apply EEtaExpandSim.R_inv_s in hR; [|reflexivity|reflexivity]. depelim hR.
@@ -1048,16 +1075,31 @@ Section EtaStep.
           specialize (hlt p a eq_refl). apply Nat.leb_le in happ.
           have := Forall2_length (proj1 (EEtaExpandSim.Rl_Forall2 _ _ _ _ _) hargs). lia.
       + rewrite (evalue_lambda _ _ _ _ hv). eexists _, []. split; [reflexivity|exact I].
-    - apply EEtaExpandSim.R_inv_s in hR; [|reflexivity|reflexivity].
-      depelim hR; cbn in ha; try contradiction.
-      eexists _, []. split; [reflexivity|exact I].
+  Qed.
+
+  Lemma eta_array d vs t' :
+    eta_S (EAst.tPrim (EPrimitive.prim_array
+             {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) t' ->
+    exists d' vs', t' = EAst.tPrim (EPrimitive.prim_array
+                     {| EPrimitive.array_default := d'; EPrimitive.array_value := vs' |}) /\
+      eta_S d d' /\ Forall2 eta_S vs vs'.
+  Proof.
+    intros (hR & [hv] & heta).
+    apply EEtaExpandSim.R_inv_s in hR; [|reflexivity|reflexivity]. depelim hR.
+    destruct (EOptimizationsShape.value_prim_array_inv _ _ _ hv) as [hvd hvs].
+    simp isEtaExp in heta; cbn in heta. move/andP: heta => [hed hevs].
+    do 2 eexists. split; [reflexivity|]. split.
+    - split; [assumption|split; [now sq|exact hed]].
+    - apply eta_args; [|exact hvs|exact hevs].
+      now apply EEtaExpandSim.Rl_Forall2.
   Qed.
 
   Lemma eta_value_step v0 ve ve' :
     vrel Σ0 (form_pars Σ0 Σe) (other_erased Σe) v0 ve -> eta_S ve ve' ->
     vrel Σ0 (form_pars Σ0 Σe') (headed (head_coind Σe')) v0 ve'.
   Proof.
-    intros h hs. exact (vrel_step _ _ _ _ _ eta_S eta_data eta_prim eta_other v0 ve h ve' hs).
+    intros h hs.
+    exact (vrel_step _ _ _ _ _ eta_S eta_data eta_prim eta_other eta_array v0 ve h ve' hs).
   Qed.
 End EtaStep.
 
@@ -1071,11 +1113,13 @@ Lemma vrel_mono Σ form form' other other' :
   forall v t, vrel Σ form other v t -> vrel Σ form' other' v t.
 Proof.
   intros hf ho v t h.
-  apply (vrel_step Σ form form' other other' eq) with t; [| | |exact h|reflexivity].
+  apply (vrel_step Σ form form' other other' eq) with t; [| | | |exact h|reflexivity].
   - intros ind c params ts t0 t' hd ha hfm <-. exists ts. split; [now apply hf|].
     clear. induction ts; constructor; auto.
   - intros p t' <-. reflexivity.
   - intros t0 t' ho0 <-. now apply ho.
+  - intros d vs t' <-. do 2 eexists. split; [reflexivity|]. split; [reflexivity|].
+    clear. induction vs; constructor; auto.
 Qed.
 
 Lemma lookup_constructor_pars Σe ind c mdecl idecl cdecl :
@@ -1171,7 +1215,6 @@ Section Strip.
     3:{ destruct (EGlobalEnv.lookup_inductive_pars Σd (inductive_mind ind));
         (eexists _, _; split; [reflexivity|]); cbn; rewrite ERemoveParams.is_coind_strip //. }
     all: eexists _, _; split; [reflexivity|]; simp strip; cbn; trivial.
-    destruct prim as [? []]; cbn in hh |- *; trivial.
   Qed.
 
   Lemma strip_prim p : strip (EAst.tPrim (prim_val_of_primitive_value p)) =
@@ -1186,6 +1229,8 @@ Section Strip.
     - intros ind c params ts t _ _. apply strip_data.
     - exact strip_prim.
     - exact strip_head.
+    - intros d vs. rewrite ERemoveParams.strip_equation_1 ERemoveParams.strip_clause_1_equation_14
+        EPrimitive.map_primIn_spec. reflexivity.
   Qed.
 End Strip.
 
@@ -1197,13 +1242,18 @@ Lemma app_step_fun Σ0 Σ Σ' (f : EAst.term -> EAst.term) v0 v :
   (forall p, f (EAst.tPrim (prim_val_of_primitive_value p)) =
              EAst.tPrim (prim_val_of_primitive_value p)) ->
   (forall h, head_coind Σ h -> head_coind Σ' (f h)) ->
+  (forall d vs, f (EAst.tPrim (EPrimitive.prim_array
+                  {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) =
+     EAst.tPrim (EPrimitive.prim_array
+       {| EPrimitive.array_default := f d; EPrimitive.array_value := map f vs |})) ->
   vrel Σ0 (form_app Σ0 Σ) (headed (head_coind Σ)) v0 v ->
   vrel Σ0 (form_app Σ0 Σ') (headed (head_coind Σ')) v0 (f v).
 Proof.
-  intros he hmk hc hp hh. apply vrel_step_fun.
+  intros he hmk hc hp hh ha. apply vrel_step_fun.
   - intros ind c params ts t _ _. apply form_app_fun; [exact he|]. intros ts'. rewrite hmk hc //.
   - exact hp.
   - apply headed_fun; [intros h l _; apply hmk|exact hh].
+  - exact ha.
 Qed.
 
 Lemma block_step_fun Σ0 Σ Σ' (f : EAst.term -> EAst.term) v0 v :
@@ -1213,13 +1263,18 @@ Lemma block_step_fun Σ0 Σ Σ' (f : EAst.term -> EAst.term) v0 v :
   (forall p, f (EAst.tPrim (prim_val_of_primitive_value p)) =
              EAst.tPrim (prim_val_of_primitive_value p)) ->
   (forall h, head_coind Σ h -> head_coind Σ' (f h)) ->
+  (forall d vs, f (EAst.tPrim (EPrimitive.prim_array
+                  {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) =
+     EAst.tPrim (EPrimitive.prim_array
+       {| EPrimitive.array_default := f d; EPrimitive.array_value := map f vs |})) ->
   vrel Σ0 (form_block Σ0 Σ) (headed (head_coind Σ)) v0 v ->
   vrel Σ0 (form_block Σ0 Σ') (headed (head_coind Σ')) v0 (f v).
 Proof.
-  intros he hmk hc hp hh. apply vrel_step_fun.
+  intros he hmk hc hp hh ha. apply vrel_step_fun.
   - intros ind c params ts t _ _. apply form_block_fun; [exact he|apply hc].
   - exact hp.
   - apply headed_fun; [intros h l _; apply hmk|exact hh].
+  - exact ha.
 Qed.
 
 Lemma unboxed_step_fun Σ0 (ok ok' : EAst.term -> Prop) (f : EAst.term -> EAst.term) v0 v :
@@ -1228,12 +1283,17 @@ Lemma unboxed_step_fun Σ0 (ok ok' : EAst.term -> Prop) (f : EAst.term -> EAst.t
   (forall p, f (EAst.tPrim (prim_val_of_primitive_value p)) =
              EAst.tPrim (prim_val_of_primitive_value p)) ->
   (forall h, ok h -> ok' (f h)) ->
+  (forall d vs, f (EAst.tPrim (EPrimitive.prim_array
+                  {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) =
+     EAst.tPrim (EPrimitive.prim_array
+       {| EPrimitive.array_default := f d; EPrimitive.array_value := map f vs |})) ->
   vrel Σ0 (form_unboxed Σ0) (headed ok) v0 v -> vrel Σ0 (form_unboxed Σ0) (headed ok') v0 (f v).
 Proof.
-  intros hmk hc hp hh. apply vrel_step_fun.
+  intros hmk hc hp hh ha. apply vrel_step_fun.
   - intros ind c params ts t _ _. apply form_unboxed_fun, hc.
   - exact hp.
   - apply headed_fun; [intros h l _; apply hmk|exact hh].
+  - exact ha.
 Qed.
 
 (** *** Removal of the matches on boxes, inlining of projections and of constants *)
@@ -1263,7 +1323,7 @@ Proof.
   - intros h hh. destruct h as [| | | | | | | |ind n block_args| | | | |prim| |]; cbn in hh |- *;
       try contradiction; trivial.
     + rewrite (is_coind_same _ _ _ he). exact hh.
-    + destruct prim as [? []]; cbn in hh |- *; trivial.
+  - intros d vs. reflexivity.
 Qed.
 
 Lemma env_same_optimize {efl : EEnvFlags} (Σ : EEnvMap.GlobalContextMap.t) :
@@ -1291,7 +1351,7 @@ Proof.
   - intros h hh. destruct h as [| | | | | | | |ind n block_args| | | | |prim| |]; cbn in hh |- *;
       try contradiction; trivial.
     + rewrite (is_coind_same _ _ _ he). exact hh.
-    + destruct prim as [? []]; cbn in hh |- *; trivial.
+  - intros d vs. reflexivity.
 Qed.
 
 Lemma inline_step Σ0 Σ Σ' inls v0 v :
@@ -1306,7 +1366,7 @@ Proof.
   - intros h hh. destruct h as [| | | | | | | |ind n block_args| | | | |prim| |]; cbn in hh |- *;
       try contradiction; trivial.
     + rewrite (is_coind_same _ _ _ he). exact hh.
-    + destruct prim as [? []]; cbn in hh |- *; trivial.
+  - intros d vs. reflexivity.
 Qed.
 
 (* After unboxing *)
@@ -1320,7 +1380,7 @@ Proof.
   - intros [[] p]; reflexivity.
   - intros h hh. destruct h as [| | | | | | | |ind n block_args| | | | |prim| |]; cbn in hh |- *;
       try contradiction; trivial.
-    destruct prim as [? []]; cbn in hh |- *; trivial.
+  - intros d vs. reflexivity.
 Qed.
 
 (** *** Constructors as blocks *)
@@ -1370,7 +1430,6 @@ Section Blocks.
           eexists _, _. split; [reflexivity|exact hco].
         - exists (EAst.tConstruct ind n (map tb args)), []. split; [reflexivity|exact hco]. }
     all: eexists _, _; split; [reflexivity|]; simp transform_blocks; cbn; trivial.
-    destruct prim as [? []]; cbn in hh |- *; trivial.
   Qed.
 
   Lemma blocks_prim p : tb (EAst.tPrim (prim_val_of_primitive_value p)) =
@@ -1385,7 +1444,10 @@ Section Blocks.
     - intros ind c params ts t _ hnth. now apply blocks_data.
     - exact blocks_prim.
     - exact blocks_head.
-  Qed.
+    - intros d vs. rewrite EConstructorsAsBlocks.transform_blocks_equation_1
+        EConstructorsAsBlocks.transform_blocks_clause_1_equation_14 EPrimitive.map_primIn_spec.
+      reflexivity.
+Qed.
 End Blocks.
 
 (** *** Unboxing *)
@@ -1449,7 +1511,6 @@ Section Unbox.
   Proof.
     destruct h as [| | | | | | | |ind n block_args| | | | |prim| |]; cbn; try contradiction;
       simp unbox; cbn; trivial.
-    destruct prim as [? []]; cbn; trivial.
   Qed.
 
   Lemma unbox_prim p : ub (EAst.tPrim (prim_val_of_primitive_value p)) =
@@ -1464,7 +1525,8 @@ Section Unbox.
     - intros ind c params ts t _ hnth. now apply unbox_data.
     - exact unbox_prim.
     - apply headed_fun; [intros h l _; apply EUnboxing.unbox_mkApps|exact unbox_head].
-  Qed.
+      - intros d vs. simp unbox. reflexivity.
+Qed.
 End Unbox.
 
 (** *** Coinductive types to lazy inductive types *)
@@ -1522,8 +1584,6 @@ Section Coind.
     intros hh hr. destruct h as [| | | | | | | |ind n block_args| | | | |prim| |];
       cbn in hh; try contradiction; depelim hr; try cofix_app_absurd; try congruence.
     all: try (eexists _, []; split; [reflexivity|exact I]).
-    match goal with h : EPrimitive.prim_rel _ _ _ |- _ => depelim h end; cbn in hh; try contradiction.
-    eexists _, []. split; [reflexivity|exact I].
   Qed.
 
   Lemma coind_head t t' : headed (head_coind Σ) t -> ∥ crel t t' ∥ -> headed head_lazy t'.
@@ -1539,6 +1599,21 @@ Section Coind.
         eexists _, []. split; [reflexivity|apply wrap_lazy_head].
   Qed.
 
+  Lemma coind_array d vs t' :
+    ∥ crel (EAst.tPrim (EPrimitive.prim_array
+             {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) t' ∥ ->
+    exists d' vs', t' = (EAst.tPrim (EPrimitive.prim_array
+             {| EPrimitive.array_default := d'; EPrimitive.array_value := vs' |})) /\
+      ∥ crel d d' ∥ /\ Forall2 (fun a b => ∥ crel a b ∥) vs vs'.
+  Proof.
+    intros [h]. depelim h; try cofix_app_absurd.
+    match goal with h : EPrimitive.prim_rel _ _ _ |- _ => depelim h end.
+    match goal with a' : EPrimitive.array_model _ |- _ => destruct a' as [d' vs'] end; cbn in *.
+    do 2 eexists. split; [reflexivity|]. split; [now sq|].
+    match goal with a : All2 _ _ _ |- _ => clear -a; induction a end;
+      constructor; [now sq|assumption].
+  Qed.
+
   Lemma coind_step v0 v v' :
     vrel Σ0 (form_block Σ0 Σ) (headed (head_coind Σ)) v0 v -> ∥ crel v v' ∥ ->
     vrel Σ0 (form_block Σ0 Σ') (headed head_lazy) v0 v'.
@@ -1546,7 +1621,7 @@ Section Coind.
     intros h hr.
     exact (vrel_step _ _ _ _ _ (fun t t' => ∥ crel t t' ∥)
       (fun ind c params ts t t' _ _ => coind_data ind c params ts t t') coind_prim coind_head
-      v0 v h v' hr).
+      coind_array v0 v h v' hr).
   Qed.
 End Coind.
 
@@ -1580,12 +1655,24 @@ Section Force.
     - destruct h as [| | | | | | | |ind n block_args| | | | |prim| |]; cbn in hh;
         try contradiction; depelim hr.
       all: try (eexists _, []; split; [reflexivity|exact I]).
-      match goal with h : EPrimitive.prim_rel _ _ _ |- _ => depelim h end; cbn in hh;
-        try contradiction.
-      eexists _, []. split; [reflexivity|exact I].
     - rewrite EAstUtils.mkApps_app in hr. cbn in hr. depelim hr.
       destruct (IH _ hr1) as (h' & args' & -> & hh').
       exists h', (args' ++ [a']). rewrite EAstUtils.mkApps_app. split; [reflexivity|exact hh'].
+  Qed.
+
+  Lemma force_array d vs t' :
+    ∥ frel (EAst.tPrim (EPrimitive.prim_array
+             {| EPrimitive.array_default := d; EPrimitive.array_value := vs |})) t' ∥ ->
+    exists d' vs', t' = (EAst.tPrim (EPrimitive.prim_array
+             {| EPrimitive.array_default := d'; EPrimitive.array_value := vs' |})) /\
+      ∥ frel d d' ∥ /\ Forall2 (fun a b => ∥ frel a b ∥) vs vs'.
+  Proof.
+    intros [h]. depelim h.
+    match goal with h : EPrimitive.prim_rel _ _ _ |- _ => depelim h end.
+    match goal with a' : EPrimitive.array_model _ |- _ => destruct a' as [d' vs'] end; cbn in *.
+    do 2 eexists. split; [reflexivity|]. split; [now sq|].
+    match goal with a : All2 _ _ _ |- _ => clear -a; induction a end;
+      constructor; [now sq|assumption].
   Qed.
 
   Lemma force_step v0 v v' :
@@ -1595,7 +1682,7 @@ Section Force.
     intros h hr.
     exact (vrel_step _ _ _ _ _ (fun t t' => ∥ frel t t' ∥)
       (fun ind c params ts t t' _ _ => force_data ind c params ts t t') force_prim force_head
-      v0 v h v' hr).
+      force_array v0 v h v' hr).
   Qed.
 End Force.
 
@@ -1611,7 +1698,7 @@ Proof.
   - intros [[] p]; reflexivity.
   - intros h hh. destruct h as [| | | | | | | |ind n block_args| | | | |prim| |]; cbn in hh |- *;
       try contradiction; trivial.
-    destruct prim as [? []]; cbn in hh |- *; trivial.
+  - intros d vs. simp consts_to_values. reflexivity.
 Qed.
 
 Lemma implement_lazy_force_step Σ0 v0 v :
@@ -1624,7 +1711,7 @@ Proof.
   - intros [[] p]; simp implement_lazy_force; reflexivity.
   - intros h hh. destruct h as [| | | | | | | |ind n block_args| | | | |prim| |]; cbn in hh;
       try contradiction; simp implement_lazy_force; cbn; trivial.
-    destruct prim as [? []]; cbn in hh |- *; trivial.
+  - intros d vs. simp implement_lazy_force. rewrite ?map_InP_spec //.
 Qed.
 
 Lemma implement_box_step Σ0 v0 v :
@@ -1637,7 +1724,7 @@ Proof.
   - intros [[] p]; simp implement_box; reflexivity.
   - intros h hh. destruct h as [| | | | | | | |ind n block_args| | | | |prim| |]; cbn in hh;
       try contradiction; simp implement_box; cbn; trivial.
-    destruct prim as [? []]; cbn in hh |- *; trivial.
+  - intros d vs. simp implement_box. rewrite ?map_InP_spec //.
 Qed.
 
 (** *** β-reduction *)
@@ -1665,7 +1752,7 @@ Lemma betared_step Σ0 Σ Σ' v0 v v' :
 Proof.
   intros h hv.
   apply (vrel_step Σ0 (form_unboxed Σ0) _ (headed head_lazy) _ (ESpecRel.Gv Σ Σ')) with v;
-    [| | |exact h|exact hv].
+    [| | | |exact h|exact hv].
   - intros ind c params ts t t' _ _ [[ha ->]|[ha ->]] hs.
     + exists [t']. split; [left; split; [exact ha|reflexivity]|]. now constructor.
     + inversion hs; subst. exists args'. split; [right; split; [exact ha|reflexivity]|assumption].
@@ -1675,6 +1762,7 @@ Proof.
       [|destruct h0; cbn in hh |- *; easy].
     exists h', args'. split; [reflexivity|].
     destruct h0; cbn in hh; try contradiction; inversion hh'; subst; cbn; trivial.
+  - intros d vs t' hs. depelim hs. do 2 eexists. split; [reflexivity|]. now split.
 Qed.
 
 (* The specialization of instances: a chain of [Gv] steps *)
@@ -1697,7 +1785,7 @@ Lemma vshape_step Σ0 v0 v v' :
 Proof.
   intros h hv.
   apply (vrel_step Σ0 (form_unboxed Σ0) _ (headed head_lazy) _ EOptimizationsShape.vshape) with v;
-    [| | |exact h|exact hv].
+    [| | | |exact h|exact hv].
   - intros ind c params ts t t' _ _ [[ha ->]|[ha ->]] hs.
     + exists [t']. split; [left; split; [exact ha|reflexivity]|]. now constructor.
     + inversion hs; subst.
@@ -1724,8 +1812,15 @@ Proof.
       split; [now rewrite EAstUtils.mkApps_head_spine|].
       destruct h0; cbn in hh; try contradiction; destruct (EAstUtils.head t'); cbn in hk |- *;
         try discriminate; trivial.
-      all: repeat match goal with p : EPrimitive.prim_val _ |- _ => destruct p as [[] ?] end;
-        cbn in *; easy.
+    + match goal with E : EAst.tPrim _ = EAst.mkApps h0 args |- _ =>
+        have E' := f_equal EAstUtils.head (eq_sym E) end.
+      rewrite EAstUtils.head_mkApps_nApp // in E'. cbn in E'. subst h0. contradiction.
+  - intros d vs t' hs. depelim hs.
+    + do 2 eexists. split; [reflexivity|]. split; [apply EOptimizationsShape.vshape_refl|].
+      clear. induction vs; constructor; [apply EOptimizationsShape.vshape_refl|assumption].
+    + match goal with H : context [EOptimizationsShape.same_head_kind] |- _ =>
+        cbn in H; destruct (EAstUtils.head t'); discriminate H end.
+    + do 2 eexists. split; [reflexivity|]. now split.
 Qed.
 
 (** ** The reordering of constructors *)
@@ -1849,8 +1944,7 @@ Proof.
   exists (EReorderCstrs.reorder m h), (map (EReorderCstrs.reorder m) args).
   split; [exact (EReorderCstrs.optimize_mkApps m h args)|].
   destruct h => //=; cbn in hh |- *.
-  - by rewrite EReorderCstrs.is_coind_reorder.
-  - by destruct prim as [? []].
+  by rewrite EReorderCstrs.is_coind_reorder.
 Qed.
 
 (* The step of the reordering of constructors *)
@@ -1890,6 +1984,8 @@ Proof.
     + move=> h. exact (hnd (data_value_reorder _ _ _ hwt h)).
     + by rewrite template_prim_reorder.
     + exact (headed_coind_reorder m Σe t ho).
+  - intros u vs def ty def' vs' _ IHd _ IHvs. cbn.
+    apply vrel_array; [exact IHd|]. clear -IHvs. induction IHvs; constructor; auto.
 Qed.
 
 (** ** The passes on programs *)

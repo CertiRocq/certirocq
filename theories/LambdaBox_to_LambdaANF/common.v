@@ -146,6 +146,19 @@ Proof. intros Hk. eapply (kn_deps_case_br _ _ _ _ (lnames, e)); [now left | exac
 Definition kn_deps_list (es : list EAst.term) : kername -> Prop :=
   fun k => Exists (fun e => KernameSet.In k (term_global_deps e)) es.
 
+(** The dependencies of the default value and of the elements of an array
+    literal are dependencies of the literal. *)
+Lemma kn_deps_prim_array (a : array_model EAst.term) k :
+  kn_deps_list (array_default a :: array_value a) k ->
+  kn_deps (EAst.tPrim (prim_array a)) k.
+Proof.
+  intros Hk. unfold kn_deps. cbn [term_global_deps].
+  destruct a as [d vs]. unfold prim_array. rewrite prim_global_deps_equation_4. cbn.
+  inv Hk.
+  - apply fold_left_union_In. assumption.
+  - apply Exists_fold_left_union. assumption.
+Qed.
+
 (** Kernames referenced by any body in a mutual fixpoint. *)
 Definition kn_deps_mfix (mfix : list (EAst.def EAst.term)) : kername -> Prop :=
   fun k => Exists (fun d => KernameSet.In k (term_global_deps d.(EAst.dbody))) mfix.
@@ -286,9 +299,51 @@ Definition trans_prim_val {T} (p : EPrimitive.prim_val T) : option primitive_val
   | primArrayModel _ => None
   end.
 
+(** The primitive value [p] of CertiRocq (an integer, a float or a string), as a primitive
+    value of MetaRocq, whose arrays contain elements of type [T] *)
+Definition prim_of_primitive_value {T : Set} (p : primitive_value) : EPrimitive.prim_val T :=
+  match p with
+  | existT t v =>
+    match t return AstCommon.prim_value t -> EPrimitive.prim_val T with
+    | AstCommon.primInt => fun i => EPrimitive.prim_int i
+    | AstCommon.primFloat => fun f => EPrimitive.prim_float f
+    | AstCommon.primString => fun s => EPrimitive.prim_string s
+    end v
+  end.
+
+Lemma trans_prim_of_primitive_value {T : Set} (p : primitive_value) :
+  trans_prim_val (@prim_of_primitive_value T p) = Some p.
+Proof. now destruct p as [[] ?]. Qed.
+
+Lemma map_prim_of_primitive_value {T U : Set} (f : T -> U) (p : primitive_value) :
+  EPrimitive.map_prim f (prim_of_primitive_value p) = prim_of_primitive_value p.
+Proof. now destruct p as [[] ?]. Qed.
+
+Lemma prim_of_primitive_value_inj {T : Set} (p p' : primitive_value) :
+  @prim_of_primitive_value T p = prim_of_primitive_value p' -> p = p'.
+Proof.
+  intros h. apply (f_equal trans_prim_val) in h.
+  rewrite !trans_prim_of_primitive_value in h. congruence.
+Qed.
+
+
+Lemma prim_array_inj {T : Set} (a a' : array_model T) :
+  prim_array a = prim_array a' -> a = a'.
+Proof.
+  intros h.
+  apply (f_equal (fun p : prim_val T =>
+                    match p with
+                    | existT _ m => match m with primArrayModel a => Some a | _ => None end
+                    end)) in h.
+  cbn in h. congruence.
+Qed.
+
+Lemma prim_array_neq_prim_of_primitive_value {T : Set} (a : array_model T) p :
+  prim_array a <> prim_of_primitive_value p.
+Proof. now destruct p as [[] ?]. Qed.
 
 (** The induction hypotheses on an array literal, from [primProp] *)
-Definition primProp_array_inv {P : EAst.term -> Type} {a : array_model EAst.term}
+Definition primProp_array_inv {T : Set} {P : T -> Type} {a : array_model T}
   (h : primProp P (existT _ Primitive.primArray (primArrayModel a)))
   : P (array_default a) * All P (array_value a) :=
   match h in primProp _ p
