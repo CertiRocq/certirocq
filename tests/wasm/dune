@@ -33,3 +33,16 @@
  (action
   (system
    "rocq c -quiet -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q . CertiRocq.Tests uint63_unit_tests.v && node js/run_uint63_unit_tests.js")))
+
+; CertiRocq Compile Wasm writes its file under --build-dir (#279)
+(rule
+ (alias runtest)
+ (deps
+  (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.toolchain:certirocq_toolchain.cmxs}
+  %{lib:rocq-certirocq.plugin:../META}
+  build_dir.v)
+ (action
+  (system
+   "rm -rf bd r.wasm && mkdir bd && rocq c -quiet -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin -Q . CertiRocq.Tests build_dir.v && test -f bd/r.wasm && test ! -e r.wasm")))
