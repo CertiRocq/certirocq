@@ -74,6 +74,25 @@ Fail CertiRocq Extract Inductives [ nonexistent => "x" [ 0 ] ].
 Fail CertiRocq Extract Inline [ nonexistent ].
 Fail CertiRocq Extract Inductive To Constants [ nonexistent => [ int [ num_Zero num_Succ | num_elim ] ] ].
 
+(* In a section, what depends on its variables, directly, through a Let or through another
+   constant, is a user error, which Fail catches, not an anomaly (#278) *)
+Section Sec.
+  Variable n : nat.
+  Let l := 5.
+  Definition sec_var := n + 1.
+  Definition sec_let := l + 1.
+  Definition sec_indirect := sec_var.
+  Definition sec_closed := 3.
+  Fail CertiRocq Eval sec_var.
+  Fail CertiRocq Eval sec_let.
+  Fail CertiRocq Eval sec_indirect.
+  Fail CertiRocq Compile sec_var.
+  Fail CertiRocq Show IR sec_var.
+  Fail Definition sec_term := ReadBack (n + 1).
+  Example sec_closed_value : (ReadBack sec_closed) = 3 := eq_refl.
+End Sec.
+Example sec_ended : (ReadBack (sec_var 2, sec_indirect 4)) = (3, 5) := eq_refl.
+
 (* Names with primes (#262) *)
 Definition r' : nat := 1.
 CertiRocq Eval r'.

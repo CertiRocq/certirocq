@@ -177,6 +177,23 @@ let quote_term_rec ~bypass ~opaque_access ~prims env sigma c =
       CErrors.user_err
         Pp.(str "The verified quotation is not loaded (the plugin rocq-voreader-plugin.plugin).")
 
+(* The variables of the section, or of the goal of certirocq_eval, that [c] depends on,
+   directly or through the constants that it uses, are free in its quotation (tVar),
+   which erasure cannot handle (#278): an error, naming the constant [gr] if [c] is one *)
+let check_closed ?gr env sigma c =
+  let vars = Names.Id.Set.elements (Environ.global_vars_set env (EConstr.to_constr sigma c)) in
+  if vars <> [] then
+    let pr_vars =
+      Pp.(str (if List.length vars = 1 then "variable " else "variables ")
+          ++ prlist_with_sep pr_comma Names.Id.print vars) in
+    match gr with
+    | Some gr ->
+      CErrors.user_err Pp.(Printer.pr_global gr ++ str " depends on the section " ++ pr_vars
+        ++ str ": it can be compiled only once the section is closed.")
+    | None ->
+      CErrors.user_err Pp.(str "The term depends on the " ++ pr_vars
+        ++ str " of the section or of the goal: only closed terms can be compiled.")
+
 (* Raw programs are custom blocks (runtime/certirocq_raw.h) *)
 let is_raw_program p =
   Obj.is_block (Obj.repr p) && Obj.tag (Obj.repr p) = Obj.custom_tag
