@@ -807,9 +807,9 @@ static int elements_are(struct thread_info *ti, value a, const char *s,
                         const uintnat *is, int n)
 {
   int k;
-  if (!is_string(prim_array_default(ti, 0, a), s)) return 0;
+  if (!is_string(prim_array_default(ti, a), s)) return 0;
   for (k = 0; k < n; k++)
-    if (!is_string(prim_array_get(ti, 0, a, I(is[k])), s)) return 0;
+    if (!is_string(prim_array_get(ti, a, I(is[k])), s)) return 0;
   return 1;
 }
 
@@ -838,9 +838,9 @@ static void test_parray_pretenure(struct thread_info *ti)
      of a block */
   {
     struct thread_info *t1 = make_tinfo();
-    value a = prim_array_make(t1, 0, I(big), I(7));
+    value a = prim_array_make(t1, I(big), I(7));
     INVARIANTS(t1);
-    CHECK(prim_array_get(t1, 0, a, I(big - 1)) == I(7));
+    CHECK(prim_array_get(t1, a, I(big - 1)) == I(7));
   }
   {
     struct thread_info *t2 = make_tinfo();
@@ -848,7 +848,7 @@ static void test_parray_pretenure(struct thread_info *ti)
     struct stack_frame f2 = { roots + 3, roots, NULL };
     t2->fp = &f2;
     roots[0] = mk_ocaml_string(t2, "new");
-    roots[1] = prim_array_make(t2, 0, I(big), roots[0]);
+    roots[1] = prim_array_make(t2, I(big), roots[0]);
     INVARIANTS(t2);
     CHECK(no_younger_field(t2, prim_array_contents(t2, roots[1])));
     collect_times(t2, 3);
@@ -866,14 +866,14 @@ static void test_parray_pretenure(struct thread_info *ti)
   {
     uintnat is[] = { 0, 1, n / 2, n - 1 };
     roots[0] = Str(ti, "young");
-    roots[1] = prim_array_make(ti, 0, I(n), roots[0]);
+    roots[1] = prim_array_make(ti, I(n), roots[0]);
     s = prim_array_contents(ti, roots[1]);
     CHECK(certirocq_generation(ti, s) == 0);
     INVARIANTS(ti);
     CHECK(elements_are(ti, roots[1], "young", is, 4));
     roots[1] = I(0);
     force_gc(ti);
-    roots[1] = prim_array_make(ti, 0, I(NURSERY_SIZE - 64), roots[0]);
+    roots[1] = prim_array_make(ti, I(NURSERY_SIZE - 64), roots[0]);
     s = prim_array_contents(ti, roots[1]);
     CHECK(certirocq_generation(ti, s) == 0);
     CHECK(certirocq_generation(ti, roots[0]) == 1);
@@ -890,7 +890,7 @@ static void test_parray_pretenure(struct thread_info *ti)
     roots[0] = Str(ti, "middle");
     collect_times(ti, 1);
     CHECK(certirocq_generation(ti, roots[0]) == 1);
-    roots[1] = prim_array_make(ti, 0, I(big), roots[0]);
+    roots[1] = prim_array_make(ti, I(big), roots[0]);
     s = prim_array_contents(ti, roots[1]);
     CHECK(certirocq_generation(ti, s) >= 2);
     CHECK(no_younger_field(ti, s));
@@ -906,23 +906,23 @@ static void test_parray_pretenure(struct thread_info *ti)
      remembered set (k = 0). */
   {
     roots[2] = Str(ti, "fresh");
-    roots[1] = prim_array_set(ti, 0, roots[1], I(1), roots[2]);
-    roots[1] = prim_array_set(ti, 0, roots[1], I(big / 2 + 1), roots[2]);
+    roots[1] = prim_array_set(ti, roots[1], I(1), roots[2]);
+    roots[1] = prim_array_set(ti, roots[1], I(big / 2 + 1), roots[2]);
     INVARIANTS(ti);
     collect_times(ti, 1);
     CHECK(certirocq_generation(ti, roots[2]) == 1);
     INVARIANTS(ti);
     roots[2] = I(0);
-    roots[1] = prim_array_copy(ti, 0, roots[1]);
+    roots[1] = prim_array_copy(ti, roots[1]);
     s = prim_array_contents(ti, roots[1]);
     CHECK(certirocq_generation(ti, s) >= 1);
     CHECK(no_younger_field(ti, s));
     INVARIANTS(ti);
     collect_times(ti, 4);
-    CHECK(is_string(prim_array_get(ti, 0, roots[1], I(0)), "middle"));
-    CHECK(is_string(prim_array_get(ti, 0, roots[1], I(1)), "fresh"));
-    CHECK(is_string(prim_array_get(ti, 0, roots[1], I(big / 2 + 1)), "fresh"));
-    CHECK(is_string(prim_array_get(ti, 0, roots[1], I(big - 1)), "middle"));
+    CHECK(is_string(prim_array_get(ti, roots[1], I(0)), "middle"));
+    CHECK(is_string(prim_array_get(ti, roots[1], I(1)), "fresh"));
+    CHECK(is_string(prim_array_get(ti, roots[1], I(big / 2 + 1)), "fresh"));
+    CHECK(is_string(prim_array_get(ti, roots[1], I(big - 1)), "middle"));
     INVARIANTS(ti);
   }
 
@@ -943,7 +943,7 @@ static void test_parray_oom(void)
     struct thread_info *t = make_tinfo();
     freopen("/dev/null", "w", stderr);
     fail_malloc = 1;
-    prim_array_make(t, 0, I(NURSERY_SIZE + 4096), I(7));
+    prim_array_make(t, I(NURSERY_SIZE + 4096), I(7));
     _exit(0);
   }
   CHECK(pid > 0 && waitpid(pid, &status, 0) == pid);

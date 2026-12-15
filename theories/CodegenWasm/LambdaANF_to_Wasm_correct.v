@@ -442,10 +442,10 @@ Inductive repr_expr_LambdaANF_Wasm {lenv} : LambdaANF.term.exp -> N -> list basi
        ; BI_global_set glob_mem_ptr
        ] ++ e')
 
-| R_prim : forall x x' p op_name s b n op ys e e' prim_instrs mem mem' grow_instr,
+| R_prim : forall x x' p op_name s b n msk op ys e e' prim_instrs mem mem' grow_instr,
     repr_var (lenv:=lenv) x x' ->
     repr_expr_LambdaANF_Wasm e mem' e' ->
-    M.get p penv = Some (Pipeline_utils.mk_primitive op_name s b n) ->
+    M.get p penv = Some (Pipeline_utils.mk_primitive op_name s b n msk) ->
     KernameMap.find op_name primop_map = Some op ->
     repr_primitive_operation (lenv:=lenv) op ys prim_instrs ->
     repr_call_grow_mem_if_necessary mem 52%N mem' grow_instr ->
@@ -3446,10 +3446,10 @@ Definition fds_restricted fds := forall a t ys e,
 
 (* This is assumed here, the proof was moved to LambdaANF_to_Wasm_primints_correct.v *)
 Definition primitive_operation_reduces pfs : Prop :=
-  forall lenv state s f fds f' (x : var) (x' : localidx) (p : prim) op_name str b op_arr op
+  forall lenv state s f fds f' (x : var) (x' : localidx) (p : prim) op_name str b op_arr msk op
          (ys : list var) (e : exp) (vs : list val) (rho : env) (v : val) instrs mem,
     M.get p pfs = Some f' ->
-    M.get p penv = Some (Pipeline_utils.mk_primitive op_name str b op_arr) ->
+    M.get p penv = Some (Pipeline_utils.mk_primitive op_name str b op_arr msk) ->
     KernameMap.find op_name primop_map = Some op ->
     map_injective lenv ->
     domains_disjoint lenv fenv ->
@@ -5581,7 +5581,7 @@ Proof with eauto.
         }
 
         have Hprim_red := HprimOpReduce lenv state s' fr fds f' x x' f
-                            op_name s b n op ys e vs rho v prim_instrs _ H0 H9 H12 HlenvInjective HenvsDisjoint HfenvWf HlocInBound H7 HrelE' H13 Hinv' HenoughM H H1.
+                            op_name s b n _ op ys e vs rho v prim_instrs _ H0 H9 H12 HlenvInjective HenvsDisjoint HfenvWf HlocInBound H7 HrelE' H13 Hinv' HenoughM H H1.
 
         clear HrelE'.
 

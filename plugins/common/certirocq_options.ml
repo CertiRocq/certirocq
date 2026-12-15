@@ -20,7 +20,10 @@ type command_args =
  | VERIFIED
  | QUOTE_SHARING
 
-type prim = ((Kernames.kername * Kernames.ident) * int * bool)
+(* A constant implemented by a C function: its name and the function's, the number of
+   arguments of its wrapper with those that the function does not take (types and proofs,
+   see [Pipeline_utils.primitive]), and whether the function takes the thread info *)
+type prim = ((Kernames.kername * Kernames.ident) * (int * bool list) * bool)
 
 type inductive_mapping = Kernames.inductive * (string * int list)
 type inductives_mapping = inductive_mapping list

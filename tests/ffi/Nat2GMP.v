@@ -6,16 +6,15 @@ From Corelib Require Import Nat BinNums PrimInt63 PrimString.
 From Stdlib Require Import ZArith.
 Set CertiRocq Build Directory "_build".
 Definition test_gmp :=
-  msg_info (show (GMP.nat_case_dummy GMP.zero (fun _ => GMP.zero) (fun _ => GMP.one))).
+  msg_info (show (GMP.nat_case GMP.zero (fun _ => GMP.zero) (fun _ => GMP.one))).
 
 CertiRocq Eval --allow-unverified-remappings --time --debug test_gmp.
 
-(* The eliminator of nat is a C function: under untyped erasure, the remapped [match]es
-   apply it to the erasure of the type of their result first, which nat_case_dummy takes
-   (z_nat_case_untyped_erasure), while typed erasure removes this argument (nat_case,
-   below) *)
+(* The eliminator of nat is a C function, z_nat_case: the remapped [match]es apply it to the
+   erasure of the type of their result first, whatever the erasure, and its wrapper drops
+   it *)
 CertiRocq Extract Inductive To Constants [
-  nat => [ GMP.t [ GMP.zero GMP.succ | GMP.nat_case_dummy ] ] ].
+  nat => [ GMP.t [ GMP.zero GMP.succ | GMP.nat_case ] ] ].
 
 Definition testzi :=
   let g := Uint63Axioms.to_Z 1000%uint63 in

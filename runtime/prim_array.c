@@ -131,7 +131,7 @@ static primarray new_array(struct thread_info *tinfo, uintnat n, int copy,
   return ref;
 }
 
-primarray prim_array_make(struct thread_info *tinfo, value ty, primint n,
+primarray prim_array_make(struct thread_info *tinfo, primint n,
                           value d)
 {
   /* trunc_size of parray.ml */
@@ -141,7 +141,7 @@ primarray prim_array_make(struct thread_info *tinfo, value ty, primint n,
   return new_array(tinfo, len, 0, roots, 1);
 }
 
-primarray prim_array_set(struct thread_info *tinfo, value ty, primarray a,
+primarray prim_array_set(struct thread_info *tinfo, primarray a,
                          primint i, value v)
 {
   uintnat j = Unsigned_long_val(i);
@@ -182,7 +182,7 @@ primarray prim_array_set(struct thread_info *tinfo, value ty, primarray a,
   return t;
 }
 
-primarray prim_array_copy(struct thread_info *tinfo, value ty, primarray a)
+primarray prim_array_copy(struct thread_info *tinfo, primarray a)
 {
   value roots[1] = { a };
   value s = prim_array_contents(tinfo, a);

@@ -97,7 +97,10 @@ From Corelib Require PrimArray.
 CertiRocq Register [
   Corelib.Array.PrimArray.array => "erased",
   Corelib.Array.PrimArray.make => "prim_array_make" with tinfo,
-  Corelib.Array.PrimArray.set => "prim_array_set" with tinfo
+  Corelib.Array.PrimArray.get => "prim_array_get" with tinfo,
+  Corelib.Array.PrimArray.default => "prim_array_default" with tinfo,
+  Corelib.Array.PrimArray.set => "prim_array_set" with tinfo,
+  Corelib.Array.PrimArray.length => "prim_array_length" with tinfo
 ]
 Include [ Library "prim_array.h" ].
 Definition lit : PrimArray.array color := [| Red; Green | Blue |].
@@ -110,3 +113,18 @@ Example arrays :
   (ReadBack (lit, PrimArray.set lit 0 Blue, persistent)) =
   ([| Red; Green | Blue |], [| Blue; Green | Blue |],
    ([| Red; Red; Red | Red |], [| Red; Green; Red | Red |])) := eq_refl.
+
+(* Typed erasure keeps the type of the elements, as untyped erasure does, and the wrappers
+   drop it, also where the program does not apply an operation to it (make'), which cut
+   the dearging masks (#280) *)
+Ltac read_back_typed c := certirocq_eval --typed-erasure (let x := c in x) (fun v => exact v).
+Notation "'ReadBackTyped' c" := ltac:(read_back_typed c) (at level 0, c at level 200, only parsing).
+Definition make' := @PrimArray.make.
+Example arrays_typed :
+  (ReadBackTyped (PrimArray.length (PrimArray.make 5%uint63 Red), PrimArray.get lit 1%uint63,
+     PrimArray.default (PrimArray.make 5%uint63 Blue), PrimArray.set lit 0%uint63 Blue,
+     PrimArray.length (make' color 3%uint63 Green))) =
+  (5%uint63, Green, Blue, [| Blue; Green | Blue |], 3%uint63) := eq_refl.
+Example arrays_bare :
+  (ReadBack (PrimArray.length (make' color 3%uint63 Green), PrimArray.get lit 1%uint63)) =
+  (3%uint63, Green) := eq_refl.

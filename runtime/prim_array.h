@@ -35,8 +35,9 @@
    nursery if it fits there, else in an older generation (see certirocq_alloc
    in certirocq_gc.h).
 
-   Each operation takes first the type of the elements, erased: it is unused.
-   All but max_length take the thread info, as rerooting may collect. */
+   The operations do not take the type of the elements, which the wrappers of the
+   compiled code drop (see Pipeline_utils.primitive). All but max_length take the
+   thread info, as rerooting may collect. */
 
 typedef value primarray;
 
@@ -76,7 +77,7 @@ static inline value prim_array_contents(struct thread_info *tinfo, primarray a)
 }
 
 /* [a.[i]]: the default value if [i] is out of bounds */
-PRIM_ARRAY_DEF value prim_array_get(struct thread_info *tinfo, value ty,
+PRIM_ARRAY_DEF value prim_array_get(struct thread_info *tinfo,
                                     primarray a, primint i)
 {
   value s = prim_array_contents(tinfo, a);
@@ -85,13 +86,13 @@ PRIM_ARRAY_DEF value prim_array_get(struct thread_info *tinfo, value ty,
   return j < n ? Field(s, j + 1) : Field(s, 0);
 }
 
-PRIM_ARRAY_DEF value prim_array_default(struct thread_info *tinfo, value ty,
+PRIM_ARRAY_DEF value prim_array_default(struct thread_info *tinfo,
                                         primarray a)
 {
   return Field(prim_array_contents(tinfo, a), 0);
 }
 
-PRIM_ARRAY_DEF primint prim_array_length(struct thread_info *tinfo, value ty,
+PRIM_ARRAY_DEF primint prim_array_length(struct thread_info *tinfo,
                                          primarray a)
 {
   return Val_long(Wosize_val(prim_array_contents(tinfo, a)) - 1);
@@ -103,13 +104,13 @@ PRIM_ARRAY_DEF primint prim_array_max_length(void)
 }
 
 /* An array of length min(n, PARRAY_MAX_LENGTH), all of whose values are d */
-extern primarray prim_array_make(struct thread_info *tinfo, value ty,
+extern primarray prim_array_make(struct thread_info *tinfo,
                                  primint n, value d);
 /* [a] with [v] at [i], or [a] itself if [i] is out of bounds */
-extern primarray prim_array_set(struct thread_info *tinfo, value ty,
+extern primarray prim_array_set(struct thread_info *tinfo,
                                 primarray a, primint i, value v);
 /* A new array, with the same values as [a] */
-extern primarray prim_array_copy(struct thread_info *tinfo, value ty,
+extern primarray prim_array_copy(struct thread_info *tinfo,
                                  primarray a);
 
 #endif // PRIM_ARRAY_H

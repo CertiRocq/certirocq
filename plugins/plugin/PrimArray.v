@@ -3,8 +3,9 @@
     Array literals [[| v_0; ...; v_{n-1} | d |]] need no primitive: the code
     generated for them builds the block [d; v_0; ...; v_{n-1}], as the
     constructor [array_ctor_tag] (see theories/LambdaANF/term.v); the verified
-    pipeline accepts them too. Each operation takes the erased type of the
-    elements first. *)
+    pipeline accepts them too. The C functions do not take the type of the elements:
+    the compiled code drops it, whatever the erasure (see the prototypes that
+    [CertiRocq Register] prints). *)
 
 From CertiRocq.Plugin Require Import Loader PrimInt63.
 From Corelib Require Import PrimInt63 PrimArray.

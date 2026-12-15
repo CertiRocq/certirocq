@@ -1223,8 +1223,8 @@ Qed.
    and the constructors have the expected ordinals (i.e. the ones used in the translation section).
  *)
 Definition prim_funs_env_wellformed (cenv : ctor_env) (penv : prim_env) (prim_funs : M.t (list term.val -> option term.val)) : Prop :=
-  forall p op_name s b n op f vs v,
-    M.get p penv = Some (Pipeline_utils.mk_primitive op_name s b n) ->       (* penv = primitive function environment obtained from previous pipeline stage *)
+  forall p op_name s b n msk op f vs v,
+    M.get p penv = Some (Pipeline_utils.mk_primitive op_name s b n msk) ->       (* penv = primitive function environment obtained from previous pipeline stage *)
     KernameMap.find op_name primop_map = Some op -> (* primop_map = environment of supported primitive operations *)
     M.get p prim_funs = Some f ->                   (* from lambdaANF operational semantics *)
     f vs = Some v ->
@@ -1243,16 +1243,16 @@ Definition prim_funs_env_wellformed (cenv : ctor_env) (penv : prim_env) (prim_fu
 
 (* Application of primitive operators can never evaluate to a function value *)
 Lemma primop_value_not_funval :
-  forall p pfs f' vs v op op_name str b op_arr,
+  forall p pfs f' vs v op op_name str b op_arr msk,
     prim_funs_env_wellformed cenv penv pfs ->
     M.get p pfs = Some f' ->
-    M.get p penv = Some (Pipeline_utils.mk_primitive op_name str b op_arr) ->
+    M.get p penv = Some (Pipeline_utils.mk_primitive op_name str b op_arr msk) ->
     KernameMap.find op_name primop_map = Some op ->
     f' vs = Some v ->
     forall rho fds f0, ~ subval_or_eq (Vfun rho fds f0) v.
 Proof.
   intros.
-  destruct (H p op_name str b op_arr op f' vs v H1 H2 H0 H3) as
+  destruct (H p op_name str b op_arr msk op f' vs v H1 H2 H0 H3) as
     [true_tag [false_tag [it_bool [eq_tag [lt_tag [gt_tag [it_comparison [c0_tag [c1_tag [it_carry [pair_tag [it_prod [Happ _]]]]]]]]]]]]].
   clear H2.
   assert (H' : forall p', (Vfun rho fds f0) <> Vprim p') by now intros.
@@ -1919,7 +1919,7 @@ Theorem primitive_operation_reduces_proof : forall pfs,
 Proof.
   intros pfs Hpfs.
   unfold primitive_operation_reduces.
-  intros ????????????????????? Hf' Hpenv Hop HlenvInjective Hdisjoint HfenvWf
+  intros ?????????????????????? Hf' Hpenv Hop HlenvInjective Hdisjoint HfenvWf
     HlocsInBounds Hrepr_x HrelE HprimRepr Hinv HenoughM Hys_vs HprimResSome.
 
   have I := Hinv. destruct I as [_ [_ [_ [Hgmp_w [_ [Hmut [Hlinmem _]]]]]]].
@@ -1928,8 +1928,8 @@ Proof.
         as [g' Hgmp].
   destruct (i32_exists_N g') as [gmp_v [-> HgmpBound]].
   have HenoughM' := HenoughM _ _ Hmem2 Hgmp HgmpBound.
-  have Hnofunval := primop_value_not_funval _ _ _ _ _ _ _ _ _ _ Hpfs Hf' Hpenv Hop HprimResSome.
-  have Hpfs' := Hpfs _ _ _ _ _ _ _ vs v Hpenv Hop Hf' HprimResSome.
+  have Hnofunval := primop_value_not_funval _ _ _ _ _ _ _ _ _ _ _ Hpfs Hf' Hpenv Hop HprimResSome.
+  have Hpfs' := Hpfs _ _ _ _ _ _ _ _ vs v Hpenv Hop Hf' HprimResSome.
   clear Hop.
   rename x into x0, x' into x0'.
   inv HprimRepr.
