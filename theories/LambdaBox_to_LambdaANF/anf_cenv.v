@@ -185,10 +185,10 @@ Section ANF.
     all: try apply pres_get_named_or_reserve; auto.
   Qed.
 
-  Lemma pres_convert_prim_anf n prim args rname :
-    pres same_cenv (convert_prim_anf func_tag n prim args rname).
+  Lemma pres_convert_prim_anf n prim mask args rname :
+    pres same_cenv (convert_prim_anf func_tag n prim mask args rname).
   Proof.
-    induction n in args, rname |- *; cbn [convert_prim_anf]; repeat pres_step.
+    induction n in mask, args, rname |- *; cbn [convert_prim_anf]; repeat pres_step.
     all: try apply pres_get_named_or_reserve; auto.
   Qed.
 

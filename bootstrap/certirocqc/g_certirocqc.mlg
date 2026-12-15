@@ -24,12 +24,12 @@ VERNAC COMMAND EXTEND CertiRocqCCompile CLASSIFIED AS QUERY STATE opaque_access
   }
 | [ "CertiRocqC" "Compile" cargs_list(l) global(gr) "Extract" "Constants" "[" extract_cnst_list_sep(cs, ",") "]" "Include" "[" cinclude_list_sep(imps, ",") "]" ] -> {
     let gr = Nametab.global gr in
-    let opts = make_options l cs (get_name gr) in
+    let opts = make_options l (register_prims cs) (get_name gr) in
     Certirocqc.compile_only opts gr imps
   }
 | [ "CertiRocqC" "Run" cargs_list(l) global(gr) "Extract" "Constants" "[" extract_cnst_list_sep(cs, ",") "]" "Include" "[" cinclude_list_sep(imps, ",") "]" ] -> {
   let gr = Nametab.global gr in
-  let opts = make_options l cs (get_name gr) in
+  let opts = make_options l (register_prims cs) (get_name gr) in
   Certirocqc.compile_C opts gr imps
   }
 | [ "CertiRocqC" "Run" cargs_list(l) global(gr) ] -> {
@@ -51,7 +51,7 @@ VERNAC COMMAND EXTEND CertiRocqCCompile CLASSIFIED AS QUERY STATE opaque_access
   }
 | [ "CertiRocqC" "Show" "IR" cargs_list(l) global(gr) "Extract" "Constants" "[" extract_cnst_list_sep(cs, ",") "]" ] -> {
     let gr = Nametab.global gr in
-    let opts = make_options l cs (get_name gr) in
+    let opts = make_options l (register_prims cs) (get_name gr) in
     Certirocqc.show_ir opts gr
   }
 | [ "CertiRocqC" "Generate" "Glue" glueargs_list(l) "[" global_list_sep(grs, ",") "]" ] -> {
@@ -73,7 +73,7 @@ VERNAC COMMAND EXTEND CertiRocqC_Eval CLASSIFIED AS SIDEFF
   fun ~opaque_access ->
   let gr = Nametab.global gr in
   Certirocq_options.check_eval_args l;
-  let opts = Certirocq.make_options l cs (get_name gr) in
+  let opts = Certirocq.make_options l (register_prims cs) (get_name gr) in
   let result = Certirocqc.eval_gr ~opaque_access opts gr imps in
   Feedback.msg_notice Pp.(str" = " ++ Printer.pr_constr_env (Global.env ()) Evd.empty result)
   }

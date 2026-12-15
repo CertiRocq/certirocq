@@ -117,6 +117,17 @@ Definition extracted_constants (extr : EProgram.extract_inductives) : KernameSet
     fold_left (fun s kn => KernameSet.add kn s) tr.(EProgram.cstrs) (KernameSet.add tr.(EProgram.elim) s) in
   fold_left (fun s '(_, trs) => fold_left add_tr trs s) extr KernameSet.empty.
 
+(** Whether the erasure of the eliminator [elim] of a remapped type takes the erasure of its
+    motive first: always after untyped erasure; after typed erasure, only when the
+    configuration keeps its first argument from being removed (dearging), as the plugin does
+    for the constants implemented in C (see [Pipeline_utils.primitive]). *)
+Definition remap_motive (econf : erasure_configuration) (elim : kername) : bool :=
+  negb econf.(enable_typed_erasure) ||
+  match econf.(Erasure.dearging_config).(ETransform.overridden_masks) elim with
+  | Some mask => negb (nth 0 mask false)
+  | None => false
+  end.
+
 (** The CertiRocq MetaRocq pipeline is composed of the verified typed or untyped MetaRocq pipelines plus:
 
     - The optional inlining of the recursors of the program (verified, see
@@ -154,10 +165,10 @@ Program Definition certirocq_post_metarocq_pipeline econf (opts : LboxOptimizati
     (rebuild_wf_env_transform (efl := efl') false false ▷
        (* The extraction, where the closed literals of the remapped types become
           primitive literals (see [ERemapLiterals]); the eliminators
-          take the erasure of their motive first, but after typed erasure, which removes
-          its binder from them *)
+          take the erasure of their motive first, unless typed erasure removed its
+          binder from them ([remap_motive]) *)
        extract_literal_inductive_transformation efl' final_wcbv_flags
-         econf.(extracted_inductives) opts.(remap_literals) (negb econf.(enable_typed_erasure)) ▷
+         econf.(extracted_inductives) opts.(remap_literals) (remap_motive econf) ▷
        forget_inductive_extraction_info_transformation efl' final_wcbv_flags ▷
        (* The constants of the constructors and eliminators are bound before the rest of
           the program (see [Plugin_utils.bind_remapping_constants]): their definitions

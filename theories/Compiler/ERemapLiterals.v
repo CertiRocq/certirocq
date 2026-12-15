@@ -21,12 +21,13 @@
     not part of a literal.
 
     The eliminators of the remapped types are polymorphic in the type of their result, the
-    motive ([forall P : Type, T -> ... -> P], see [Plugin_utils.check_remapping]). Typed
-    erasure removes the binder of the motive from their erasure (dearging), untyped
-    erasure keeps it: with [motive], the remapping of a [match] applies its eliminator to
-    a box, the erasure of the motive, before the scrutinee and the branches
-    ([remap_case_motive]). Without literal functions and without [motive], [remap_lit] is
-    [ERemapInductives.remap].
+    motive ([forall P : Type, T -> ... -> P], see [Plugin_utils.check_remapping]). Untyped
+    erasure keeps the binder of the motive in their erasure; typed erasure removes it
+    (dearging), unless its configuration keeps it (as the plugin does for the constants
+    implemented in C, see [Pipeline_utils.primitive]). When [motive] holds of an
+    eliminator, the remapping of a [match] applies it to a box, the erasure of the motive,
+    before the scrutinee and the branches ([remap_case_motive]). Without literal functions
+    and when [motive] holds of no eliminator, [remap_lit] is [ERemapInductives.remap].
 
     What is trusted, besides the remapping itself: the description of a constructor is
     correct when its constant, applied to the values of its arguments, builds the value
@@ -91,7 +92,7 @@ Definition literal_prim (r : literal_repr) (l : literal) : option (prim_val term
 (** ** The remapping *)
 
 Section Remap.
-  Context (mapping : extract_inductives) (lits : literal_remapping) (motive : bool).
+  Context (mapping : extract_inductives) (lits : literal_remapping) (motive : kername -> bool).
 
   Definition find_type_literals (ind : inductive) : option type_literals :=
     option_map snd (find (fun p => eqb ind (fst p)) lits).
@@ -143,13 +144,13 @@ Section Remap.
     end.
 
   (** [ERemapInductives.remap_case], where the eliminator is applied to a box first, the
-      erasure of its motive, with [motive] *)
+      erasure of its motive, when [motive] holds of it *)
   Definition remap_case_motive i c brs :=
     match lookup_inductive_assoc mapping (fst i) with
     | None => tCase i c brs
     | Some tr =>
         mkApps (tConst tr.(elim))
-          ((if motive then [tBox] else []) ++ c :: map make_branch brs)
+          ((if motive tr.(elim) then [tBox] else []) ++ c :: map make_branch brs)
     end.
 
   (** [ERemapInductives.remap], where a maximal literal is its primitive literal *)
@@ -195,7 +196,7 @@ Definition extract_literal_inductive_program mapping lits motive (p : eprogram_e
 Axiom trust_literal_inductive_extraction_wf :
   forall efl : EEnvFlags,
   WcbvFlags ->
-  forall (inductive_extraction : extract_inductives) (lits : literal_remapping) (motive : bool),
+  forall (inductive_extraction : extract_inductives) (lits : literal_remapping) (motive : kername -> bool),
   forall (input : Transform.program _ term),
   wf_eprogram_env efl input ->
   wf_eprogram efl (extract_literal_inductive_program inductive_extraction lits motive input).
@@ -212,7 +213,7 @@ Axiom trust_literal_inductive_extraction_pres :
 Import Transform.
 
 Program Definition extract_literal_inductive_transformation (efl : EEnvFlags) (wfl : WcbvFlags)
-  inductive_extraction (lits : literal_remapping) (motive : bool) :
+  inductive_extraction (lits : literal_remapping) (motive : kername -> bool) :
   Transform.t _ _ EAst.term EAst.term _ _
     (eval_eprogram_env wfl) (eval_inductives_extraction_program wfl) :=
   {| name := "inductive_extraction, with literals";

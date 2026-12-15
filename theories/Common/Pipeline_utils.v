@@ -20,11 +20,17 @@ Open Scope bs_scope.
 (** * Common Interface for composing CertiRocq Transformations *)
 (* Author: Anonymized, 2019 *)
 
+(** A constant implemented by the C function [prim_target]. Its wrapper takes
+    [prim_arity] arguments, all those of the constant, and gives the C function those whose
+    bit in [prim_mask] is not set: the types and the proofs, which the C function does not
+    take, have their bit set. The erasure keeps these arguments, as boxes, whether it is
+    typed or not: the plugin keeps typed erasure from removing them (dearging). *)
 Record primitive := mk_primitive {
   prim_name : kername;
   prim_target : string;
   prim_arity : nat;
-  prim_alloc : bool }.
+  prim_alloc : bool;
+  prim_mask : list bool }.
 
 Definition primitives := list primitive.
 

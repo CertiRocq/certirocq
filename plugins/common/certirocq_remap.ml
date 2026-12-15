@@ -81,6 +81,8 @@ let check_remapping env (targets : remap_target list) (mind : MutInd.t)
       (k + 1, check sigma (str "The constant of the constructor " ++
         Printer.pr_constructor env (ind, k + 1) ++ str ",") c (EConstr.of_constr cty)))
       (0, sigma) cstrs ctys in
+    let readback = List.find_map (fun t ->
+      if Ind.CanOrd.equal t.remap_ind ind then t.remap_readback else None) targets in
     (* forall P : Type, T -> B_1 -> ... -> B_n -> P: under the binders of P, of the
        scrutinee and of k branches, P is [Rel (2 + k)] *)
     let branch k cty =
@@ -99,7 +101,19 @@ let check_remapping env (targets : remap_target list) (mind : MutInd.t)
         EConstr.mkProd (EConstr.anonR, EConstr.of_constr t,
           EConstr.of_constr (branches 0 ctys)))
     in
-    ignore (check sigma (str "The eliminator of " ++ pr_ind i ++ str ",") elim expected))
+    let sigma = check sigma (str "The eliminator of " ++ pr_ind i ++ str ",") elim expected in
+    (* The types that the constants of the remapping have, as checked, printed in
+       interactive mode only (see [Flags.if_verbose]) *)
+    let pr_typed c ty = str "  " ++ Printer.pr_constant env c ++ str " : " ++ ty in
+    Flags.if_verbose Feedback.msg_info (str "The remapping of " ++ pr_ind i ++ str " to " ++ pr_constr t ++
+      str " uses the constructors and the eliminator" ++ fnl () ++
+      prlist_with_sep fnl (fun x -> x)
+        (List.map2 (fun c cty -> pr_typed c (pr_constr cty)) cstrs ctys
+         @ [pr_typed elim (Printer.pr_leconstr_env env sigma expected)]) ++
+      (match readback with
+       | None -> mt ()
+       | Some f -> fnl () ++ str "and its values are read back by the C function" ++ fnl () ++
+         str "  constr " ++ str f ++ str "(value v);")))
     trs
 
 (* The descriptions of literals: the normal form of the constant, read constructor by

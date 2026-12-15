@@ -372,7 +372,7 @@ Proof.
     eapply bet_composition'. prepare_solve_bet; try solve_bet Hcontext'.
     inv Hrestr'. by apply IH.
   - (* Eprim *)
-    intros ??????????????? Hvar Hexpr' IH Hp Hop HprimOp Hgrow ? Hcontext' Hrestr'.
+    intros ???????????????? Hvar Hexpr' IH Hp Hop HprimOp Hgrow ? Hcontext' Hrestr'.
     (* Remove the assumption 'KernameMap.find op_name primop_map = Some op' from the context
        as this causes e.g. discriminate to hang *)
     clear Hop.

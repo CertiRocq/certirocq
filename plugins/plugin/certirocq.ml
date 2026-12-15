@@ -319,9 +319,9 @@ let quote_inductives_mapping l =
 
 let quote_prims l =
   let open Pipeline_utils in
-  List.map (fun ((x, y), ar, b) -> { prim_name = x; prim_target = y;
+  List.map (fun ((x, y), (ar, mask), b) -> { prim_name = x; prim_target = y;
                                      prim_arity = nat_of_caml_int ar;
-                                     prim_alloc = b}) l
+                                     prim_alloc = b; prim_mask = mask }) l
 
 (* The descriptions of the literals of the remapped inductive types (CertiRocq Extract
    Inductive To Constants) *)
@@ -372,12 +372,20 @@ let quote_anf_flag : Certirocq_options.anf_flag -> Pipeline_utils.coq_AnfFlag = 
 
 (* [~unboxing:false] ignores the [CertiRocq Unbox Constructors] registrations *)
 let make_pipeline_options ?(unboxing = true) (opts : options) =
+  (* Typed erasure keeps all the arguments of the constants implemented in C, as untyped
+     erasure does, so that their wrappers take them whatever the erasure: the arguments that
+     the C functions do not take are dropped by the wrappers (see [Pipeline_utils.primitive]) *)
+  let prims = List.map (fun ((kn, _), _, _) -> kn) (global_prims opts @ opts.prims) in
+  let dearging_config =
+    { Erasure0.default_dearging_config with
+      ETransform.overridden_masks = (fun kn ->
+        if List.exists (Kernames.Kername.eqb kn) prims then Some [] else None) } in
   let erasure_config =
       Erasure0.({
         enable_typed_erasure = opts.typed_erasure;
         enable_unsafe = unsafe_passes opts.unverified_remappings;
         inlining = not (opts.no_inlining);
-        dearging_config = default_dearging_config;
+        dearging_config = dearging_config;
         inlined_constants = get_global_inlinings_mapping ();
         extracted_inductives = Obj.magic opts.extracted_inductives; (* kername and list representation are the same *)
         })

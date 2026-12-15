@@ -163,17 +163,6 @@ value z_nat_case(struct thread_info* tinfo, gmp_int discr, value zero_case, valu
   }
 }
 
-value z_nat_case_untyped_erasure(struct thread_info* tinfo, value dummy, gmp_int discr, value zero_case, value succ_case)
-{
-  trace("z_nat_case_untyped called with %s\n", print_gmp_int(discr));
-  if (z_is_zero(discr) == 1) {
-    trace("z_nat_case, 0 case\n");
-    return closure_call(tinfo, zero_case, discr);
-  } else {
-    gmp_int p = z_nat_pred(tinfo, discr);
-    return closure_call(tinfo, succ_case, p);
-  }
-}
 gmp_int gmp_abs(struct thread_info *tinfo, mpz_t x) {
   mpz_ptr res = malloc(sizeof(__mpz_struct));
   mpz_init(res);

@@ -48,7 +48,9 @@ Section Translate.
       mapM get_named_str s.
 
     (** CPS conversion for primitive operations *)
-    Fixpoint convert_prim (n : nat) (prim : positive) (args : list var) (kont : var)
+    (** A wrapper of [n] arguments, which gives the primitive those whose bit in [mask] is
+        not set (see [primitive]) *)
+    Fixpoint convert_prim (n : nat) (prim : positive) (mask : list bool) (args : list var) (kont : var)
       : cpsM term.exp :=
       match n with
       | 0%nat =>
@@ -58,7 +60,7 @@ Section Translate.
         arg <- get_named_str "p_arg" ;;
         kont1 <- get_named_str "p_k" ;;
         f <- get_named_str "prim_wrapper" ;;
-        trm <- convert_prim n prim (arg :: args) kont1 ;;
+        trm <- convert_prim n prim (tl mask) (if hd false mask then args else arg :: args) kont1 ;;
         ret (Efun (Fcons f func_tag [kont1; arg] trm Fnil) (Eapp kont kon_tag [f]))
       end.
 
@@ -184,7 +186,7 @@ Section Translate.
           match find_prim prims s with
           | Some p =>
             match M.get p prim_map with
-            | Some pr => convert_prim pr.(prim_arity) p [] k
+            | Some pr => convert_prim pr.(prim_arity) p pr.(prim_mask) [] k
             | None => failwith "Internal error: identifier for primitive not found"
             end
           | None =>

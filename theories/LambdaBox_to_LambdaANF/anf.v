@@ -140,8 +140,9 @@ Section ANF.
         ret (f_name :: fs, vm')
       end.
 
-    (** ANF conversion for primitive operations *)
-    Fixpoint convert_prim_anf (n : nat) (prim : positive) (args : list var)
+    (** ANF conversion for primitive operations: a wrapper of [n] arguments, which gives
+        the primitive those whose bit in [mask] is not set (see [primitive]) *)
+    Fixpoint convert_prim_anf (n : nat) (prim : positive) (mask : list bool) (args : list var)
              (rname : result_name)
       : anfM (var * exp_ctx) :=
       match n with
@@ -150,7 +151,8 @@ Section ANF.
         ret (x, Eprim_c x prim (List.rev args) Hole_c)
       | S n =>
         arg <- get_named_str "p_arg"%bs ;;
-        '(x, C) <- convert_prim_anf n prim (arg :: args) None ;;
+        '(x, C) <- convert_prim_anf n prim (tl mask)
+                     (if hd false mask then args else arg :: args) None ;;
         f <- get_named_or_reserve rname (nNamed "prim_wrapper"%bs) ;;
         ret (f, Efun1_c (Fcons f func_tag [arg] (C |[ Ehalt x ]|) Fnil) Hole_c)
       end.
@@ -251,7 +253,7 @@ Section ANF.
         match find_prim prims s with
         | Some p =>
           match M.get p prim_map with
-          | Some pr => convert_prim_anf pr.(prim_arity) p [] rname
+          | Some pr => convert_prim_anf pr.(prim_arity) p pr.(prim_mask) [] rname
           | None => failwith "Internal error: identifier for primitive not found"
           end
         | None =>
