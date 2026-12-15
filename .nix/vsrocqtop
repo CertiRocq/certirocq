@@ -3,8 +3,31 @@
 # (shell.nix), e.g. from VS Code with "vsrocq.path": ".nix/vsrocqtop".
 # See .nix/env-exec; `.nix/vsrocqtop --update-env` recomputes the saved
 # environment.
+#
+# Dune composition: when the checkout holds a MetaRocq checkout in metarocq/
+# (a real directory, with its dune-project), dune builds that MetaRocq in the
+# checkout's _build, and vsrocqtop must see it instead of the MetaRocq of the
+# nix-shell. So the MetaRocq store paths are taken out of COQPATH, ROCQPATH
+# and OCAMLPATH, and _build/install out of COQPATH and ROCQPATH. The load
+# paths of the composed MetaRocq theories are then those that _RocqProject
+# gives (-Q _build/default/metarocq/...).
 here="$(dirname "${BASH_SOURCE[0]}")"
 if [[ "${1-}" == "--update-env" ]]; then
   exec "$here/env-exec" --update-env
+fi
+if [[ -f "$here/../metarocq/dune-project" ]]; then
+  exec "$here/env-exec" bash -c '
+    filt() {
+      printf "%s" "$1" | tr ":" "\n" | grep -iv metarocq | paste -sd: - || true
+    }
+    rocqfilt() {
+      filt "$1" | tr ":" "\n" | grep -v "_build/install" | paste -sd: - || true
+    }
+    export COQPATH="$(rocqfilt "${COQPATH-}")"
+    export ROCQPATH="$(rocqfilt "${ROCQPATH-}")"
+    # Keeps the _build/install/default/lib of the checkout: findlib finds the
+    # plugins built there, the composed MetaRocq ones included.
+    export OCAMLPATH="$(filt "${OCAMLPATH-}")"
+    exec vsrocqtop "$@"' vsrocqtop "$@"
 fi
 exec "$here/env-exec" vsrocqtop "$@"
