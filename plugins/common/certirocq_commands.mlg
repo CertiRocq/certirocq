@@ -41,10 +41,13 @@ let ltac_apply (f : Value.t) (args: Tacinterp.Value.t list) =
 
 let to_ltac_val c = Tacinterp.Value.of_constr c
 
+(* [locate_reference] raises [Not_found] on an unknown name, and gives [None] for an
+   abbreviation that is not a global reference *)
 let globref_of_qualid ?loc (gr : Libnames.qualid) : Names.GlobRef.t  =
   match Constrintern.locate_reference gr with
-  | None -> CErrors.user_err ?loc Pp.(Libnames.pr_qualid gr ++ str " not found.")
   | Some g -> g
+  | None -> CErrors.user_err ?loc Pp.(Libnames.pr_qualid gr ++ str " is not a global reference.")
+  | exception Not_found -> CErrors.user_err ?loc Pp.(Libnames.pr_qualid gr ++ str " not found.")
 
 let quoted_globref_of_qualid ~loc (gr : Libnames.qualid) : Metarocq_template_plugin.Kernames.global_reference =
   Metarocq_template_plugin.Ast_quoter.quote_global_reference (globref_of_qualid ~loc gr)
@@ -115,10 +118,7 @@ let goal_counter = ref 0
 let next_goal () = let r = !goal_counter in incr goal_counter; r
 
 let interp_extract_cnst ~loc gr str arity alloc =
-  let gref =
-    try Option.get (Constrintern.locate_reference gr)
-    with Not_found -> CErrors.user_err ~loc Pp.(str"Reference " ++ Libnames.pr_qualid gr ++ str" not found")
-  in
+  let gref = globref_of_qualid ~loc gr in
   let arity =
     match arity with
     | Some ar -> ar
@@ -177,7 +177,7 @@ VERNAC ARGUMENT EXTEND extract_cnst
 END
 
 VERNAC ARGUMENT EXTEND extract_inline
-| [ reference(gr) ] -> { (constant_of_qualid ~loc gr) }
+| [ reference(gr) ] -> { (loc, gr) }
 END
 
 VERNAC ARGUMENT EXTEND glueargs
@@ -197,7 +197,7 @@ VERNAC ARGUMENT EXTEND cinclude
 END
 
 VERNAC ARGUMENT EXTEND certirocq_unboxed_constructor
-| [ reference(gr) ] -> { constructor_names_of_qualid ~loc gr }
+| [ reference(gr) ] -> { (loc, gr) }
 END
 
 VERNAC ARGUMENT EXTEND certirocq_register_extract_inductive
@@ -254,10 +254,12 @@ VERNAC COMMAND EXTEND CertiRocq_Register CLASSIFIED AS SIDEFF
     Certirocq.register_constant_inductives extr targets imps
 }
 | [ "CertiRocq" "Unbox" "Constructors" "[" certirocq_unboxed_constructor_list_sep(cs, ",") "]" ] -> {
-    Certirocq.register_unboxed cs
+    (* Resolved here, as for Extract Inductives *)
+    Certirocq.register_unboxed (List.map (fun (loc, gr) -> constructor_names_of_qualid ~loc gr) cs)
 }
 | [ "CertiRocq" "Extract" "Inline" "[" extract_inline_list_sep(csts, ",") "]" ] -> {
-    Certirocq.register_inlines csts
+    (* Resolved here, as for Extract Inductives *)
+    Certirocq.register_inlines (List.map (fun (loc, gr) -> constant_of_qualid ~loc gr) csts)
 }
 END
 
