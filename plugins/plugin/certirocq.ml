@@ -729,16 +729,18 @@ module CompileFunctor (CI : CompilerInterface) = struct
   (* The default value and the elements of the array [v], as the run-time system represents
      it (see runtime/prim_array.h): a literal, the block [default; v_0; ...] of tag 0, or a
      reference (tag 1) to a store (tag 2), the same block, or to a diff node (tag 3)
-     [i; v; next], the array [next] with [v] at index [i] *)
+     [i; v; next], the array [next] with [v] at index [i]. Tags are read with
+     get_boxed_ordinal: on OCaml 4, Obj.tag answers out_of_heap_tag for these blocks,
+     which are not in the OCaml heap *)
   let array_contents v =
     let fields b = Array.init (Obj.size b) (Obj.field b) in
-    if Obj.tag v = 0 then fields v
+    if get_boxed_ordinal v = 0 then fields v
     else
       (* The diff nodes on the way to the store, the nearest last, applied to a copy of it *)
       let rec go r diffs =
-        if Obj.tag r <> 1 then raise Not_found;
+        if get_boxed_ordinal r <> 1 then raise Not_found;
         let k = Obj.field r 0 in
-        match Obj.tag k with
+        match get_boxed_ordinal k with
         | 2 ->
           let s = fields k in
           List.iter (fun (i, x) ->
