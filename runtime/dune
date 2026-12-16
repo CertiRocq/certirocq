@@ -2,7 +2,7 @@
 ; programs it compiles, so they are installed, with the sources and headers, in the
 ; runtime directory next to the CertiRocq.Plugin theory.
 
-; gmp.h is needed by certirocq_gmp.c
+; gmp.h is needed by remap_big.c
 (rule
  (targets gmp_cflags)
  (action
@@ -82,13 +82,6 @@
    "%{cc} $(cat gmp_cflags) -I . -I %{ocaml_where} -fPIC -O2 -g -c -o %{targets} get_ordinal.c")))
 
 (rule
- (targets certirocq_gmp.o)
- (deps certirocq_gmp.c (glob_files *.h) gmp_cflags)
- (action
-  (system
-   "%{cc} $(cat gmp_cflags) -I . -I %{ocaml_where} -fPIC -O2 -g -c -o %{targets} certirocq_gmp.c")))
-
-(rule
  (targets remap_big.o)
  (deps remap_big.c (glob_files *.h) gmp_cflags)
  (action
@@ -139,7 +132,6 @@
   (prim_string.h as coq/user-contrib/CertiRocq/Plugin/runtime/prim_string.h)
   (prim_array.h as coq/user-contrib/CertiRocq/Plugin/runtime/prim_array.h)
   (get_ordinal.h as coq/user-contrib/CertiRocq/Plugin/runtime/get_ordinal.h)
-  (certirocq_gmp.h as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gmp.h)
   (prim_bytes.h as coq/user-contrib/CertiRocq/Plugin/runtime/prim_bytes.h)
   (remap_big.h as coq/user-contrib/CertiRocq/Plugin/runtime/remap_big.h)
   (remap_string.h as coq/user-contrib/CertiRocq/Plugin/runtime/remap_string.h)
@@ -156,7 +148,6 @@
   (prim_string.c as coq/user-contrib/CertiRocq/Plugin/runtime/prim_string.c)
   (prim_array.c as coq/user-contrib/CertiRocq/Plugin/runtime/prim_array.c)
   (get_ordinal.c as coq/user-contrib/CertiRocq/Plugin/runtime/get_ordinal.c)
-  (certirocq_gmp.c as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gmp.c)
   (remap_big.c as coq/user-contrib/CertiRocq/Plugin/runtime/remap_big.c)
   (remap_string.c as coq/user-contrib/CertiRocq/Plugin/runtime/remap_string.c)
   (rocq_readback.c as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_readback.c)
@@ -173,7 +164,6 @@
   (prim_string.o as coq/user-contrib/CertiRocq/Plugin/runtime/prim_string.o)
   (prim_array.o as coq/user-contrib/CertiRocq/Plugin/runtime/prim_array.o)
   (get_ordinal.o as coq/user-contrib/CertiRocq/Plugin/runtime/get_ordinal.o)
-  (certirocq_gmp.o as coq/user-contrib/CertiRocq/Plugin/runtime/certirocq_gmp.o)
   (remap_big.o as coq/user-contrib/CertiRocq/Plugin/runtime/remap_big.o)
   (remap_string.o as coq/user-contrib/CertiRocq/Plugin/runtime/remap_string.o)
   (rocq_readback.o as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_readback.o)

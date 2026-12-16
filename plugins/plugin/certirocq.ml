@@ -615,7 +615,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
       | FromAbsolutePath s -> [oname s]
       | FromRelativePath s -> [oname s]
       | LibraryPath s -> ["-L"; s]
-      | Link s -> ["-l" ^ s]
+      | Link s -> Certirocq_toolchain.library_args s
       | FromLibrary (s, _) -> [make_rt_file (oname s)]) imports)
 
   (* The verified pipeline is composed with CompCert, which also compiles the
@@ -921,7 +921,8 @@ module CompileFunctor (CI : CompilerInterface) = struct
         match i with
         | FromAbsolutePath s -> [oname s]
         | FromRelativePath s -> [oname s]
-        | Link s -> ["-cclib"; "-l" ^ s]
+        | Link s ->
+          List.concat_map (fun a -> ["-cclib"; a]) (Certirocq_toolchain.library_args s)
         | LibraryPath s -> ["-cclib"; "-L"; "-cclib"; s]
         | FromLibrary (_, Some s) -> [make_rt_file (oname s)]
         | FromLibrary (s, None) -> [make_rt_file (oname s)]) imports) in

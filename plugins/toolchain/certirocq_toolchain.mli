@@ -68,6 +68,10 @@ val compile_c :
 (** [compile_c ~compiler ~include_dirs src obj] compiles the C file [src] to the
     object file [obj], with [flags] ([c_flags compiler.kind] by default). *)
 
+val library_args : string -> string list
+(** The linker arguments for the C library [name]: those that [pkg-config] gives, or
+    [-lname] if it is not installed or does not know the library. *)
+
 val link_executable :
   ?log:log -> compiler:compiler -> lib_dirs:string list -> string list -> string -> unit
 (** [link_executable ~compiler ~lib_dirs args exe] links the object files and linker

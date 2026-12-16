@@ -137,6 +137,12 @@ let compile_c ?log ~compiler ?flags ~include_dirs src obj =
   in
   ignore (execute_exn ?log cmd)
 
+let library_args name =
+  match execute ("pkg-config --libs " ^ Filename.quote name) with
+  | Unix.WEXITED 0, out, _ ->
+    List.filter ((<>) "") (String.split_on_char ' ' (String.trim out))
+  | _ -> ["-l" ^ name]
+
 let link_executable ?log ~compiler ~lib_dirs args exe =
   (* -Ldir: CompCert does not accept -L dir *)
   let lib_dirs = String.concat " " (List.map (fun d -> "-L" ^ Filename.quote d) lib_dirs) in

@@ -249,4 +249,4 @@ CertiRocq Register [
   Uint63Axioms.to_Z => "rb_uint63_to_Z" with tinfo,
   Uint63Axioms.of_Z => "rb_uint63_of_Z",
   Uint63Axioms.of_pos => "rb_uint63_of_Z"
-] Include [ Library "remap_big.h" ].
+] Include [ Library "remap_big.h", Link "gmp" ].
