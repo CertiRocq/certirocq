@@ -88,7 +88,7 @@ Example read_mixed : (ReadBack (to_int (Succ Zero), [double (Succ Zero)])) =
    it *)
 Inductive cnum := CZero | CSucc (n : cnum).
 Axiom cnum_elim : forall {P : Type}, int -> (unit -> P) -> (int -> P) -> P.
-CertiRocq Register [ cnum_elim => "cnum_elim" with tinfo ] Include [ "cnum_elim.h" ].
+CertiRocq Register [ cnum_elim => "cnum_elim" with tinfo ] Include [ Absolute "cnum_elim.h" ].
 CertiRocq Extract Inductive To Constants [
   cnum => [ int [ num_Zero num_Succ | cnum_elim ] ] ].
 
