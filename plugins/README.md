@@ -3,8 +3,8 @@
 This directory contains the Rocq plugins used to expose CertiRocq commands:
 
 * `plugin/`: the main plugin, built from the extraction of the compiler by
-  `plugin/extraction.v`. It includes runtime primitive registration, GMP
-  support, and the Wasm compilation path.
+  `plugin/extraction.v`. It includes runtime primitive registration,
+  the remappings of numbers (on GMP) and of strings, and the Wasm compilation path.
 * `cplugin/`: the vanilla-extraction plugin, built from the extraction by
   `cplugin/extraction.v`. It is also used by the bootstrapped tools.
 * `common/`: OCaml code shared by both plugin variants.

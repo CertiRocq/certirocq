@@ -82,3 +82,18 @@ Example read_nums_typed : (ReadBackTyped nums) = nums := eq_refl.
 (* The values of other types are read back as before, as the values in a num *)
 Example read_mixed : (ReadBack (to_int (Succ Zero), [double (Succ Zero)])) =
   (1, [Succ (Succ Zero)]) := eq_refl.
+
+(* An eliminator implemented in C (cnum_elim.c): the remapped [match]es apply it to the
+   erasure of the type of their result first, whatever the erasure, and its wrapper drops
+   it *)
+Inductive cnum := CZero | CSucc (n : cnum).
+Axiom cnum_elim : forall {P : Type}, int -> (unit -> P) -> (int -> P) -> P.
+CertiRocq Register [ cnum_elim => "cnum_elim" with tinfo ] Include [ Absolute "cnum_elim.h" ].
+CertiRocq Extract Inductive To Constants [
+  cnum => [ int [ num_Zero num_Succ | cnum_elim ] ] ].
+
+Fixpoint cnum_to_int (n : cnum) : int :=
+  match n with CZero => 0 | CSucc n => PrimInt63.add (cnum_to_int n) 1 end.
+Definition cnum_ints := (cnum_to_int CZero, cnum_to_int (CSucc (CSucc CZero))).
+Example elim_in_C : (ReadBack cnum_ints) = (0, 2) := eq_refl.
+Example elim_in_C_typed : (ReadBackTyped cnum_ints) = (0, 2) := eq_refl.
