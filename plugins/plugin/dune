@@ -47,6 +47,7 @@
   Utils Values0 Vector VectorDef Wf ZArith_dec Zbits Zpower)
  (theories
   CertiRocq
+  micromega_plugin
   Stdlib
   Ltac2
   Flocq
@@ -111,6 +112,7 @@
  (plugins rocq-certirocq.plugin)
  (theories
   CertiRocq
+  micromega_plugin
   Stdlib
   Ltac2
   Flocq
