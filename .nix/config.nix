@@ -23,9 +23,7 @@ let
     flocq.job = false;
     flocq.override.version = "master";
     wasmcert.job = false;
-    ## Until it is merged into rocq-master: the dependency on the theory of
-    ## micromega-plugin, required by Stdlib master.
-    wasmcert.override.version = "mattam82:micromega-plugin";
+    wasmcert.override.version = "rocq-master";
     mathcomp.job = false;
     mathcomp.override.version = "master";
     parseque.job = false;
