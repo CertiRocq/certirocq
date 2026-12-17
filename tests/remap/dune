@@ -2,7 +2,7 @@
 ; Inductive To Constants), compiled and evaluated with CertiRocq Eval: compiling
 ; remap.v runs the test, with num_readback.c, the readback of its values, and
 ; cnum_elim.c, an eliminator in C; literals.v tests the literals of RemapBig and
-; RemapString, readback.v the readback of their values.
+; RemapString, readback.v the readback of their values, bytes.v PrimBytes.
 ;
 ; As in ../programs, the rule uses the plugin from the build directory, without
 ; installing it, and the description of literals of CertiRocq's theories that RemapBig
@@ -26,7 +26,8 @@
   cnum_elim.c
   cnum_elim.h
   literals.v
-  readback.v)
+  readback.v
+  bytes.v)
  (action
   (system
-   "mkdir -p _build && %{cc} -I %{workspace_root}/plugins/plugin/runtime -fPIC -O2 -c -o num_readback.o num_readback.c && %{cc} -I %{workspace_root}/plugins/plugin/runtime -fPIC -O2 -c -o cnum_elim.o cnum_elim.c && rocq c -Q %{workspace_root}/theories CertiRocq -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin remap.v && rocq c -Q %{workspace_root}/theories CertiRocq -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin literals.v && rocq c -Q %{workspace_root}/theories CertiRocq -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin readback.v")))
+   "mkdir -p _build && %{cc} -I %{workspace_root}/plugins/plugin/runtime -fPIC -O2 -c -o num_readback.o num_readback.c && %{cc} -I %{workspace_root}/plugins/plugin/runtime -fPIC -O2 -c -o cnum_elim.o cnum_elim.c && rocq c -Q %{workspace_root}/theories CertiRocq -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin remap.v && rocq c -Q %{workspace_root}/theories CertiRocq -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin literals.v && rocq c -Q %{workspace_root}/theories CertiRocq -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin readback.v && rocq c -Q %{workspace_root}/theories CertiRocq -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin bytes.v")))

@@ -82,6 +82,13 @@
    "%{cc} $(cat gmp_cflags) -I . -I %{ocaml_where} -fPIC -O2 -g -c -o %{targets} get_ordinal.c")))
 
 (rule
+ (targets prim_bytes.o)
+ (deps prim_bytes.c (glob_files *.h) gmp_cflags)
+ (action
+  (system
+   "%{cc} $(cat gmp_cflags) -I . -I %{ocaml_where} -fPIC -O2 -g -c -o %{targets} prim_bytes.c")))
+
+(rule
  (targets remap_big.o)
  (deps remap_big.c (glob_files *.h) gmp_cflags)
  (action
@@ -148,6 +155,7 @@
   (prim_string.c as coq/user-contrib/CertiRocq/Plugin/runtime/prim_string.c)
   (prim_array.c as coq/user-contrib/CertiRocq/Plugin/runtime/prim_array.c)
   (get_ordinal.c as coq/user-contrib/CertiRocq/Plugin/runtime/get_ordinal.c)
+  (prim_bytes.c as coq/user-contrib/CertiRocq/Plugin/runtime/prim_bytes.c)
   (remap_big.c as coq/user-contrib/CertiRocq/Plugin/runtime/remap_big.c)
   (remap_string.c as coq/user-contrib/CertiRocq/Plugin/runtime/remap_string.c)
   (rocq_readback.c as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_readback.c)
@@ -164,6 +172,7 @@
   (prim_string.o as coq/user-contrib/CertiRocq/Plugin/runtime/prim_string.o)
   (prim_array.o as coq/user-contrib/CertiRocq/Plugin/runtime/prim_array.o)
   (get_ordinal.o as coq/user-contrib/CertiRocq/Plugin/runtime/get_ordinal.o)
+  (prim_bytes.o as coq/user-contrib/CertiRocq/Plugin/runtime/prim_bytes.o)
   (remap_big.o as coq/user-contrib/CertiRocq/Plugin/runtime/remap_big.o)
   (remap_string.o as coq/user-contrib/CertiRocq/Plugin/runtime/remap_string.o)
   (rocq_readback.o as coq/user-contrib/CertiRocq/Plugin/runtime/rocq_readback.o)
