@@ -925,6 +925,7 @@ Section Properties.
         * exact Hord.
         * destruct ws; [contradiction | simpl; lia].
         * exact Hroom.
+        * exact Hpm.
         * exact Hun.
         * intros b o k q Hq. apply Hkp. exact Hq.
         * exact Hhdr.
