@@ -166,6 +166,9 @@ Definition block_header (ordinal : Z) (words : Z) : Z := Z.shiftl words 10 + ord
 Definition float_header : Z := block_header 253 1.
 Definition string_header (words : Z) : Z := block_header 252 words.
 
+(* The arity of a block is below this bound, so that it fits in the header above the ordinal *)
+Definition block_arity_bound : Z := 2 ^ 54.
+
 (* A primitive integer [i] is the integer [2 * i + 1] *)
 Definition int_value (i : PrimInt63.int) : int64 := Int64.repr (2 * Uint63.to_Z i + 1).
 
@@ -1169,13 +1172,20 @@ Definition check_unboxed (cenv : ctor_env) (unboxed : M.t unit) : error unit :=
               else Ret tt
             end) unboxed (Ret tt).
 
+(* Every constructor of [cenv] has an arity below [block_arity_bound] *)
+Definition ctor_arities_ok (cenv : ctor_env) : bool :=
+  forallb (fun c => Z.of_N (ctor_arity (snd c)) <? block_arity_bound)%Z (M.elements cenv).
+
 (* Returns the names for printing, the header program and the program. A program that is
-   compiled alone has the function [bodyId] and no [imports]. *)
+   compiled alone has the function [bodyId] and no [imports]. Every constructor of [cenv]
+   must fit in a block, as [ctor_arities_ok] checks. *)
 Definition compile (body_name : string) (body_id : ident) (imports : list var) (nparam : nat)
            (prims : M.t primitive) (e : exp) (cenv : ctor_env) (unboxed : M.t unit)
            (nenv : name_env)
   : error (name_env * Clight.program * Clight.program) :=
   if Archi.ptr64 then
+    if negb (ctor_arities_ok cenv)
+    then Err "Codegen: a constructor has more arguments than fit in a block header" else
     (* An identifier above those of the program, the imports, the primitives and the names *)
     let top := M.fold (fun m x _ => Pos.max m x) nenv
                       (M.fold (fun m x _ => Pos.max m x) prims

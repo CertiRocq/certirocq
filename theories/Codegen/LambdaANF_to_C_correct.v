@@ -4979,7 +4979,8 @@ Lemma compile_program_ok body_name body_id imports nparam prims e cenv unboxed n
     program_ok nparam prims cenv unboxed tmp ge body_id imports (functions e) (main_exp e).
 Proof.
   intros Hcomp Hrt Hhas.
-  unfold compile in Hcomp. rewrite ptr64 in Hcomp. cbv beta iota zeta in Hcomp.
+  unfold compile in Hcomp. rewrite ptr64 in Hcomp.
+  destruct (ctor_arities_ok cenv); [| discriminate]. cbv beta iota zeta in Hcomp.
   bind_inv_as Hcomp chk Hchk. bind_inv_as Hcomp defs Hdefs. bind_inv_as Hcomp prog' Hprog'. bind_inv_as Hcomp header' Hheader.
   apply Ret_inj in Hcomp. assert (Hprog_eq : prog' = prog) by congruence. subst prog'.
   destruct (make_program_inv _ _ _ _ Hprog') as [Hdefs_eq _]. rewrite Hdefs_eq in Hhas.
@@ -5007,7 +5008,8 @@ Lemma compile_alone_ok body_name body_id imports nparam prims e cenv unboxed nen
   runtime_ok (globalenv p) /\ has_functions (globalenv p) (prog_defs prog).
 Proof.
   intros Hcomp Hmk Hids Hub Hbid.
-  unfold compile in Hcomp. rewrite ptr64 in Hcomp. cbv beta iota zeta in Hcomp.
+  unfold compile in Hcomp. rewrite ptr64 in Hcomp.
+  destruct (ctor_arities_ok cenv); [| discriminate]. cbv beta iota zeta in Hcomp.
   bind_inv_as Hcomp chk Hchk. bind_inv_as Hcomp defs Hdefs. bind_inv_as Hcomp prog' Hprog'. bind_inv_as Hcomp header' Hheader.
   apply Ret_inj in Hcomp. assert (Hprog_eq : prog' = prog) by congruence. subst prog'.
   destruct (make_program_inv _ _ _ _ Hprog') as [Hdefs_eq _]. rewrite Hdefs_eq in *.
