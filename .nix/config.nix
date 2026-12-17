@@ -4,6 +4,9 @@ let
   rocqPackages = {
     rocq-core.override.version = "master";
     coq.override.version = "master";
+    ## Stdlib master depends on micromega-plugin master
+    micromega-plugin.job = false;
+    micromega-plugin.override.version = "master";
     stdlib.override.version = "master";
     metarocq.job = false;
     metarocq.override.version = "main";
@@ -20,7 +23,9 @@ let
     flocq.job = false;
     flocq.override.version = "master";
     wasmcert.job = false;
-    wasmcert.override.version = "rocq-master";
+    ## Until it is merged into rocq-master: the dependency on the theory of
+    ## micromega-plugin, required by Stdlib master.
+    wasmcert.override.version = "mattam82:micromega-plugin";
     mathcomp.job = false;
     mathcomp.override.version = "master";
     parseque.job = false;

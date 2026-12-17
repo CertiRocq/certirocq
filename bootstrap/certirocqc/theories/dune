@@ -6,6 +6,7 @@
   CertiRocq
   CertiRocq.Plugin
   CertiRocq.VanillaPlugin
+  micromega_plugin
   Stdlib
   Ltac2
   Flocq

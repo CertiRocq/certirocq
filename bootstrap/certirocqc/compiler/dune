@@ -3,6 +3,7 @@
  (package rocq-certirocqc)
  (theories
   CertiRocq
+  micromega_plugin
   Stdlib
   Ltac2
   Flocq
