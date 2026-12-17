@@ -4,6 +4,9 @@ let
   rocqPackages = {
     rocq-core.override.version = "master";
     coq.override.version = "master";
+    ## Stdlib master depends on micromega-plugin master
+    micromega-plugin.job = false;
+    micromega-plugin.override.version = "master";
     stdlib.override.version = "master";
     metarocq.job = false;
     metarocq.override.version = "main";
