@@ -3,7 +3,8 @@
    strings (runtime/prim_string.c): requiring this library makes CertiRocq compile them
    so, with --allow-unverified-remappings, instead of as lists of constructors. The
    bootstrapped compiler and checker of the unverified-remap variant are compiled with it
-   (bootstrap/*/remap), with RemapBig.v.
+   (bootstrap/*/remap). It exports RemapBig.v, which remaps the numbers: the C function
+   for String.length returns a nat as RemapBig represents it.
 
    - A bytestring is the primitive string of its bytes: the byte b is the character
      [char_of_byte b] (its number, which is also how CertiRocq represents the constructor
@@ -45,6 +46,8 @@
    erasure pipeline erases. *)
 
 From CertiRocq.Plugin Require Import Loader PrimInt63 PrimString.
+(* Exported: the remappings take effect when the library that makes them is imported *)
+From CertiRocq.Plugin Require Export RemapBig.
 From Corelib Require Import PrimInt63 PrimString.
 From Corelib Require Numbers.Cyclic.Int63.Uint63Axioms.
 From Stdlib Require Import ZArith.

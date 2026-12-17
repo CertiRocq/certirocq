@@ -90,9 +90,11 @@ let global_registers =
 
 let global_registers_name = "certirocq-registration"
 
+(* The includes are kept once: a library can be imported several times, e.g. by itself and
+   by one that exports it, and its C files must be linked once *)
 let cache_registers (prims, imports) =
   let (prims', imports') = !global_registers in
-  global_registers := (prims @ prims', imports @ imports')
+  global_registers := (prims @ prims', nub (imports @ imports'))
 let global_registers_input =
   let open Libobject in
   declare_object
@@ -204,7 +206,7 @@ let cache_inductive_constant_registers (inds, targets, imports) =
   let inds' = !global_inductive_constant_registers in
   global_inductive_constant_registers := inds @ inds';
   global_remap_targets := targets @ !global_remap_targets;
-  global_readback_includes := imports @ !global_readback_includes
+  global_readback_includes := nub (imports @ !global_readback_includes)
 
 let global_inductive_constant_registers_input =
   let open Libobject in
