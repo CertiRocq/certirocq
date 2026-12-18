@@ -71,29 +71,13 @@ in
           runHook postCheck
         '';
       };
-      # The workspace tests share a Dune cache for theories/.
-      CertiRocq-theories.job = true;
-      CertiRocq-bootstrap.job = true;
       rocq-core.override.version = "9.1";
     };
   };
 
   bundles."default".push-branches = ["main"];
-  ## genNixActions makes the workflow run on pull_request_target, and on
-  ## pull_request only for changes to the workflow file.  GitHub no longer
-  ## starts the pull_request_target runs (startup_failure).  After regenerating
-  ## .github/workflows/nix-action-default.yml, replace its pull_request and
-  ## pull_request_target triggers by a plain, unfiltered pull_request one, as
-  ## in MetaRocq, so that each PR runs the workflow of its own branch (fork
-  ## PRs then cannot push to the cachix caches, but are still built), with
-  ## the "edited" type, and add back its top-level env PR_BODY (the PR's
-  ## description, which chooses the MetaRocq and vo-checker versions: see
-  ## metarocqVersion above). Keep the workspace tests and the split-package
-  ## build (CertiRocq.tests.voreader-plugin) in CI. Also add by hand the step
-  ## "Determine which commit to test" of each job: its trial merge with the base
-  ## gets a git identity (the runners have none, and git merge needs one even
-  ## with --no-commit: without it, the step tested the head of the PR instead of
-  ## its merge), and it warns when it tests the head.
+  # The workflow is maintained by hand: it tests both the Dune workspace
+  # and the split nixpkgs packages, and passes PR_BODY for version selection.
 
   ## Cachix caches to use in CI
   ## Below we list some standard ones
