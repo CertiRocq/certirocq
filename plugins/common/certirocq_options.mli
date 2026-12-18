@@ -122,6 +122,12 @@ val check_build_dir : string -> string
     ([o.output_given]), it is written as given. *)
 val output_file : ?named:bool -> options -> string -> string
 
+(** [warn_overridden ~what ~registered prims] warns (certirocq-override-registration, on
+    by default) about each constant of [prims], implemented in C by the command [what]
+    ("Extract Constants", "Register"), that [registered] implements with another C
+    function: [prims] override them (#299). *)
+val warn_overridden : what:string -> registered:prim list -> prim list -> unit
+
 (** Fails on the options that name the generated files and functions ([--output],
     [--output-suffix], [--entry-point]): [CertiRocq Eval] names them itself *)
 val check_eval_args : command_args list -> unit

@@ -261,6 +261,29 @@ let output_file ?(named = false) o path =
   Hashtbl.replace written_files path ();
   path
 
+(* A constant implemented in C (Extract Constants, Register) for which another C function
+   was registered: the last one is used (#299). The plugin and the vanilla plugin may both
+   be loaded: the second one finds the warning that the first one created. *)
+let override_warning =
+  let name = "certirocq-override-registration" in
+  match CWarnings.get_warning name with
+  | CWarnings.There w -> w
+  | CWarnings.NotThere | CWarnings.OtherType -> CWarnings.create_warning ~name ()
+
+let warn_override =
+  let str_bs s = Pp.str (Caml_bytestring.caml_string_of_bytestring s) in
+  CWarnings.create_in override_warning (fun (what, kn, c, c') ->
+    Pp.(str "CertiRocq " ++ str what ++ str ": " ++ str_bs (Kernames.string_of_kername kn) ++
+        str " => \"" ++ str_bs c ++ str "\" overrides its registration with \"" ++
+        str_bs c' ++ str "\"."))
+
+let warn_overridden ~what ~(registered : prim list) (prims : prim list) =
+  List.iter (fun (((kn, c), _, _) : prim) ->
+    match List.find_opt (fun (((kn', _), _, _) : prim) -> Kernames.Kername.eqb kn kn')
+            registered with
+    | Some ((_, c'), _, _) when c' <> c -> warn_override (what, kn, c, c')
+    | _ -> ()) prims
+
 let check_eval_args l =
   let refuse o = CErrors.user_err Pp.(str "CertiRocq Eval does not take the option " ++
     str o ++ str ": it names the files and the functions that it generates itself.") in

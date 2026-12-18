@@ -107,6 +107,8 @@ let register (prims : prim list) (imports : import list) : unit =
     | FromAbsolutePath s -> FromRelativePath (Filename.concat curlib s)
     | _ -> i) imports) in
   (* Feedback.msg_debug Pp.(str"Prims: " ++ prlist_with_sep spc (fun ((x, y), wt) -> str (string_of_bytestring y)) (fst newr)); *)
+  (* the new registrations come first, overriding the previous ones *)
+  warn_overridden ~what:"Register" ~registered:(fst !global_registers) prims;
   Lib.add_leaf (global_registers_input newr)
 
 let get_global_prims () = fst !global_registers
@@ -294,6 +296,8 @@ let default_options () : options =
     ()
 
 let make_options (l : command_args list) (pr : prim list) (fname : string) : options =
+  (* the constants of the command override the registered ones *)
+  warn_overridden ~what:"Extract Constants" ~registered:(get_global_prims ()) pr;
   Certirocq_options.make_options
     ~build_dir:(get_build_dir_opt ())
     ~inductives_mapping:(get_global_inductives_mapping ())
@@ -372,7 +376,7 @@ let make_pipeline_options ?(unboxing = true) (opts : options) =
   (* Typed erasure keeps all the arguments of the constants implemented in C, as untyped
      erasure does, so that their wrappers take them whatever the erasure: the arguments that
      the C functions do not take are dropped by the wrappers (see [Pipeline_utils.primitive]) *)
-  let prims = List.map (fun ((kn, _), _, _) -> kn) (global_prims opts @ opts.prims) in
+  let prims = List.map (fun ((kn, _), _, _) -> kn) (opts.prims @ global_prims opts) in
   let dearging_config =
     { Erasure0.default_dearging_config with
       ETransform.overridden_masks = (fun kn ->
@@ -395,7 +399,9 @@ let make_pipeline_options ?(unboxing = true) (opts : options) =
   let debug  = opts.debug in
   let anf_variant = nat_of_caml_int opts.anf_variant in
   let toplevel_name = bytestring_of_string opts.toplevel_name in
-  let prims = global_prims opts @ opts.prims in
+  (* the constants of the command first: they override the registered ones (#299), as
+     [find_prim] takes the first one *)
+  let prims = opts.prims @ global_prims opts in
   let prims = quote_prims prims in
   let inductives_mapping = quote_inductives_mapping opts.inductives_mapping in
   (* Feedback.msg_debug Pp.(str"Prims: " ++ prlist_with_sep spc (fun ((x, y), wt) -> str (string_of_bytestring y)) prims); *)
@@ -425,7 +431,7 @@ let quote_term ~opaque_access opts env sigma c =
      [Plugin_utils.bind_remapping_constants]) *)
   let sigma, c =
     if opts.unverified_remappings then
-      let exclude = List.map (fun ((kn, _), _, _) -> kn) (get_global_prims () @ opts.prims) in
+      let exclude = List.map (fun ((kn, _), _, _) -> kn) (opts.prims @ get_global_prims ()) in
       bind_remapping_constants env sigma ~exclude opts.extracted_inductives c
     else sigma, c
   in
@@ -435,7 +441,7 @@ let quote_term ~opaque_access opts env sigma c =
   let time = (Unix.gettimeofday() -. time) in
   debug_msg debug (Printf.sprintf "Finished quoting in %f s.. compiling to L7." time);
   (* constants implemented in C lose their bodies *)
-  let prims = quote_prims (get_global_prims () @ opts.prims) in
+  let prims = quote_prims (opts.prims @ get_global_prims ()) in
   Obj.magic (Pipeline_utils.strip_prim_bodies prims (Obj.magic term))
 
 let quote ~opaque_access opts gr =
