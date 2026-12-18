@@ -33,12 +33,12 @@ jobs:
           extraPullNames: coq, coq-community, math-comp
       - name: Build ${{ github.job }}
         run: |
-          args=(--argstr job "$GITHUB_JOB")
-          if [[ $GITHUB_JOB == CertiRocq ]]; then
-            # The internal reader plugin depends on all split packages.
-            args+=(-A 0.tests.voreader-plugin)
-          fi
-          nix-build --no-out-link --argstr bundle default "${args[@]}"
+          case "$GITHUB_JOB" in
+            CertiRocq-theories) set -- --argstr job CertiRocq-tests -A 0.theories ;;
+            CertiRocq) set -- --argstr job CertiRocq-tests -A 0.tests.voreader-plugin ;;
+            *) set -- --argstr job "$GITHUB_JOB" ;;
+          esac
+          nix-build --no-out-link --argstr bundle default "$@"
 
   coq:
     needs: rocq-core
@@ -56,11 +56,15 @@ jobs:
     needs: metarocq-safechecker
     runs-on: ubuntu-latest
     steps: *build
+  CertiRocq-theories:
+    needs: metarocq-erasure
+    runs-on: ubuntu-latest
+    steps: *build
   CertiRocq:
-    needs: [metarocq-erasure, vochecker]
+    needs: [CertiRocq-theories, vochecker]
     runs-on: ubuntu-latest
     steps: *build
   CertiRocq-tests:
-    needs: [metarocq-erasure, vochecker]
+    needs: [CertiRocq-theories, vochecker]
     runs-on: ubuntu-latest
     steps: *build
