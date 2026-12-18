@@ -20,6 +20,33 @@ Local Arguments Z.sub : simpl never.
 Lemma ptr64 : Archi.ptr64 = true.
 Proof. reflexivity. Qed.
 
+(* Since CompCert 3.18, loadv and storev check for wraparound. Even the
+   last aligned word in the address space fits entirely below the modulus. *)
+Lemma aligned_word_bound ofs :
+  (8 | Ptrofs.unsigned ofs) -> Ptrofs.unsigned ofs + 8 <= Ptrofs.modulus.
+Proof.
+  intros [q Hq]. pose proof (Ptrofs.unsigned_range ofs).
+  change Ptrofs.modulus with 18446744073709551616 in *. lia.
+Qed.
+
+Lemma loadv_word m b ofs v :
+  Mem.load Mptr m b (Ptrofs.unsigned ofs) = Some v ->
+  Mem.loadv Mptr m (Vptr b ofs) = Some v.
+Proof.
+  intros Hl. destruct (Mem.load_valid_access _ _ _ _ _ Hl) as [_ Hal].
+  unfold Mem.loadv. rewrite zle_true by (apply aligned_word_bound; exact Hal). exact Hl.
+Qed.
+
+Lemma storev_word chunk m b ofs v m' :
+  size_chunk chunk = 8 -> align_chunk chunk = 8 ->
+  Mem.store chunk m b (Ptrofs.unsigned ofs) v = Some m' ->
+  Mem.storev chunk m (Vptr b ofs) v = Some m'.
+Proof.
+  intros Hsize Halign Hst. destruct (Mem.store_valid_access_3 _ _ _ _ _ _ Hst) as [_ Hal].
+  rewrite Halign in Hal. unfold Mem.storev.
+  rewrite zle_true by (rewrite Hsize; now apply aligned_word_bound). exact Hst.
+Qed.
+
 (* A float that is stored is read back as the word of its bits *)
 Lemma load_store_float m b o f m' :
   Mem.store Mfloat64 m b o (Vfloat f) = Some m' -> (8 | o) ->

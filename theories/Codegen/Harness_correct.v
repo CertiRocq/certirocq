@@ -188,11 +188,7 @@ Section Walker.
     simpl in Hrep. inversion Hrep as [| ? ? ord bl ofs Hrt _ _ Hbound _ Hhd Hfields | | | |];
       subst. rewrite (ctor_rep_of_at _ _ _ _ _ HtS) in Hrt. inversion Hrt; subst ord. clear Hrt.
     apply (proj1 (rs_isptr _ _ _ _ Hspec)).
-    apply Mem.load_valid_access in Hhd. destruct Hhd as [_ Hal].
-    unfold Mptr in Hal. rewrite ptr64 in Hal. simpl in Hal.
-    replace (Ptrofs.unsigned ofs) with ((Ptrofs.unsigned ofs - 8) + 2 * 4) by lia.
-    apply Z.divide_add_r; [| exists 4; lia].
-    eapply Z.divide_trans; [| exact Hal]. exists 4; lia.
+    eapply repr_val_ptr_even. exact Hrep.
   Qed.
 
   Lemma walker_behaves s :
@@ -226,11 +222,7 @@ Section Walker.
       match goal with H : Ret (Constant _) = Ret (Constant _) |- _ => inversion H; subst end.
       (* the block pointer is even: its header is an aligned word *)
       assert (Heven : (2 | Ptrofs.unsigned ofs)).
-      { apply Mem.load_valid_access in Hhd. destruct Hhd as [_ Hal].
-        unfold Mptr in Hal. rewrite ptr64 in Hal. simpl in Hal.
-        replace (Ptrofs.unsigned ofs) with ((Ptrofs.unsigned ofs - 8) + 2 * 4) by lia.
-        apply Z.divide_add_r; [| exists 4; lia].
-        eapply Z.divide_trans; [| exact Hal]. exists 4; lia. }
+      { eapply repr_val_ptr_even. exact Hrep. }
       assert (Hcall : external_call is_ptr_ef ge [Vptr bl ofs] m E0 Vtrue m)
         by (apply (proj1 (rs_isptr _ _ _ _ Hspec)); exact Heven).
       set (le' := PTree.set hBoxedId Vtrue le).
@@ -239,12 +231,12 @@ Section Walker.
       assert (Hf0 : eval_expr ge empty_env le' m (field (Etempvar hStrId tvalue) 0)
                                 (Vlong (Int64.repr (2 * Z.of_nat n + 1)))).
       { eapply eval_field; [reflexivity | exact Hs |].
-        rewrite Z.mul_0_r, Ptrofs.add_zero. exact Hl0. }
+        rewrite Z.mul_0_r, Ptrofs.add_zero. apply loadv_word. exact Hl0. }
       assert (Hf1 : eval_expr ge empty_env le' m (field (Etempvar hStrId tvalue) 1) w1).
       { eapply eval_field; [reflexivity | exact Hs |].
         assert (Hmax : Ptrofs.max_unsigned = 18446744073709551615)
           by (unfold Ptrofs.max_unsigned; rewrite Ptrofs.modulus_eq64 by reflexivity; reflexivity).
-        simpl length in Hbound. simpl. rewrite Ptrofs.add_unsigned.
+        apply loadv_word. simpl length in Hbound. simpl. rewrite Ptrofs.add_unsigned.
         rewrite (Ptrofs.unsigned_repr 8) by lia.
         rewrite Ptrofs.unsigned_repr by (pose proof (Ptrofs.unsigned_range ofs); lia).
         exact Hl1. }
