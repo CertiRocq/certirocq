@@ -9,6 +9,7 @@
 # - the output of `certirocq check`, against expected/check_NAME.txt;
 # - the executables that `certirocq compile` builds, in several variants
 #   (optimization levels, CPS, CompCert, --verified), which must run;
+# - the WebAssembly modules of `--target wasm`, the same with both bootstrapped compilers;
 # - the options that it refuses.
 #
 # The compiler is the bootstrapped one of the verified pipeline by default; the other
@@ -254,6 +255,52 @@ if command -v ccomp >/dev/null 2>&1; then
         eval --compiler ocaml --verified Verified.vo v_shape
 fi
 
+# WebAssembly (--target wasm), with the bootstrapped compilers and the extracted one of
+# CertiRocq.Plugin, whose modules tests/wasm runs
+
+# expect_same_wasm NAME LIB DEF: certirocq emit --target wasm writes the same module for
+# DEF with the two bootstrapped compilers. The one of CertiRocq.Plugin numbers the names
+# differently, as in C: its session registers the primitives of GMP.
+expect_same_wasm() {
+    name=$1
+    TOTAL=$((TOTAL + 1))
+    for c in verified unverified-remap; do
+        mkdir -p "$TMP/$name.$c"
+        if ! certirocq emit --target wasm --compiler "$c" -d "$TMP/$name.$c" "$2" "$3"; then
+            fail "$name: certirocq emit --target wasm --compiler $c failed" "$TMP/$name.out" "$TMP/$name.err"
+            return
+        fi
+    done
+    if ! diff -r "$TMP/$name.verified" "$TMP/$name.unverified-remap" >"$TMP/$name.diff" 2>&1; then
+        fail "$name: the modules differ" "$TMP/$name.diff" /dev/null
+    else
+        pass "$name"
+    fi
+}
+
+# expect_wasm NAME LIB DEF ARGS...: certirocq compile --target wasm ARGS... writes a
+# WebAssembly module (which starts with the bytes \0asm)
+expect_wasm() {
+    name=$1
+    lib=$2
+    def=$3
+    shift 3
+    TOTAL=$((TOTAL + 1))
+    module="$TMP/$name.wasm"
+    if ! certirocq compile --target wasm "$@" -o "$module" "$lib" "$def"; then
+        fail "$name: certirocq compile --target wasm failed" "$TMP/$name.out" "$TMP/$name.err"
+    elif [ "$(head -c 4 "$module" | od -An -c | tr -d ' ')" != '\0asm' ]; then
+        fail "$name: $module is not a WebAssembly module" /dev/null /dev/null
+    else
+        pass "$name"
+    fi
+}
+
+expect_same_wasm emit_wasm_demo1 Programs.vo demo1
+expect_same_wasm emit_wasm_binom CertiRocq.Tests.cli.Benchmarks binom
+expect_wasm compile_wasm_list_sum Programs.vo list_sum
+expect_wasm compile_wasm_ocaml_list_sum Programs.vo list_sum --compiler ocaml
+
 # The options of the compiler, from its table of options (-O first, then --lbox-opt and
 # --anf-opt in order)
 expect_output eval_options_demo1 eval_demo1 \
@@ -270,6 +317,12 @@ expect_error verified_clang "--verified compiles the C code with CompCert" \
 expect_error eval_verified_clang "--verified compiles the C code with CompCert" \
     eval --verified --cc clang Programs.vo demo1
 expect_error eval_unknown "not_a_definition" eval Programs.vo not_a_definition
+expect_error wasm_vanilla "no backend to WebAssembly" \
+    compile --target wasm --compiler vanilla-ocaml Programs.vo demo1
+expect_error wasm_glue "--glue: the glue code is C code" \
+    emit --target wasm --glue glue Programs.vo demo1
+expect_error wasm_cc "--cc: a WebAssembly module is not compiled by a C compiler" \
+    compile --target wasm --cc clang Programs.vo demo1
 expect_error load_unknown "Unable to locate library" eval CertiRocq.Tests.cli.NoSuchModule demo1
 
 if [ -n "$FAILED" ]; then

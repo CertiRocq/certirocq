@@ -20,5 +20,15 @@ Definition compile (opts : Options) (p : Template.Ast.Env.program) hwt hmap :=
 Transparent CertiRocq.Compiler.pipeline.compile.
 
 (* [hwt] and [hmap] are proofs, so erasure removes their uses: the C wrapper passes placeholders *)
-Definition certirocqc (opts : Options) (p : Template.Ast.Env.program) hwt hmap :=
+Definition certirocqc_C (opts : Options) (p : Template.Ast.Env.program) hwt hmap :=
   compile opts p hwt hmap.
+
+(** * The pipeline to WebAssembly: λANF compiled by the backend of theories/CodegenWasm,
+    and printed in the binary format *)
+Definition certirocqc_wasm (opts : Options) (p : Template.Ast.Env.program) hwt hmap :=
+  compile_Wasm opts p hwt hmap.
+
+(** The compiler: both pipelines, compiled to one C program, so that the code that they
+    share is compiled once. The C wrapper runs the first (to C) or the second (to
+    WebAssembly). *)
+Definition certirocqc := (certirocqc_C, certirocqc_wasm).

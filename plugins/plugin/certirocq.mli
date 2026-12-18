@@ -44,6 +44,12 @@ module type CompilerInterface = sig
 
   val generate_glue : Pipeline_utils.coq_Options -> Ast0.Env.global_declarations -> 
     (((name_env * Clight.program) * Clight.program) * Bytestring.String.t list) CompM.error
+
+  (** The pipeline to WebAssembly, if the compiler has one: the module, in the binary
+      format *)
+  val compile_wasm :
+    (Pipeline_utils.coq_Options -> Ast0.Env.program ->
+     Bytestring.String.t CompM.error * Bytestring.String.t) option
 end
 
 module CompileFunctor (CI : CompilerInterface) : sig

@@ -458,6 +458,12 @@ module type CompilerInterface = sig
   val generate_glue : Pipeline_utils.coq_Options -> Ast0.Env.global_declarations ->
     (((name_env * Clight.program) * Clight.program) * Bytestring.String.t list) CompM.error
 
+  (** The pipeline to WebAssembly, if the compiler has one: the module, in the binary
+      format *)
+  val compile_wasm :
+    (Pipeline_utils.coq_Options -> Ast0.Env.program ->
+     Bytestring.String.t CompM.error * Bytestring.String.t) option
+
 end
 
 module MLCompiler : CompilerInterface with
@@ -465,6 +471,7 @@ module MLCompiler : CompilerInterface with
   = struct
   type name_env = BasicAst.name Term0.M.t
   let compile = Pipeline.compile
+  let compile_wasm = Some Pipeline.compile_Wasm
   let printProg prog names (dest : string) (imports : import list) =
     let imports' = List.filter_map (fun i -> match i with
       | FromRelativePath s -> Some ("#include \"" ^ s ^ "\"")
@@ -1048,11 +1055,15 @@ module CompileFunctor (CI : CompilerInterface) = struct
     Printf.fprintf f "%s" s;
     close_out f
 
+  (* Compiles [gr] to a WebAssembly module, in the file [F.wasm] of the build directory *)
   let compile_wasm ~opaque_access opts gr =
+    let compile_wasm = match CI.compile_wasm with
+      | Some f -> f
+      | None -> CErrors.user_err Pp.(str "This compiler has no backend to WebAssembly.") in
     let term = quote ~opaque_access opts gr in
     let debug = opts.debug in
     let options = make_pipeline_options opts in
-    let p = Pipeline.compile_Wasm options (Obj.magic term) in
+    let p = compile_wasm options (Obj.magic term) in
     match p with
     | (CompM.Ret prg, dbg) ->
       debug_msg debug "Finished compiling, printing to file.";
@@ -1330,4 +1341,5 @@ let () =
        ~glue:glue_command
        ~build_C:(fun ~opaque_access o gr -> build_C ~opaque_access o gr [])
        ~eval_gr:(fun ~opaque_access o gr -> eval_gr ~opaque_access o gr [])
-       ~show_ir)
+       ~show_ir
+       ~compile_wasm)

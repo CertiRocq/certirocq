@@ -9,6 +9,8 @@ type compiler = {
             Certirocq.options -> Names.GlobRef.t -> Constr.t;
   show_ir : opaque_access:Global.indirect_accessor ->
             Certirocq.options -> Names.GlobRef.t -> unit;
+  compile_wasm : opaque_access:Global.indirect_accessor ->
+                 Certirocq.options -> Names.GlobRef.t -> unit;
 }
 
 type scope = Certirocq_registry.scope = Closure | Library | All
@@ -31,7 +33,7 @@ let register_compiler (c : compiler) =
              (o.Certirocq_options.filename ^ o.Certirocq_options.ext ^ ".c"))
        ~get_name:Certirocq.get_name
        ~compile_only:c.compile_only ~glue:c.glue ~build_C:c.build_C ~eval_gr:c.eval_gr
-       ~show_ir:c.show_ir)
+       ~show_ir:c.show_ir ~compile_wasm:c.compile_wasm)
 
 let register_checker (c : checker) =
   let flags { Certirocq_registry.check_univs; prop_sub_type; indices_matter; with_eta } =

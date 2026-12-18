@@ -27,6 +27,11 @@ VERNAC COMMAND EXTEND CertiRocqCCompile CLASSIFIED AS QUERY STATE opaque_access
     let opts = make_options l (register_prims cs) (get_name gr) in
     Certirocqc.compile_only opts gr imps
   }
+| [ "CertiRocqC" "Compile" "Wasm" cargs_list(l) global(gr) ] -> {
+    let gr = Nametab.global gr in
+    let opts = make_options l [] (get_name gr) in
+    Certirocqc.compile_wasm opts gr
+  }
 | [ "CertiRocqC" "Run" cargs_list(l) global(gr) "Extract" "Constants" "[" extract_cnst_list_sep(cs, ",") "]" "Include" "[" cinclude_list_sep(imps, ",") "]" ] -> {
   let gr = Nametab.global gr in
   let opts = make_options l (register_prims cs) (get_name gr) in

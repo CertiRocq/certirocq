@@ -7,6 +7,7 @@ open Toplevel0
 open Pipeline_utils
 
 external certirocq_pipeline : coq_Options -> Ast0.Env.program -> coq_Cprogram CompM.error * Bytestring.String.t = "certirocq_pipeline_wrapper"
+external certirocq_wasm_pipeline : coq_Options -> Ast0.Env.program -> Bytestring.String.t CompM.error * Bytestring.String.t = "certirocq_wasm_pipeline_wrapper"
 let info s = Feedback.msg_info (Pp.str s)
 
 let msg_info s =
@@ -294,7 +295,8 @@ let fix_opts opts =
   Pipeline_utils.{ opts with erasure_config =
     { opts.erasure_config with Erasure0.inlined_constants = Obj.magic (fix_set opts.erasure_config.Erasure0.inlined_constants) } }
 
-let compile opts prog =
+(* Runs [pipeline], one of the pipelines of the compiled compiler, on a program *)
+let run pipeline opts prog =
   info "Calling certirocq-compiled certirocq";
   let opts = Repr.options (fix_opts opts) in
   (* let pretty= Pretty.print_program false (Obj.magic (Caml_nat.nat_of_caml_int 100)) (Obj.magic prog) in *)
@@ -308,8 +310,19 @@ let compile opts prog =
           info "Fixed quoted program"; prog) in
   (* time (str"Compilation with bootstrapped compiler") *)
   error := None;
-  let res, log = certirocq_pipeline opts prog in
+  let res, log = pipeline opts prog in
   info "Certirocq pipeline ran";
   raise_error ();
   (* print_obj 10 (Obj.repr res); *)
-  Repr.cprogram res, Repr.out_bytestring log
+  res, Repr.out_bytestring log
+
+let compile opts prog =
+  let res, log = run certirocq_pipeline opts prog in
+  Repr.cprogram res, log
+
+(* The pipeline to WebAssembly: the module, in the binary format *)
+let compile_wasm opts prog =
+  let res, log = run certirocq_wasm_pipeline opts prog in
+  (match res with
+   | CompM.Err s -> CompM.Err (Repr.out_bytestring s)
+   | CompM.Ret m -> CompM.Ret (Repr.out_bytestring m)), log

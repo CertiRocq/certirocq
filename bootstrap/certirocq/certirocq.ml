@@ -48,6 +48,9 @@ let quote_sharing = ref false   (* --quote-sharing *)
    is a plugin, which the command loads (see [compiler_loader]) *)
 type compiler_choice = Ocaml | Vanilla_ocaml | Bootstrapped_verified | Bootstrapped_remap
 let compiler_choice = ref Bootstrapped_verified
+(* --target: what the definitions are compiled to, C code or a WebAssembly module *)
+type target = C | Wasm
+let target = ref C
 let checker_remap = ref false   (* --checker unverified-remap *)
 (* The flags of check, MetaRocq's checker_flags: Rocq's by default *)
 let check_univs = ref true
@@ -379,7 +382,23 @@ let resolve_compiler () =
 
 (* Commands *)
 
+(* Compiles the definition [name] of the library to a WebAssembly module: as there is
+   nothing to link, the module is the result *)
+let compile_wasm lib name =
+  if !cc <> None then die "--cc: a WebAssembly module is not compiled by a C compiler";
+  let out = absolute (match !output with Some o -> o | None -> name ^ ".wasm") in
+  with_library ~loader:(compiler_loader ()) lib (fun lib ->
+      let gr = global lib name in
+      with_work_dir (fun dir ->
+          let built = timed ("compiled " ^ name) (fun () ->
+              (the_compiler ()).compile_wasm ~opaque_access (options dir) gr) in
+          copy built out;
+          result ("certirocq: wrote " ^ out)))
+
 let compile lib name =
+  match !target with
+  | Wasm -> compile_wasm lib name
+  | C ->
   let compiler = resolve_compiler () in
   let exe = absolute (match !output with Some o -> o | None -> name) in
   with_library ~loader:(compiler_loader ()) lib (fun lib ->
@@ -477,8 +496,10 @@ let vo files =
       | _ -> ())
 
 (* Compiles the definitions of the library to C, as [CertiRocqC Compile], and
-   generates the glue code, as [CertiRocqC Generate Glue] *)
+   generates the glue code, as [CertiRocqC Generate Glue]; or, with --target wasm, to
+   WebAssembly modules, as [CertiRocqC Compile Wasm] *)
 let emit lib names =
+  if !target = Wasm && !glue <> None then die "--glue: the glue code is C code, of --target c";
   let dir = absolute !build_dir in
   if not (Sys.file_exists dir) then Sys.mkdir dir 0o755;
   with_library ~loader:(compiler_loader ()) lib (fun lib ->
@@ -486,7 +507,10 @@ let emit lib names =
       List.iter (fun name ->
           let gr = global lib name in
           let opts = options dir @ (match !output with Some f -> ["output", f] | None -> []) in
-          let file = timed ("compiled " ^ name) (fun () -> compiler.compile_only ~opaque_access opts gr) in
+          let compile = match !target with
+            | C -> compiler.compile_only
+            | Wasm -> compiler.compile_wasm in
+          let file = timed ("compiled " ^ name) (fun () -> compile ~opaque_access opts gr) in
           result ("certirocq: wrote " ^ file))
         names;
       Option.iter (fun file ->
@@ -590,6 +614,13 @@ let cc_t =
     "The C compiler: clang, gcc, compcert, or the path of one (default: clang, or gcc; \
      compcert with $(b,--verified))."))
 
+let target_t = set target Arg.(value & opt (enum ["c", C; "wasm", Wasm]) C &
+                               info ["target"] ~docv:"TARGET" ~doc:
+    "What the definitions are compiled to: C code ($(b,c), the default), or a WebAssembly \
+     module ($(b,wasm)), by the backend of theories/CodegenWasm, whose correctness is \
+     proved. The compilers of the vanilla plugin ($(b,--compiler vanilla-ocaml)) have no \
+     backend to WebAssembly.")
+
 let output_t doc = Term.(const (fun o -> output := o) $ Arg.(value & opt (some string) None & info ["o"] ~docv:"FILE" ~doc))
 
 let lib_t = Arg.(required & pos 0 (some string) None & info [] ~docv:"LIB" ~doc:"The library (see LIBRARIES).")
@@ -623,7 +654,7 @@ let build_dir_t doc =
   Term.(const (fun d -> build_dir := d) $ Arg.(value & opt string "." & info ["d"] ~docv:"DIR" ~doc))
 
 let emit_t = all [
-    build_dir_t "The directory of the C code.";
+    build_dir_t "The directory of the C code, or of the WebAssembly modules.";
     Term.(const (fun g -> glue := g) $ Arg.(value & opt (some string) None & info ["glue"] ~docv:"FILE" ~doc:
       "Also write the glue code that applies closures and reads values, to $(docv).c and \
        $(docv).h of the directory of $(b,-d)."));
@@ -656,11 +687,13 @@ let compile_cmd =
   Cmd.group
     (Cmd.info "compile" ~man:man_library
        ~doc:"Compile the definition NAME of LIB (default: main) to an executable, linked \
-             with the runtime of CertiRocq; $(b,compile show-ir) writes its last \
-             intermediate representation instead.")
+             with the runtime of CertiRocq, or with $(b,--target wasm) to a WebAssembly \
+             module; $(b,compile show-ir) writes its last intermediate representation \
+             instead.")
     ~default:(command_term
-      [common_t; compiler_choice_t; compiler_args_t (); cc_t;
-       output_t "The executable (default: NAME)."]
+      [common_t; compiler_choice_t; compiler_args_t (); cc_t; target_t;
+       output_t "The executable (default: NAME), or the WebAssembly module (default: \
+                 NAME.wasm)."]
       Term.(const (fun lib name () -> compile (library lib) name) $ lib_t $
             Arg.(value & pos 1 string "main" & info [] ~docv:"NAME")))
     [show_ir_cmd]
@@ -733,8 +766,9 @@ let emit_cmd =
                        building an executable: for the definition M.NAME, where M is the \
                        module of LIB, the files M.NAME.c and M.NAME.h (e.g. \
                        Stdlib.Lists.List.map.c), or FILE.c and FILE.h with $(b,-o) FILE, \
-                       in the directory of $(b,-d)."
-    [common_t; compiler_choice_t; compiler_args_t (); emit_t;
+                       in the directory of $(b,-d); with $(b,--target wasm), the \
+                       WebAssembly module M.NAME.wasm, or FILE.wasm."
+    [common_t; compiler_choice_t; compiler_args_t (); emit_t; target_t;
      output_t "Of one definition: the base name of the C files."]
     Term.(const (fun lib names () ->
         if !output <> None && List.length names > 1 then die "-o: only one definition";
