@@ -73,6 +73,11 @@ let
   # rules of a theory and their inputs are the same in the full source tree. dune adds
   # the rules that it runs to the copy, so the copy is writable.
   useTheoriesCache = !theoriesOnly && CertiRocq-theories != null;
+  # Use the same patches as the installed CompCert: the v3.18 tag still says
+  # 3.17 in VERSION, which the backend checks against compcert.config.
+  compcertSource = pkgs.applyPatches {
+    inherit (compcert) src patches;
+  };
 in
 (mkCoqDerivation ({
   # A name of its own for the bootstrap, which the Nix CI needs to tell the two
@@ -169,7 +174,7 @@ in
     echo "===== COMPCERT_BACKEND=1: the plugin with CompCert's backend, and tests/fo_io through the Asm route ====="
     rm -rf submodules/CompCert
     mkdir -p submodules
-    cp -r ${compcert.src} submodules/CompCert
+    cp -r ${compcertSource} submodules/CompCert
     chmod -R u+w submodules/CompCert
     if ( set -x; COMPCERT_BACKEND=1 dune build -p ${packages} @install @tests/fo_io/runtest \
            --display=short ''${enableParallelBuilding:+-j $NIX_BUILD_CORES} ); then
