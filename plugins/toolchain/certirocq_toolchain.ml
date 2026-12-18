@@ -128,7 +128,8 @@ let link_flags = function
   | Gcc -> "-fPIC -w -g"
   | CompCert -> "-g"
 
-let compile_c ?log ~compiler ?flags ~include_dirs src obj =
+let compile_c ?log ?(output = ignore) ~compiler ?flags ~include_dirs src obj =
+  output obj;
   let flags = match flags with Some f -> f | None -> c_flags compiler.kind in
   let includes = String.concat " " (List.map (fun d -> "-I " ^ Filename.quote d) include_dirs) in
   let cmd =
@@ -143,11 +144,14 @@ let library_args name =
     List.filter ((<>) "") (String.split_on_char ' ' (String.trim out))
   | _ -> ["-l" ^ name]
 
-let link_executable ?log ~compiler ~lib_dirs args exe =
+let link_executable ?log ?(output = ignore) ~compiler ~lib_dirs args exe =
+  output exe;
   (* -Ldir: CompCert does not accept -L dir *)
   let lib_dirs = String.concat " " (List.map (fun d -> "-L" ^ Filename.quote d) lib_dirs) in
+  (* -lm, after the objects: the primitive floats of the runtime (prim_floats.c) use libm,
+     which is not part of the C library on Linux *)
   let cmd =
-    Printf.sprintf "%s %s %s -o %s %s"
+    Printf.sprintf "%s %s %s -o %s %s -lm"
       (Filename.quote compiler.path) (link_flags compiler.kind) lib_dirs
       (Filename.quote exe) (String.concat " " args)
   in
@@ -155,10 +159,10 @@ let link_executable ?log ~compiler ~lib_dirs args exe =
 
 (* The object file of the runtime file [name ^ ".c"]: the installed one, or, with
    [compile_runtime], the one compiled from its source in [build_dir] *)
-let runtime_object ?log ~compiler ~runtime_dir ~build_dir ~compile_runtime name =
+let runtime_object ?log ?output ~compiler ~runtime_dir ~build_dir ~compile_runtime name =
   if compile_runtime then begin
     let obj = Filename.concat build_dir (name ^ ".o") in
-    compile_c ?log ~compiler ~include_dirs:[runtime_dir]
+    compile_c ?log ?output ~compiler ~include_dirs:[runtime_dir]
       (runtime_file runtime_dir (name ^ ".c")) obj;
     obj
   end
@@ -166,20 +170,20 @@ let runtime_object ?log ~compiler ~runtime_dir ~build_dir ~compile_runtime name 
 
 let gc_objects runtime_object = List.map runtime_object ["gc_stack"; "certirocq_gc"]
 
-let gc_runtime ?log ~compiler ~runtime_dir ~build_dir ?(compile_runtime = false) () =
-  gc_objects (runtime_object ?log ~compiler ~runtime_dir ~build_dir ~compile_runtime)
+let gc_runtime ?log ?output ~compiler ~runtime_dir ~build_dir ?(compile_runtime = false) () =
+  gc_objects (runtime_object ?log ?output ~compiler ~runtime_dir ~build_dir ~compile_runtime)
 
-let build_executable ?log ~compiler ~runtime_dir ~build_dir ?(compile_runtime = false) ?main
+let build_executable ?log ?output ~compiler ~runtime_dir ~build_dir ?(compile_runtime = false) ?main
     link_args name =
-  let runtime_object = runtime_object ?log ~compiler ~runtime_dir ~build_dir ~compile_runtime in
+  let runtime_object = runtime_object ?log ?output ~compiler ~runtime_dir ~build_dir ~compile_runtime in
   let main =
     match main with
     | Some m -> m
     | None -> runtime_object "certirocq_run_main"
   in
   let gc = gc_objects runtime_object in
-  compile_c ?log ~compiler ~include_dirs:[build_dir; runtime_dir] (name ^ ".c") (name ^ ".o");
-  link_executable ?log ~compiler ~lib_dirs:[build_dir; runtime_dir]
+  compile_c ?log ?output ~compiler ~include_dirs:[build_dir; runtime_dir] (name ^ ".c") (name ^ ".o");
+  link_executable ?log ?output ~compiler ~lib_dirs:[build_dir; runtime_dir]
     (List.map Filename.quote gc @ Filename.quote (name ^ ".o") :: Filename.quote main :: link_args)
     name
 
