@@ -126,6 +126,18 @@ run the language server in it.
 `nix-shell --arg ocaml5 false` gives the environment of the Nix CI instead,
 with OCaml 4.14 as in CI.
 
+`nix-build` at the root builds and tests CertiRocq with its bootstrapped
+compiler and checker, as the `CertiRocq-bootstrap` job of the Nix CI, and
+installs the `certirocq` command, which runs without any other setup:
+
+```console
+$ nix-build
+$ ./result/bin/certirocq eval tests/cli/Programs.v demo1
+$ ./result/bin/certirocq compile --target wasm tests/cli/Programs.v list_sum
+```
+
+`nix-build --argstr job CertiRocq` builds the theories and plugins alone.
+
 ## Troubleshooting
 
 **`Unable to locate library EImplementLazyForce with prefix MetaRocq.Erasure`**:
