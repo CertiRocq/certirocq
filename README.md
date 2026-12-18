@@ -25,13 +25,15 @@ You can also find end-to-end examples in [tests/programs/tests.v](tests/programs
 
 See [INSTALL.md](INSTALL.md)  for installation instructions.
 
-## Current Members
+## Team
 
-Yannick Forster, Joomy Korkut, Zoe Paraskevopoulou, and Matthieu Sozeau.
+Project coordinator: Zoe Paraskevopoulou 
+
+Current team members: Andrew Appel, Yannick Forster, Joomy Korkut, and Matthieu Sozeau.
 
 ## Past Members and Contributors
 
-Andrew Appel, Abhishek Anand, Anvay Grover, John Li, Greg Morrisett, Randy Pollack, Olivier Savary Belanger, Matthew Weaver
+Abhishek Anand, Anvay Grover, John Li, Greg Morrisett, Randy Pollack, Olivier Savary Belanger, Matthew Weaver
 
 ## License
 
