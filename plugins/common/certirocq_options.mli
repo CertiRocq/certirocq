@@ -114,8 +114,8 @@ val args_of_named : (string * string) list -> command_args list
 val check_build_dir : string -> string
 
 (** [output_file o path] is [path], a file that a command is about to write. Fails if
-    the file exists, unless [o.overwrite] (a build directory was given) or a command of
-    this process wrote it. *)
+    the file exists, unless it is under the build directory and [o.overwrite] (a build
+    directory was given), or a command of this process wrote it. *)
 val output_file : options -> string -> string
 
 (** Fails on the options that name the generated files and functions ([--output],

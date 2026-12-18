@@ -23,3 +23,8 @@ CertiRocq Run w.
 (** In a build directory that is given, they overwrite files *)
 
 CertiRocq Run --build-dir "bd" --output "T.v" w.
+
+(** but not out of it: bd/../T.v is this file, as bd/link, which the rule in dune creates *)
+
+Fail CertiRocq Run --build-dir "bd" --output "../T.v" w.
+Fail CertiRocq Run --build-dir "bd" --output "link" w.

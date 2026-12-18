@@ -14,4 +14,4 @@
   T.v)
  (action
   (system
-   "rm -rf bd T.v.* T.w* && mkdir bd && echo old > bd/T.v && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin T.v && grep -q 'Fail CertiRocq Run v' T.v && test ! -e T.v.c && test -x T.w && test -x bd/T.v")))
+   "rm -rf bd T.v.* T.w* && mkdir bd && echo old > bd/T.v && ln -s ../T.v bd/link && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin T.v && grep -q 'Fail CertiRocq Run v' T.v && test ! -e T.v.c && test -x T.w && test -x bd/T.v")))

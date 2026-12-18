@@ -233,14 +233,27 @@ let check_build_dir d =
    each CompileIO command builds *)
 let written_files : (string, unit) Hashtbl.t = Hashtbl.create 17
 
+(* The existing file [path] is under the directory [dir], once the symbolic links and the
+   ".." of both are resolved: the name of [path], made of the build directory and of
+   --output and --output-suffix, may lead out of it, as a symbolic link in it may *)
+let in_directory dir path =
+  match Unix.realpath dir, Unix.realpath path with
+  | d, p -> String.starts_with ~prefix:(Filename.concat d "") p
+  | exception Unix.Unix_error _ -> false
+
 (* The generated files are named after the constants (#294): a constant [v] of a file
    [T.v] compiled without a logical path gives an executable [T.v] *)
 let output_file o path =
-  if not o.overwrite && not (Hashtbl.mem written_files path) && Sys.file_exists path then
+  if Sys.file_exists path && not (Hashtbl.mem written_files path)
+     && not (o.overwrite && in_directory o.build_dir path) then
     CErrors.user_err Pp.(str "CertiRocq: not overwriting " ++ str path ++
-      str ", which already exists. Remove it, or give a build directory, where the \
-           commands write over existing files (Set CertiRocq Build Directory \"dir\" \
-           or --build-dir \"dir\").");
+      if o.overwrite then
+        str ", which already exists and is not in the build directory " ++
+        str o.build_dir ++ str "."
+      else
+        str ", which already exists. Remove it, or give a build directory, where the \
+             commands write over existing files (Set CertiRocq Build Directory \"dir\" \
+             or --build-dir \"dir\").");
   Hashtbl.replace written_files path ();
   path
 
