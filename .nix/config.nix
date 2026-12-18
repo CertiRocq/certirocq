@@ -93,7 +93,11 @@ in
   ## description, which chooses the MetaRocq and vo-checker versions: see
   ## metarocqVersion above).  The metarocq-vo-checker job, and the dependencies of the
   ## CertiRocq and CertiRocq-bootstrap jobs on it and on CertiRocq-theories, are
-  ## also added by hand.
+  ## also added by hand.  So is, until coq-nix-toolbox has it, the step
+  ## "Determine which commit to test" of each job: its trial merge with the base
+  ## gets a git identity (the runners have none, and git merge needs one even
+  ## with --no-commit: without it, the step tested the head of the PR instead of
+  ## its merge), and it warns when it tests the head.
 
   ## Cachix caches to use in CI
   ## Below we list some standard ones
