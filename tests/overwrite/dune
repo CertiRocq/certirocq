@@ -1,0 +1,17 @@
+; Outside a build directory, the commands do not overwrite existing files (#294): see T.v.
+; It is compiled without a logical path, so that the name of [v] is T.v.
+;
+; As in ../programs, the rule uses the plugin from the build directory, without
+; installing it.
+(rule
+ (alias runtest)
+ (deps
+  (glob_files %{workspace_root}/plugins/plugin/*.vo)
+  (glob_files %{workspace_root}/plugins/plugin/runtime/*)
+  %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
+  %{lib:rocq-certirocq.toolchain:certirocq_toolchain.cmxs}
+  %{lib:rocq-certirocq.plugin:../META}
+  T.v)
+ (action
+  (system
+   "rm -rf bd T.v.* T.w* && mkdir bd && echo old > bd/T.v && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin T.v && grep -q 'Fail CertiRocq Run v' T.v && test ! -e T.v.c && test -x T.w && test -x bd/T.v")))

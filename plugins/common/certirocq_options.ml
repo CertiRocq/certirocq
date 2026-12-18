@@ -74,6 +74,9 @@ type options =
     args : int;
     anf_variant : int;
     build_dir : string;
+    overwrite : bool;
+    (* The commands may write over existing files: only in a build directory that was
+       given ([Set CertiRocq Build Directory] or --build-dir), see [output_file] *)
     filename : string;
     ext : string;
     toplevel_name : string;
@@ -225,6 +228,22 @@ let check_build_dir d =
     CErrors.user_err Pp.(str "Could not compile: " ++ str d ++ str " is not a directory.")
   else d
 
+(* The files that the commands of this process wrote, or are writing: they may write them
+   again, e.g. when a command is run again in an editor, or for the runtime objects that
+   each CompileIO command builds *)
+let written_files : (string, unit) Hashtbl.t = Hashtbl.create 17
+
+(* The generated files are named after the constants (#294): a constant [v] of a file
+   [T.v] compiled without a logical path gives an executable [T.v] *)
+let output_file o path =
+  if not o.overwrite && not (Hashtbl.mem written_files path) && Sys.file_exists path then
+    CErrors.user_err Pp.(str "CertiRocq: not overwriting " ++ str path ++
+      str ", which already exists. Remove it, or give a build directory, where the \
+           commands write over existing files (Set CertiRocq Build Directory \"dir\" \
+           or --build-dir \"dir\").");
+  Hashtbl.replace written_files path ();
+  path
+
 let check_eval_args l =
   let refuse o = CErrors.user_err Pp.(str "CertiRocq Eval does not take the option " ++
     str o ++ str ": it names the files and the functions that it generates itself.") in
@@ -264,7 +283,8 @@ let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : op
     debug = false;
     args = 5;
     anf_variant = 0;
-    build_dir = check_build_dir build_dir;
+    build_dir = check_build_dir (Option.default "." build_dir);
+    overwrite = Option.has_some build_dir;
     filename = "";
     ext = "";
     toplevel_name = "body";
@@ -301,7 +321,7 @@ let make_options ~build_dir ~inductives_mapping ~extracted_inductives
     | DEBUG :: xs -> aux {o with debug = true} xs
     | CARGS n :: xs -> aux {o with args = n} xs
     | ANFVARIANT n :: xs -> aux {o with anf_variant = n} xs
-    | BUILD_DIR s :: xs -> aux {o with build_dir = check_build_dir s} xs
+    | BUILD_DIR s :: xs -> aux {o with build_dir = check_build_dir s; overwrite = true} xs
     | OUTPUT_SUFFIX s :: xs -> aux {o with ext = s} xs
     | ENTRY_POINT s :: xs -> aux {o with toplevel_name = s} xs
     | OUTPUT s :: xs -> aux {o with filename = s} xs

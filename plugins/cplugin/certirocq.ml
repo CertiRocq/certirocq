@@ -295,19 +295,16 @@ let _ = Callback.register "rocq_user_error" rocq_user_error
 
 (** Compilation Command Arguments *)
 
-let default_build_dir () =
-  match get_build_dir_opt () with None -> "." | Some s -> s
-
 let default_options () : options =
   Certirocq_options.default_options
-    ~build_dir:(default_build_dir ())
+    ~build_dir:(get_build_dir_opt ())
     ~inductives_mapping:(get_global_inductives_mapping ())
     ~extracted_inductives:(get_global_inductives_constant_mapping ())
     ()
 
 let make_options (l : command_args list) (pr : prim list) (fname : string) : options =
   Certirocq_options.make_options
-    ~build_dir:(default_build_dir ())
+    ~build_dir:(get_build_dir_opt ())
     ~inductives_mapping:(get_global_inductives_mapping ())
     ~extracted_inductives:(get_global_inductives_constant_mapping ())
     l pr fname
@@ -679,6 +676,13 @@ module CompileFunctor (CI : CompilerInterface) = struct
   let make_fname opts str =
     Filename.concat opts.build_dir str
 
+  (* A file that a command writes: it does not overwrite existing files, unless they are
+     in a build directory that was given (see [Certirocq_options.output_file]) *)
+  let output_fname opts str = output_file opts (make_fname opts str)
+
+  (* For the toolchain, which writes the files that it builds *)
+  let output opts path = ignore (output_file opts path)
+
   (* The C toolchain (Certirocq_toolchain), its failures being user errors *)
   let toolchain_log debug s = debug_msg debug s
 
@@ -710,8 +714,8 @@ module CompileFunctor (CI : CompilerInterface) = struct
       let suff = opts.ext in
       let cstr = fname ^ suff ^ ".c" in
       let hstr = fname ^ suff ^ ".h" in
-      let cstr' = make_fname opts cstr in
-      let hstr' = make_fname opts hstr in
+      let cstr' = output_fname opts cstr in
+      let hstr' = output_fname opts hstr in
       CI.printProg prg nenv cstr' (imports @ [FromRelativePath hstr]);
       CI.printProg header nenv hstr' (runtime_imports);
 
@@ -750,8 +754,8 @@ module CompileFunctor (CI : CompilerInterface) = struct
       let fname = opts.filename in
       let cstr = if standalone then fname ^ ".c" else "glue." ^ fname ^ suff ^ ".c" in
       let hstr = if standalone then fname ^ ".h" else "glue." ^ fname ^ suff ^ ".h" in
-      let cstr' = make_fname opts cstr in
-      let hstr' = make_fname opts hstr in
+      let cstr' = output_fname opts cstr in
+      let hstr' = output_fname opts hstr in
       CI.printProg prg nenv cstr' (runtime_imports @ [FromRelativePath hstr]);
       CI.printProg header nenv hstr' runtime_imports;
 
@@ -824,16 +828,17 @@ module CompileFunctor (CI : CompilerInterface) = struct
   (* Compiles [gr] to C, and the C code to an executable linked with the runtime,
      whose path it returns *)
   let build_C ~opaque_access opts gr imports =
+    (* the executable, checked before anything is written *)
+    let name = output_fname opts (opts.filename ^ opts.ext) in
     let () = compile_only ~opaque_access opts gr imports in
     let imports = global_includes opts @ imports in
     let debug = opts.debug in
-    let name = make_fname opts (opts.filename ^ opts.ext) in
     let compiler = compiler_executable debug in
     check_verified_compiler opts compiler;
     let runtime_dir = runtime_dir () in
     toolchain (fun () ->
-      Certirocq_toolchain.build_executable ~log:(toolchain_log debug) ~compiler
-        ~runtime_dir ~build_dir:opts.build_dir ~compile_runtime:opts.verified
+      Certirocq_toolchain.build_executable ~log:(toolchain_log debug) ~output:(output opts)
+        ~compiler ~runtime_dir ~build_dir:opts.build_dir ~compile_runtime:opts.verified
         (link_args imports) name);
     name
 
@@ -1097,8 +1102,8 @@ module CompileFunctor (CI : CompilerInterface) = struct
     Printf.sprintf "#include <certirocq_gc.h>\nextern value %s ();\n" name
 
   let write_c_driver opts name =
-    let fname = make_fname opts (opts.filename ^ ".c") in
-    let fhname = make_fname opts (opts.filename ^ ".h") in
+    let fname = output_fname opts (opts.filename ^ ".c") in
+    let fhname = output_fname opts (opts.filename ^ ".h") in
     let fd = Unix.(openfile fname [O_CREAT; O_APPEND; O_WRONLY] 0o640) in
     let chan = Unix.out_channel_of_descr fd in
     output_string chan (template name);
@@ -1119,7 +1124,10 @@ module CompileFunctor (CI : CompilerInterface) = struct
       (String.concat "" externals) name name id filename name (String.concat "; " readbacks)
 
   let write_ocaml_driver id opts name =
-    let fname = make_fname opts (opts.filename ^ "_wrapper.ml") in
+    let fname = output_fname opts (opts.filename ^ "_wrapper.ml") in
+    (* and the files that ocamlopt compiles it to *)
+    List.iter (fun ext -> output opts (make_fname opts (opts.filename ^ "_wrapper" ^ ext)))
+      [".cmi"; ".cmx"; ".o"];
     let chan = open_out fname in
     output_string chan (template_ocaml id opts.filename name (linked_readbacks opts));
     flush chan; close_out chan; fname
@@ -1163,7 +1171,8 @@ module CompileFunctor (CI : CompilerInterface) = struct
     in
     (* The C code is compiled to position-independent code, linked into a shared library *)
     let gc_stack_o = toolchain (fun () ->
-      Certirocq_toolchain.gc_runtime ~log:(toolchain_log debug) ~compiler ~runtime_dir:rt_dir
+      Certirocq_toolchain.gc_runtime ~log:(toolchain_log debug) ~output:(output opts) ~compiler
+        ~runtime_dir:rt_dir
         ~build_dir:opts.build_dir ~compile_runtime:opts.verified ()) in
     let gc_stack_o = String.concat " " (List.map Filename.quote gc_stack_o) in
     let packages = ["rocq-runtime"; "rocq-runtime.plugins.ltac"; "rocq-metarocq-template.extractable";
@@ -1171,10 +1180,10 @@ module CompileFunctor (CI : CompilerInterface) = struct
     let pkgs = String.concat "," packages in
     let dontlink = "str,unix,dynlink,threads,zarith,rocq-runtime,rocq-runtime.plugins.ltac,rocq-runtime.interp,rocq-certirocq.toolchain,rocq-certirocq-vanilla.plugin" in
     let () = toolchain (fun () ->
-      Certirocq_toolchain.compile_c ~log:(toolchain_log debug) ~compiler
+      Certirocq_toolchain.compile_c ~log:(toolchain_log debug) ~output:(output opts) ~compiler
         ~include_dirs:[opts.build_dir; rt_dir] c_driver
         (Filename.remove_extension c_driver ^ ".o")) in
-    let shared_lib = make_fname opts opts.filename ^ ".cmxs" in
+    let shared_lib = output_fname opts (opts.filename ^ ".cmxs") in
     let linkcmd =
       Printf.sprintf "%s ocamlopt -shared -linkpkg -dontlink %s -thread -rectypes -package %s \
       -I %s -package rocq-certirocq-vanilla -o %s %s %s %s %s"
@@ -1267,7 +1276,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
       debug_msg debug "Finished compiling, printing to file.";
       let time = Unix.gettimeofday() in
       let suff = opts.ext in
-      let file = make_fname opts (opts.filename ^ suff ^ ".ir") in
+      let file = output_fname opts (opts.filename ^ suff ^ ".ir") in
       print_to_file (string_of_bytestring prg) file;
       let time = (Unix.gettimeofday() -. time) in
       debug_msg debug (Printf.sprintf "Printed to file %s in %f s.." file time);

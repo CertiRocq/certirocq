@@ -74,6 +74,9 @@ type options =
     args : int;
     anf_variant : int;
     build_dir : string;
+    overwrite : bool;
+    (* The commands may write over existing files: only in a build directory that was
+       given ([Set CertiRocq Build Directory] or --build-dir), see [output_file] *)
     filename : string;
     ext : string;
     toplevel_name : string;
@@ -110,19 +113,24 @@ val args_of_named : (string * string) list -> command_args list
 
 val check_build_dir : string -> string
 
+(** [output_file o path] is [path], a file that a command is about to write. Fails if
+    the file exists, unless [o.overwrite] (a build directory was given) or a command of
+    this process wrote it. *)
+val output_file : options -> string -> string
+
 (** Fails on the options that name the generated files and functions ([--output],
     [--output-suffix], [--entry-point]): [CertiRocq Eval] names them itself *)
 val check_eval_args : command_args list -> unit
 
 val default_options :
-  build_dir:string ->
+  build_dir:string option ->
   inductives_mapping:inductives_mapping ->
   extracted_inductives:extract_inductives ->
   unit ->
   options
 
 val make_options :
-  build_dir:string ->
+  build_dir:string option ->
   inductives_mapping:inductives_mapping ->
   extracted_inductives:extract_inductives ->
   command_args list ->
