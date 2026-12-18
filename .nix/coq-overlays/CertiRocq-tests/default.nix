@@ -1,16 +1,10 @@
 {
   lib,
   pkgs,
-  mkCoqDerivation,
-  coq,
-  wasmcert,
+  CertiRocq,
+  rocq-core,
   compcert,
-  metarocq-erasure,
-  metarocq-safechecker,
-  ExtLib,
-  # The theories of the .vo reader (MetaRocq/vo-checker), which bootstrap/voreader
-  # compiles
-  metarocq-vo-checker ? null,
+  vochecker,
   version ? null,
   # Whether to build and test the bootstrapped compiler and checker instead of the
   # packages (only in the CertiRocq-bootstrap overlay)
@@ -74,46 +68,16 @@ let
   # the rules that it runs to the copy, so the copy is writable.
   useTheoriesCache = !theoriesOnly && CertiRocq-theories != null;
 in
-(mkCoqDerivation ({
-  # A name of its own for the bootstrap, which the Nix CI needs to tell the two
-  # jobs apart (and to compute the jobs the bootstrap needs)
+CertiRocq.overrideAttrs (o: rec {
   pname = if bootstrap then "CertiRocq-bootstrap"
-          else if theoriesOnly then "CertiRocq-theories" else "CertiRocq";
-  owner = "CertiRocq";
-  repo = "certirocq";
-  opam-name = "rocq-certirocq";
-  useDune = true;
-  mlPlugin = true;
-
-  inherit version;
-  releaseRev = v: "v${v}";
-
-  propagatedBuildInputs = [
-    # Used by the runtime, and by the programs compiled with RemapBig
-    pkgs.gmp
-    wasmcert
-    compcert
-    ExtLib
-    metarocq-erasure
-    metarocq-safechecker
-    # The command line of the certirocq command (bootstrap/certirocq)
-    coq.ocamlPackages.cmdliner
-  ] ++ optional (!theoriesOnly && metarocq-vo-checker != null) metarocq-vo-checker;
-
-  # The plugin invokes a C compiler to build the code it generates,
-  # so dependents need one too.
-  propagatedNativeBuildInputs = [
-    pkgs.clang
+          else if theoriesOnly then "CertiRocq-theories" else "CertiRocq-tests";
+  name = replaceStrings [ o.pname ] [ pname ] o.name;
+  src = if bootstrap || !isSourceDir version then o.src
+        else if theoriesOnly then theoriesSource else filtered;
+  propagatedBuildInputs = o.propagatedBuildInputs ++ optionals (!theoriesOnly) [
+    rocq-core.ocamlPackages.cmdliner
+    vochecker
   ];
-
-  meta = {
-    description = "CertiRocq";
-    maintainers = with maintainers; [ womeier ];
-    license = licenses.mit;
-  };
-} // optionalAttrs (isSourceDir version && !bootstrap) {
-  src = if theoriesOnly then theoriesSource else filtered;
-})).overrideAttrs (o: {
   nativeBuildInputs = (o.nativeBuildInputs or [ ])
     ++ optional useTheoriesCache CertiRocq-theories;
   # Rocq warns about COQPATH, deprecated, which the setup hooks of the Rocq packages set
@@ -192,7 +156,7 @@ in
   '' else ''
     dune install --prefix=$out --libdir $OCAMLFIND_DESTDIR ${replaceStrings [","] [" "] packages}
     mkdir $out/lib/coq/
-    mv $OCAMLFIND_DESTDIR/coq $out/lib/coq/${coq.coq-version}
+    mv $OCAMLFIND_DESTDIR/coq $out/lib/coq/${rocq-core.rocq-version}
   '') + ''
     runHook postInstall
   '';
