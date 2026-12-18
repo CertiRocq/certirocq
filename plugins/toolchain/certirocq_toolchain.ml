@@ -148,8 +148,10 @@ let link_executable ?log ?(output = ignore) ~compiler ~lib_dirs args exe =
   output exe;
   (* -Ldir: CompCert does not accept -L dir *)
   let lib_dirs = String.concat " " (List.map (fun d -> "-L" ^ Filename.quote d) lib_dirs) in
+  (* -lm, after the objects: the primitive floats of the runtime (prim_floats.c) use libm,
+     which is not part of the C library on Linux *)
   let cmd =
-    Printf.sprintf "%s %s %s -o %s %s"
+    Printf.sprintf "%s %s %s -o %s %s -lm"
       (Filename.quote compiler.path) (link_flags compiler.kind) lib_dirs
       (Filename.quote exe) (String.concat " " args)
   in

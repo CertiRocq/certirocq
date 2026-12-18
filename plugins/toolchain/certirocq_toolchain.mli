@@ -79,7 +79,7 @@ val link_executable :
   ?log:log -> ?output:(string -> unit) -> compiler:compiler -> lib_dirs:string list ->
   string list -> string -> unit
 (** [link_executable ~compiler ~lib_dirs args exe] links the object files and linker
-    arguments [args] into the executable [exe]. *)
+    arguments [args], and the math library ([-lm]), into the executable [exe]. *)
 
 val gc_runtime :
   ?log:log -> ?output:(string -> unit) -> compiler:compiler -> runtime_dir:string ->
