@@ -3,7 +3,7 @@
 # `nix-shell` picks this file over default.nix.  It gives the dependencies of
 # CertiRocq in the default bundle of the coq-nix-toolbox (see default.nix and
 # .nix/config.nix): Rocq 9.1, Stdlib, Equations, ExtLib, CompCert, WasmCert
-# and the MetaRocq packages of its 9.1 branch (see .nix/coq-overlays), built
+# and the MetaRocq packages of its 9.1 branch (see .nix/config.nix), built
 # with OCaml 5 (with flambda and frame pointers) rather than the OCaml 4.14
 # that nixpkgs uses for Rocq 9.1.  It also has what is needed to work on
 # CertiRocq from VS Code and with agents:
@@ -127,8 +127,7 @@ let
     '';
   };
 
-  # The dependencies of the CertiRocq derivation (.nix/coq-overlays/CertiRocq),
-  # to keep in sync with it, and the development tools.
+  # The dependencies of CertiRocq and its workspace tests, plus development tools.
   ocaml5Shell = pkgs.mkShell {
     name = "certirocq-ocaml${ocamlPackages.ocaml.version}";
     nativeBuildInputs = [
@@ -158,6 +157,7 @@ let
       rocqPackages.wasmcert
       rocqPackages.metarocq-erasure
       rocqPackages.metarocq-safechecker
+      rocqPackages.vochecker
       ocamlPackages.zarith
       ocamlPackages.stdlib-shims
       # The command line of the certirocq command (bootstrap/certirocq)
