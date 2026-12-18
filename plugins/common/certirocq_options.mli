@@ -77,6 +77,8 @@ type options =
     overwrite : bool;
     (* The commands may write over existing files: only in a build directory that was
        given ([Set CertiRocq Build Directory] or --build-dir), see [output_file] *)
+    output_given : bool;
+    (* --output named the files, which the commands write as given, see [output_file] *)
     filename : string;
     ext : string;
     toplevel_name : string;
@@ -115,8 +117,10 @@ val check_build_dir : string -> string
 
 (** [output_file o path] is [path], a file that a command is about to write. Fails if
     the file exists, unless it is under the build directory and [o.overwrite] (a build
-    directory was given), or a command of this process wrote it. *)
-val output_file : options -> string -> string
+    directory was given), or a command of this process wrote it. With [named], [path]
+    is a file of the program, named after [o.filename]: if --output gave that name
+    ([o.output_given]), it is written as given. *)
+val output_file : ?named:bool -> options -> string -> string
 
 (** Fails on the options that name the generated files and functions ([--output],
     [--output-suffix], [--entry-point]): [CertiRocq Eval] names them itself *)

@@ -1,5 +1,5 @@
-; Outside a build directory, the commands do not overwrite existing files (#294): see T.v.
-; It is compiled without a logical path, so that the name of [v] is T.v.
+; The commands do not overwrite the existing files that they name themselves (#294): see
+; T.v. It is compiled without a logical path, so that the name of [v] is T.v.
 ;
 ; As in ../programs, the rule uses the plugin from the build directory, without
 ; installing it.
@@ -14,4 +14,4 @@
   T.v)
  (action
   (system
-   "rm -rf bd T.v.* T.w* && mkdir bd && echo old > bd/T.v && ln -s ../T.v bd/link && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin T.v && grep -q 'Fail CertiRocq Run v' T.v && test ! -e T.v.c && test -x T.w && test -x bd/T.v")))
+   "rm -rf bd old T.v.* T.w* && mkdir bd && echo old > old && echo old > bd/T.v && ln -s ../T.v bd/T.w2 && rocq c -Q %{workspace_root}/plugins/plugin CertiRocq.Plugin T.v && grep -q 'Fail CertiRocq Run v' T.v && test ! -e T.v.c && test -x T.w && test -x old && test -x bd/T.v")))

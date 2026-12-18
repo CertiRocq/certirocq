@@ -77,6 +77,8 @@ type options =
     overwrite : bool;
     (* The commands may write over existing files: only in a build directory that was
        given ([Set CertiRocq Build Directory] or --build-dir), see [output_file] *)
+    output_given : bool;
+    (* --output named the files, which the commands write as given, see [output_file] *)
     filename : string;
     ext : string;
     toplevel_name : string;
@@ -242,9 +244,11 @@ let in_directory dir path =
   | exception Unix.Unix_error _ -> false
 
 (* The generated files are named after the constants (#294): a constant [v] of a file
-   [T.v] compiled without a logical path gives an executable [T.v] *)
-let output_file o path =
-  if Sys.file_exists path && not (Hashtbl.mem written_files path)
+   [T.v] compiled without a logical path gives an executable [T.v]. The files that
+   --output names ([named]: the files of the program) are written as the user gave them. *)
+let output_file ?(named = false) o path =
+  if not (named && o.output_given) && Sys.file_exists path
+     && not (Hashtbl.mem written_files path)
      && not (o.overwrite && in_directory o.build_dir path) then
     CErrors.user_err Pp.(str "CertiRocq: not overwriting " ++ str path ++
       if o.overwrite then
@@ -299,6 +303,7 @@ let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : op
     build_dir = check_build_dir (Option.default "." build_dir);
     overwrite = Option.has_some build_dir;
     filename = "";
+    output_given = false;
     ext = "";
     toplevel_name = "body";
     prims = [];
@@ -337,7 +342,7 @@ let make_options ~build_dir ~inductives_mapping ~extracted_inductives
     | BUILD_DIR s :: xs -> aux {o with build_dir = check_build_dir s; overwrite = true} xs
     | OUTPUT_SUFFIX s :: xs -> aux {o with ext = s} xs
     | ENTRY_POINT s :: xs -> aux {o with toplevel_name = s} xs
-    | OUTPUT s :: xs -> aux {o with filename = s} xs
+    | OUTPUT s :: xs -> aux {o with filename = s; output_given = true} xs
     | C_BACKEND :: xs -> aux {o with c_backend = true} xs
     | LBOX_OPT s :: xs -> aux {o with lbox_opts = set_lbox_opt o.lbox_opts s} xs
     | ANF_OPT s :: xs -> aux {o with anf_opts = add_anf_opt o.anf_opts s} xs

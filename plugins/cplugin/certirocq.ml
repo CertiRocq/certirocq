@@ -680,6 +680,9 @@ module CompileFunctor (CI : CompilerInterface) = struct
      in a build directory that was given (see [Certirocq_options.output_file]) *)
   let output_fname opts str = output_file opts (make_fname opts str)
 
+  (* A file of the program, named after [opts.filename]: as given, if --output gave it *)
+  let program_fname opts str = output_file ~named:true opts (make_fname opts str)
+
   (* For the toolchain, which writes the files that it builds *)
   let output opts path = ignore (output_file opts path)
 
@@ -714,8 +717,8 @@ module CompileFunctor (CI : CompilerInterface) = struct
       let suff = opts.ext in
       let cstr = fname ^ suff ^ ".c" in
       let hstr = fname ^ suff ^ ".h" in
-      let cstr' = output_fname opts cstr in
-      let hstr' = output_fname opts hstr in
+      let cstr' = program_fname opts cstr in
+      let hstr' = program_fname opts hstr in
       CI.printProg prg nenv cstr' (imports @ [FromRelativePath hstr]);
       CI.printProg header nenv hstr' (runtime_imports);
 
@@ -754,8 +757,8 @@ module CompileFunctor (CI : CompilerInterface) = struct
       let fname = opts.filename in
       let cstr = if standalone then fname ^ ".c" else "glue." ^ fname ^ suff ^ ".c" in
       let hstr = if standalone then fname ^ ".h" else "glue." ^ fname ^ suff ^ ".h" in
-      let cstr' = output_fname opts cstr in
-      let hstr' = output_fname opts hstr in
+      let cstr' = program_fname opts cstr in
+      let hstr' = program_fname opts hstr in
       CI.printProg prg nenv cstr' (runtime_imports @ [FromRelativePath hstr]);
       CI.printProg header nenv hstr' runtime_imports;
 
@@ -828,8 +831,9 @@ module CompileFunctor (CI : CompilerInterface) = struct
   (* Compiles [gr] to C, and the C code to an executable linked with the runtime,
      whose path it returns *)
   let build_C ~opaque_access opts gr imports =
-    (* the executable, checked before anything is written *)
-    let name = output_fname opts (opts.filename ^ opts.ext) in
+    (* the executable and its object file, checked before anything is written *)
+    let name = program_fname opts (opts.filename ^ opts.ext) in
+    let _ : string = program_fname opts (opts.filename ^ opts.ext ^ ".o") in
     let () = compile_only ~opaque_access opts gr imports in
     let imports = global_includes opts @ imports in
     let debug = opts.debug in
@@ -1276,7 +1280,7 @@ module CompileFunctor (CI : CompilerInterface) = struct
       debug_msg debug "Finished compiling, printing to file.";
       let time = Unix.gettimeofday() in
       let suff = opts.ext in
-      let file = output_fname opts (opts.filename ^ suff ^ ".ir") in
+      let file = program_fname opts (opts.filename ^ suff ^ ".ir") in
       print_to_file (string_of_bytestring prg) file;
       let time = (Unix.gettimeofday() -. time) in
       debug_msg debug (Printf.sprintf "Printed to file %s in %f s.." file time);
