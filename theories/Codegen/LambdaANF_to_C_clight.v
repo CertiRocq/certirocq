@@ -201,7 +201,8 @@ Section Clight.
       Mem.load Mptr m b (Ptrofs.unsigned ofs) = Some v ->
       eval_expr ge e le m a v.
     Proof.
-      intros Hlv Ham Hl. eapply eval_Elvalue; eauto. eapply deref_loc_value; eauto.
+      intros Hlv Ham Hl. eapply eval_Elvalue; eauto.
+      eapply deref_loc_value; [exact Ham | now apply loadv_word].
     Qed.
 
     (* The address of [a[i]], where the elements of [a] are words *)
@@ -516,7 +517,8 @@ Section Clight.
     intros Hlv Hv Ham Hc Hw Hst. split; [| discriminate]. intros k. apply star_one.
     eapply step_assign; eauto.
     - apply sem_cast_word; auto.
-    - eapply assign_loc_value; eauto.
+    - eapply assign_loc_value; [exact Ham |].
+      eapply storev_word; [reflexivity | reflexivity | exact Hst].
   Qed.
 
   Lemma runs_ifthenelse f e a s1 s2 le m v b le' m' :
@@ -917,7 +919,8 @@ Section Clight.
         apply sem_cast_word; [reflexivity | exact I].
       - apply eval_Econst_float.
       - reflexivity.
-      - eapply assign_loc_value; [reflexivity | exact Hst].
+      - eapply assign_loc_value; [reflexivity |].
+        eapply storev_word; [reflexivity | reflexivity | exact Hst].
     Qed.
 
   End Blocks.
