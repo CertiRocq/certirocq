@@ -26,7 +26,7 @@ Definition lits_nat : type_literals :=
 CertiRocq Extract Inductive To Constants [
   nat => [ int [ nat_O nat_S | nat_elim | lits_nat ] ] ].
 
-CertiRocq Register [
+CertiRocq Register Remapped [
   Nat.succ => "ri_succ",
   Nat.pred => "ri_N_pred",
   Nat.add => "ri_add",

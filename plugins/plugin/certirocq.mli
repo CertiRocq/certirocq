@@ -12,7 +12,9 @@ val default_options : unit -> options
 val make_options : command_args list -> prim list -> string -> options
 
 (* Register primitive operations and associated include file *)
-val register : prim list -> import list -> unit
+(* With [~remapped:true] (CertiRocq Register Remapped), the registrations are used only
+   with --allow-unverified-remappings *)
+val register : ?remapped:bool -> prim list -> import list -> unit
 
 val register_inductives : inductives_mapping -> unit
 (* The mappings of [CertiRocq Extract Inductive To Constants], with the target types and

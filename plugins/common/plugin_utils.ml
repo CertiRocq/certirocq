@@ -90,6 +90,9 @@ targets. The optional C function readback (constr readback(value v), see rocq_re
 defined in the included files) reads back their values in CertiRocq Eval. The optional\n\
 constant lits, of type CertiRocq.Compiler.ERemapLiteralSpec.type_literals, describes the\n\
 values of the constructors, so that closed values become primitive literals.\n\
+C functions that take or return the values of remapped inductive types are registered with\n\
+   CertiRocq Register Remapped [ ... ] Include [ ... ].\n\
+(the same syntax as CertiRocq Register): they are used only with --allow-unverified-remappings.\n\
 \n\
 See https://github.com/CertiRocq/certirocq/wiki/The-CertiRocq-plugin for more detailed information."
 
