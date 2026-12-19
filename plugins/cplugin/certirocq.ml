@@ -90,14 +90,19 @@ let debug_msg (flag : bool) (s : string) =
 
 (* Separate registration of primitive extraction *)
 
+(* A CertiRocq Register command: its C functions and their includes. Those of CertiRocq
+   Register Remapped take or return the values of remapped inductive types (CertiRocq
+   Extract Inductive To Constants), and are used only with the remappings, that is with
+   --allow-unverified-remappings (#295). *)
+type registration = { remapped : bool; prims : prim list; imports : import list }
+
+(* The latest first *)
 let global_registers =
-  Summary.ref (([], []) : prim list * import list) ~name:"CertiRocq Registration"
+  Summary.ref ([] : registration list) ~name:"CertiRocq Registration"
 
 let global_registers_name = "certirocq-registration"
 
-let cache_registers (prims, imports) =
-  let (prims', imports') = !global_registers in
-  global_registers := (prims @ prims', imports @ imports')
+let cache_registers r = global_registers := r :: !global_registers
 let global_registers_input =
   let open Libobject in
   declare_object
@@ -105,24 +110,32 @@ let global_registers_input =
     ~cache:(fun r -> cache_registers r)
     ~subst:None) (*(fun (msub, r) -> r)) *)
 
-let register (prims : prim list) (imports : import list) : unit =
+let register ?(remapped = false) (prims : prim list) (imports : import list) : unit =
   let curlib = Sys.getcwd () in
-  let newr = (prims, List.map (fun i ->
+  let imports = List.map (fun i ->
     match i with
     | FromAbsolutePath s -> FromRelativePath (Filename.concat curlib s)
-    | _ -> i) imports) in
-  (* Feedback.msg_debug Pp.(str"Prims: " ++ prlist_with_sep spc (fun ((x, y), wt) -> str (string_of_bytestring y)) (fst newr)); *)
+    | _ -> i) imports in
+  (* Feedback.msg_debug Pp.(str"Prims: " ++ prlist_with_sep spc (fun ((x, y), wt) -> str (string_of_bytestring y)) prims); *)
   (* the new registrations come first, overriding the previous ones *)
-  warn_overridden ~what:"Register" ~registered:(fst !global_registers) prims;
-  Lib.add_leaf (global_registers_input newr)
+  let registered = List.concat_map (fun r -> r.prims) !global_registers in
+  warn_overridden ~what:"Register" ~registered prims;
+  Lib.add_leaf (global_registers_input { remapped; prims; imports })
 
-let get_global_prims () = fst !global_registers
-let get_global_includes () = snd !global_registers
+(* The registrations in use: those of CertiRocq Register Remapped only with the remappings *)
+let registrations_in_use (opts : options) =
+  List.filter (fun r -> opts.unverified_remappings || not r.remapped) !global_registers
+let get_global_prims (opts : options) =
+  List.concat_map (fun r -> r.prims) (registrations_in_use opts)
+(* The includes are kept once: a library can be imported several times, e.g. by itself and
+   by one that exports it, and its C files must be linked once *)
+let get_global_includes (opts : options) =
+  nub (List.concat_map (fun r -> r.imports) (registrations_in_use opts))
 
 (* The constants implemented in C and their headers, registered with the plugin: none
    for the verified pipeline (nor unboxed constructors, see [global_unboxed]) *)
-let global_prims (opts : options) = if opts.verified then [] else get_global_prims ()
-let global_includes (opts : options) = if opts.verified then [] else get_global_includes ()
+let global_prims (opts : options) = if opts.verified then [] else get_global_prims opts
+let global_includes (opts : options) = if opts.verified then [] else get_global_includes opts
 
 (* Extract Inductive *)
 
@@ -213,7 +226,7 @@ let cache_inductive_constant_registers (inds, targets, imports) =
   let inds' = !global_inductive_constant_registers in
   global_inductive_constant_registers := inds @ inds';
   global_remap_targets := targets @ !global_remap_targets;
-  global_readback_includes := imports @ !global_readback_includes
+  global_readback_includes := nub (imports @ !global_readback_includes)
 
 let global_inductive_constant_registers_input =
   let open Libobject in
@@ -305,13 +318,14 @@ let default_options () : options =
     ()
 
 let make_options (l : command_args list) (pr : prim list) (fname : string) : options =
-  (* the constants of the command override the registered ones *)
-  warn_overridden ~what:"Extract Constants" ~registered:(get_global_prims ()) pr;
-  Certirocq_options.make_options
+  let opts = Certirocq_options.make_options
     ~build_dir:(get_build_dir_opt ())
     ~inductives_mapping:(get_global_inductives_mapping ())
     ~extracted_inductives:(get_global_inductives_constant_mapping ())
-    l pr fname
+    l pr fname in
+  (* the constants of the command override the registered ones that the options use *)
+  warn_overridden ~what:"Extract Constants" ~registered:(get_global_prims opts) pr;
+  opts
 
 (* The only unsafe pass of CertiRocq's erasure is the extraction of inductive types to
    constants (--allow-unverified-remappings): it is not verified that the constants behave
@@ -438,12 +452,12 @@ let quote_term ~opaque_access opts env sigma c =
      [Plugin_utils.bind_remapping_constants]) *)
   let sigma, c =
     if opts.unverified_remappings then
-      let exclude = List.map (fun ((kn, _), _, _) -> kn) (opts.prims @ get_global_prims ()) in
+      let exclude = List.map (fun ((kn, _), _, _) -> kn) (opts.prims @ get_global_prims opts) in
       bind_remapping_constants env sigma ~exclude opts.extracted_inductives c
     else sigma, c
   in
   (* constants implemented in C lose their bodies: the verified quoter removes them *)
-  let prims = quote_prims (opts.prims @ get_global_prims ()) in
+  let prims = quote_prims (opts.prims @ get_global_prims opts) in
   let time = Unix.gettimeofday() in
   let term = Plugin_utils.with_quote_sharing opts.quote_sharing (fun () ->
     Plugin_utils.quote_term_rec ~bypass ~opaque_access ~prims env sigma (EConstr.to_constr sigma c)) in

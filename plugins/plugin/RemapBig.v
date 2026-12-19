@@ -22,8 +22,9 @@
      ERemapLiteralSpec.v), those in [-2^62, 2^62) that the plugin can represent as
      primitive integers: a larger one is built by the constants of its constructors.
    - The usual operations on these types (Pos.add, Z.compare, Nat.sub, ...) are
-     implemented in C, by [CertiRocq Register], so that they do not go through the
-     constructors and eliminators. Those that can return a new big number allocate it,
+     implemented in C, by [CertiRocq Register Remapped], so that they do not go through
+     the constructors and eliminators, when the types are remapped (without
+     --allow-unverified-remappings, their Rocq definitions are compiled). Those that can return a new big number allocate it,
      and take the thread_info ([with tinfo]).
 
    Nothing checks that these C functions implement the Rocq definitions: they are
@@ -104,7 +105,7 @@ CertiRocq Extract Inductive To Constants [
   nat => [ bigint [ nat_O nat_S | nat_elim | "rb_readback_nat" | lits_nat ] ] ]
   Include [ Library "remap_big_readback.h" ].
 
-CertiRocq Register [
+CertiRocq Register Remapped [
   (* The constructors and eliminators *)
   rb_of_int => "rb_id",
   rb_is_zero => "rb_is_zero",
