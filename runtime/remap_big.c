@@ -89,9 +89,11 @@ value rb_slow2(struct thread_info *ti, enum rb_op op, value x, value y) {
   case RB_LDIFF: mpz_com(r, b); mpz_and(r, a, r); break;
   case RB_SHIFTL:
   case RB_SHIFTR: {
-    /* Shifting left by a negative amount shifts right, and conversely */
+    /* Shifting left by a negative amount shifts right, and conversely. Shifting 0 gives
+       0 (r), by any amount. */
     int left = (op == RB_SHIFTL) == (mpz_sgn(b) >= 0);
     mpz_t k;
+    if (mpz_sgn(a) == 0) break;
     mpz_roinit_n(k, b->_mp_d, mpz_size(b));
     if (left) mpz_mul_2exp(r, a, rb_shift_amount(k, 1));
     else mpz_fdiv_q_2exp(r, a, rb_shift_amount(k, 0));

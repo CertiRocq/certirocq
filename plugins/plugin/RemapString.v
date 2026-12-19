@@ -3,7 +3,8 @@
    strings (runtime/prim_string.c): requiring this library makes CertiRocq compile them
    so, with --allow-unverified-remappings, instead of as lists of constructors. The
    bootstrapped compiler and checker of the unverified-remap variant are compiled with it
-   (bootstrap/*/remap), with RemapBig.v.
+   (bootstrap/*/remap). It exports RemapBig.v, which remaps the numbers: the C function
+   for String.length returns a nat as RemapBig represents it.
 
    - A bytestring is the primitive string of its bytes: the byte b is the character
      [char_of_byte b] (its number, which is also how CertiRocq represents the constructor
@@ -22,7 +23,9 @@
      [bs_String] and [bs_Empty] build them, [to_pstring_of_list]).
    - The usual operations (comparisons, append, length, concat, and the printing of
      trees of strings) are implemented in C (runtime/prim_bytes.h, runtime/remap_string.h)
-     by [CertiRocq Register], so that they do not take strings apart byte by byte.
+     by [CertiRocq Register Remapped], so that they do not take strings apart byte by
+     byte, when the strings are remapped (without --allow-unverified-remappings, their
+     Rocq definitions are compiled, or PrimBytes's comparisons if it is imported).
 
    RemapStringSpec.v proves that the constructors and the eliminator below implement
    those of String.t, and that the comparisons, append and length of String.t are those
@@ -45,6 +48,8 @@
    erasure pipeline erases. *)
 
 From CertiRocq.Plugin Require Import Loader PrimInt63 PrimString.
+(* Exported: the remappings take effect when the library that makes them is imported *)
+From CertiRocq.Plugin Require Export RemapBig.
 From Corelib Require Import PrimInt63 PrimString.
 From Corelib Require Numbers.Cyclic.Int63.Uint63Axioms.
 From Stdlib Require Import ZArith.
@@ -107,7 +112,7 @@ CertiRocq Extract Inductive To Constants [
     [ PrimString.string [ bs_Empty bs_String | bs_elim | "bs_readback" | lits_string ] ] ]
   Include [ Library "remap_string_readback.h" ].
 
-CertiRocq Register [
+CertiRocq Register Remapped [
   bs_flat => "bs_flat" with tinfo,
   char_of_byte => "bs_byte_id",
   byte_of_char => "bs_byte_id",
