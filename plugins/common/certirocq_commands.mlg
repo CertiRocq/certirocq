@@ -302,6 +302,11 @@ VERNAC COMMAND EXTEND CertiRocq_Register CLASSIFIED AS SIDEFF
 | [ "CertiRocq" "Register" "[" extract_cnst_list_sep(l, ",") "]" "Include" "[" cinclude_list_sep(imps, ",") "]" ] -> {
     Certirocq.register (register_prims l) imps
   }
+| [ "CertiRocq" "Register" "Remapped" "[" extract_cnst_list_sep(l, ",") "]" "Include" "[" cinclude_list_sep(imps, ",") "]" ] -> {
+    (* C functions on the values of remapped inductive types: used only with the
+       remappings (--allow-unverified-remappings) *)
+    Certirocq.register ~remapped:true (register_prims l) imps
+  }
 | [ "CertiRocq" "Extract" "Inductives" "[" certirocq_register_extract_inductive_list_sep(inds, ",") "]" ] -> {
     (* Resolved and checked here rather than in the argument, which is parsed: an error is
        then that of the command, which Fail catches *)

@@ -23,7 +23,9 @@
      [bs_String] and [bs_Empty] build them, [to_pstring_of_list]).
    - The usual operations (comparisons, append, length, concat, and the printing of
      trees of strings) are implemented in C (runtime/prim_bytes.h, runtime/remap_string.h)
-     by [CertiRocq Register], so that they do not take strings apart byte by byte.
+     by [CertiRocq Register Remapped], so that they do not take strings apart byte by
+     byte, when the strings are remapped (without --allow-unverified-remappings, their
+     Rocq definitions are compiled, or PrimBytes's comparisons if it is imported).
 
    RemapStringSpec.v proves that the constructors and the eliminator below implement
    those of String.t, and that the comparisons, append and length of String.t are those
@@ -110,7 +112,7 @@ CertiRocq Extract Inductive To Constants [
     [ PrimString.string [ bs_Empty bs_String | bs_elim | "bs_readback" | lits_string ] ] ]
   Include [ Library "remap_string_readback.h" ].
 
-CertiRocq Register [
+CertiRocq Register Remapped [
   bs_flat => "bs_flat" with tinfo,
   char_of_byte => "bs_byte_id",
   byte_of_char => "bs_byte_id",
