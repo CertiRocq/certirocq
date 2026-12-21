@@ -18,6 +18,7 @@ From MetaRocq.ErasurePlugin.transforms Require Import GuardedToUnguardedFix
   ConstructorsAsBlocks CoInductiveToInductive PushForce ReorderCstrs Unboxing
   ConstsToValues Inlining ImplementBox ImplementLazyForce.
 From MetaRocq.TemplatePCUIC Require PCUICTransform.
+From CertiRocq.Compiler Require Import eta_expand_env.
 Import EProgram PCUICProgram.
 Import PCUICTransform (pcuic_expand_lets_transform_noeta).
 Import Common.Transform.Transform.
@@ -127,7 +128,7 @@ Section Guard.
     { cbn [transform lambdabox_eta_expand_transform].
       rewrite lambdabox_eta_expand_program_spec; cbn [fst snd].
       eapply fo_erel_eta; [| |exact hrel|exact rel|exact val3].
-      - intros i n. apply EEtaExpand.lookup_constructor_eta_env_gen.
+      - intros i n. apply eta_expand_env_lookup_constructor.
       - intros kn. apply is_coind_eta_expand_env. }
     exists v'. split; [exact ev4|].
     exact (fo_erel_lambdabox_pipeline_g _ econf _ pr3 _ _ obs hrel3).

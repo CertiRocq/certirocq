@@ -13,6 +13,7 @@ From MetaRocq.ErasurePlugin Require Import ETransform Erasure ErasureCorrectness
 From MetaRocq.PCUIC Require PCUICFirstorderGen.
 From MetaRocq.ErasurePlugin Require ErasureFirstorderGen.
 From MetaRocq.Erasure Require EEnvMap EEtaExpand EEtaExpandSim.
+From CertiRocq.Compiler Require Import eta_expand_env.
 
 Import PCUICProgram Common.Transform.Transform.
 #[local] Coercion EEnvMap.GlobalContextMap.global_decls : EEnvMap.GlobalContextMap.t >-> EAst.global_declarations.
@@ -81,11 +82,11 @@ Proof.
   have fo3 : firstorder_evalue P3.1 w.
   { rewrite /P3. cbn [transform lambdabox_eta_expand_transform].
     rewrite lambdabox_eta_expand_program_spec; cbn [fst snd].
-    exact (firstorder_evalue_eta_env_gen _ _ _ fo2). }
+    exact (eta_expand_env_firstorder_evalue _ _ fo2). }
   have hpres3 : erase_preserves_inductives (PCUICExpandLets.trans_global_env Σ.1) P3.1.
   { rewrite /P3. cbn [transform lambdabox_eta_expand_transform].
     rewrite lambdabox_eta_expand_program_spec; cbn [fst snd].
-    exact (erase_preserves_inductives_eta_env_gen _ _ _ hpres). }
+    exact (eta_expand_env_preserves_inductives _ _ hpres). }
   have E : EConstructorsAsBlocks.compile_evalue_box (ERemoveParams.strip P3.1 w) [] =
     compile_value_box (PCUICExpandLets.trans_global_env Σ) v [].
   { rewrite compile_evalue_strip //. subst w.
