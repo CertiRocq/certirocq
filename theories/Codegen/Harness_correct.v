@@ -319,7 +319,8 @@ Lemma compile_defs body_name nparam prims e cenv unboxed nenv names header prog 
   (forall id v, ~ In (id, Gvar v) (prog_defs prog ++ harness_defs)).
 Proof.
   intros Hcomp Hid Hub.
-  unfold compile in Hcomp. rewrite ptr64 in Hcomp. cbv beta iota zeta in Hcomp.
+  unfold compile in Hcomp. rewrite ptr64 in Hcomp.
+  destruct (ctor_arities_ok cenv); [| discriminate]. cbv beta iota zeta in Hcomp.
   bind_inv_as Hcomp chk Hchk. bind_inv_as Hcomp defs Hdefs. bind_inv_as Hcomp prog' Hprog'. bind_inv_as Hcomp header' Hheader.
   apply Ret_inj in Hcomp. assert (Hprog_eq : prog' = prog) by congruence. subst prog'.
   destruct (make_program_inv _ _ _ _ Hprog') as [Hdefs_eq _]. rewrite Hdefs_eq.
