@@ -18,7 +18,7 @@ From MetaRocq.SafeChecker Require Import PCUICErrors PCUICWfEnv PCUICWfEnvImpl.
 From MetaRocq.ErasurePlugin Require Import ETransform Erasure ErasureCorrectness ErasureFirstorder.
 From MetaRocq.ErasurePlugin Require Import ErasureFirstorderGen Readback.
 From MetaRocq.ErasurePlugin.transforms Require Import RebuildWfEnv ReorderCstrs.
-From CertiRocq.Compiler Require Import erasure_guard erasure_fo_exact.
+From CertiRocq.Compiler Require Import erasure_guard erasure_fo_exact eta_expand_env.
 From MetaRocq.PCUIC Require PCUICFirstorderGen PCUICExpandLets PCUICWcbvEval.
 From MetaRocq.TemplatePCUIC Require PCUICTransform.
 From MetaRocq.Erasure Require EEtaExpand EWcbvEvalNamed.
@@ -137,7 +137,7 @@ Proof.
   { cbn [transform lambdabox_eta_expand_transform].
     rewrite lambdabox_eta_expand_program_spec; cbn [fst snd].
     eapply fo_erel_eta; [| |exact hrel|exact rel|exact val3].
-    - intros i n. apply EEtaExpand.lookup_constructor_eta_env_gen.
+    - intros i n. apply eta_expand_env_lookup_constructor.
     - intros kn. apply is_coind_eta_expand_env. }
   (* the reordering *)
   have evQ := hevQ w3 ev3.
@@ -210,7 +210,7 @@ Proof.
     have h := fo_xrel_eta_term Σer _ _ hrel.
     eapply fo_xrel_mono; [|exact h]. intros i n np na.
     apply fo_ccond_ext.
-    - intros i' n'. apply EEtaExpand.lookup_constructor_eta_env_gen.
+    - intros i' n'. apply eta_expand_env_lookup_constructor.
     - intros kn. apply Readback.is_coind_eta_expand_env. }
   have hrelQ : XerM (EReorderCstrs.reorder m (compile_value_gen Σ v [])) Q.1 Q.2.
   { move: hrel3. rewrite /XerM /Xer => hrel3. rewrite eQ1 eQ2.

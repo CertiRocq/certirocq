@@ -16,7 +16,7 @@ From MetaRocq.ErasurePlugin Require Import ETransform Erasure ErasureCorrectness
 From MetaRocq.PCUIC Require Import PCUICFirstorderGen.
 From MetaRocq.ErasurePlugin Require Import ErasureFirstorderGen.
 From MetaRocq.ErasurePlugin Require Readback.
-From CertiRocq.Compiler Require Import erasure_guard.
+From CertiRocq.Compiler Require Import erasure_guard eta_expand_env.
 From MetaRocq.ErasurePlugin.transforms Require GuardedToUnguardedFix RebuildWfEnv RemoveParams
   RemoveMatchOnBox InlineProjections ConstructorsAsBlocks CoInductiveToInductive PushForce Inlining.
 Import GuardedToUnguardedFix RebuildWfEnv RemoveParams RemoveMatchOnBox InlineProjections
@@ -491,7 +491,7 @@ Proof.
     have h := fo_xrel_eta_term Σer _ _ hrel.
     eapply fo_xrel_mono; [|exact h]. intros i n np na.
     apply fo_ccond_ext.
-    - intros i' n'. apply EEtaExpand.lookup_constructor_eta_env_gen.
+    - intros i' n'. apply eta_expand_env_lookup_constructor.
     - intros kn. apply Readback.is_coind_eta_expand_env. }
   exact (fo_xrel_block_eq _ _ _ (fo_xrel_lambdabox_pipeline_tr _ econf _ pr3 hrel3)).
 Qed.

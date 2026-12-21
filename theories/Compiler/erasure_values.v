@@ -18,6 +18,7 @@ From MetaRocq.ErasurePlugin Require ETransform ErasureCorrectness.
 From MetaRocq.Erasure.Optimizations Require ELboxOpts EOptimizationsShape.
 From MetaRocq.ErasurePlugin.transforms Require Optimizations.
 From MetaRocq.Erasure Require EReorderCstrs.
+From CertiRocq.Compiler Require Import eta_expand_env.
 From CertiRocq Require Import metarocq_pipeline pipeline pipeline_correctness
   erasure_inductives template_reorder.
 
@@ -941,7 +942,7 @@ Proof.
 Qed.
 
 Lemma env_same_eta Σ : env_same Σ (EEtaExpand.eta_expand_env Σ).
-Proof. intros kn. apply EEtaExpand.lookup_minductive_eta_env_gen. Qed.
+Proof. intros kn. apply eta_expand_env_lookup_minductive. Qed.
 
 (** ** Eta-expansion *)
 
@@ -982,7 +983,7 @@ Section EtaStep.
 
   Lemma lookup_constructor_eta ind c :
     EGlobalEnv.lookup_constructor Σe' ind c = EGlobalEnv.lookup_constructor Σe ind c.
-  Proof. apply EEtaExpand.lookup_constructor_eta_env_gen. Qed.
+  Proof. apply eta_expand_env_lookup_constructor. Qed.
 
   Lemma pars_args_eta ind c :
     EGlobalEnv.lookup_constructor_pars_args Σe' ind c =
