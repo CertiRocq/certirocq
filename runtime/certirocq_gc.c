@@ -4,15 +4,26 @@
 #include "certirocq_gc.h"
 
 void garbage_collect_with_roots(struct thread_info *ti, value n, value nalloc)
-/* See the header file for the interface-spec of this function. */
+/* See the header file for the interface-spec of this function.
+   The arguments ti->args[0..n) are copied into a local array of roots, which a pushed
+   frame describes, and copied back after the collection; garbage_collect does not read
+   ti->args.  (A frame over ti->args itself would make the frame's roots and the thread
+   info overlap, and garbage_collect's specification cannot be met then.) */
 {
   struct stack_frame frame;
-  frame.root = ti->args;
-  frame.next = ti->args + (uintnat) n;
+  value roots[MAX_ARGS];
+  uintnat k = (uintnat) n;
+  uintnat i;
+  for (i = 0; i < k; i++)
+    roots[i] = ti->args[i];
+  frame.next = roots + k;
+  frame.root = roots;
   frame.prev = ti->fp;
   ti->fp = &frame;
   ti->nalloc = (uintnat) nalloc;
   garbage_collect(ti);
+  for (i = 0; i < k; i++)
+    ti->args[i] = roots[i];
   ti->fp = frame.prev;
 }
 
