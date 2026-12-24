@@ -74,6 +74,11 @@ type options =
     args : int;
     anf_variant : int;
     build_dir : string;
+    overwrite : bool;
+    (* The commands may write over existing files: only in a build directory that was
+       given ([Set CertiRocq Build Directory] or --build-dir), see [output_file] *)
+    output_given : bool;
+    (* --output named the files, which the commands write as given, see [output_file] *)
     filename : string;
     ext : string;
     toplevel_name : string;
@@ -225,6 +230,60 @@ let check_build_dir d =
     CErrors.user_err Pp.(str "Could not compile: " ++ str d ++ str " is not a directory.")
   else d
 
+(* The files that the commands of this process wrote, or are writing: they may write them
+   again, e.g. when a command is run again in an editor, or for the runtime objects that
+   each CompileIO command builds *)
+let written_files : (string, unit) Hashtbl.t = Hashtbl.create 17
+
+(* The existing file [path] is under the directory [dir], once the symbolic links and the
+   ".." of both are resolved: the name of [path], made of the build directory and of
+   --output and --output-suffix, may lead out of it, as a symbolic link in it may *)
+let in_directory dir path =
+  match Unix.realpath dir, Unix.realpath path with
+  | d, p -> String.starts_with ~prefix:(Filename.concat d "") p
+  | exception Unix.Unix_error _ -> false
+
+(* The generated files are named after the constants (#294): a constant [v] of a file
+   [T.v] compiled without a logical path gives an executable [T.v]. The files that
+   --output names ([named]: the files of the program) are written as the user gave them. *)
+let output_file ?(named = false) o path =
+  if not (named && o.output_given) && Sys.file_exists path
+     && not (Hashtbl.mem written_files path)
+     && not (o.overwrite && in_directory o.build_dir path) then
+    CErrors.user_err Pp.(str "CertiRocq: not overwriting " ++ str path ++
+      if o.overwrite then
+        str ", which already exists and is not in the build directory " ++
+        str o.build_dir ++ str "."
+      else
+        str ", which already exists. Remove it, or give a build directory, where the \
+             commands write over existing files (Set CertiRocq Build Directory \"dir\" \
+             or --build-dir \"dir\").");
+  Hashtbl.replace written_files path ();
+  path
+
+(* A constant implemented in C (Extract Constants, Register) for which another C function
+   was registered: the last one is used (#299). The plugin and the vanilla plugin may both
+   be loaded: the second one finds the warning that the first one created. *)
+let override_warning =
+  let name = "certirocq-override-registration" in
+  match CWarnings.get_warning name with
+  | CWarnings.There w -> w
+  | CWarnings.NotThere | CWarnings.OtherType -> CWarnings.create_warning ~name ()
+
+let warn_override =
+  let str_bs s = Pp.str (Caml_bytestring.caml_string_of_bytestring s) in
+  CWarnings.create_in override_warning (fun (what, kn, c, c') ->
+    Pp.(str "CertiRocq " ++ str what ++ str ": " ++ str_bs (Kernames.string_of_kername kn) ++
+        str " => \"" ++ str_bs c ++ str "\" overrides its registration with \"" ++
+        str_bs c' ++ str "\"."))
+
+let warn_overridden ~what ~(registered : prim list) (prims : prim list) =
+  List.iter (fun (((kn, c), _, _) : prim) ->
+    match List.find_opt (fun (((kn', _), _, _) : prim) -> Kernames.Kername.eqb kn kn')
+            registered with
+    | Some ((_, c'), _, _) when c' <> c -> warn_override (what, kn, c, c')
+    | _ -> ()) prims
+
 let check_eval_args l =
   let refuse o = CErrors.user_err Pp.(str "CertiRocq Eval does not take the option " ++
     str o ++ str ": it names the files and the functions that it generates itself.") in
@@ -264,8 +323,10 @@ let default_options ~build_dir ~inductives_mapping ~extracted_inductives () : op
     debug = false;
     args = 5;
     anf_variant = 0;
-    build_dir = check_build_dir build_dir;
+    build_dir = check_build_dir (Option.default "." build_dir);
+    overwrite = Option.has_some build_dir;
     filename = "";
+    output_given = false;
     ext = "";
     toplevel_name = "body";
     prims = [];
@@ -301,10 +362,10 @@ let make_options ~build_dir ~inductives_mapping ~extracted_inductives
     | DEBUG :: xs -> aux {o with debug = true} xs
     | CARGS n :: xs -> aux {o with args = n} xs
     | ANFVARIANT n :: xs -> aux {o with anf_variant = n} xs
-    | BUILD_DIR s :: xs -> aux {o with build_dir = check_build_dir s} xs
+    | BUILD_DIR s :: xs -> aux {o with build_dir = check_build_dir s; overwrite = true} xs
     | OUTPUT_SUFFIX s :: xs -> aux {o with ext = s} xs
     | ENTRY_POINT s :: xs -> aux {o with toplevel_name = s} xs
-    | OUTPUT s :: xs -> aux {o with filename = s} xs
+    | OUTPUT s :: xs -> aux {o with filename = s; output_given = true} xs
     | C_BACKEND :: xs -> aux {o with c_backend = true} xs
     | LBOX_OPT s :: xs -> aux {o with lbox_opts = set_lbox_opt o.lbox_opts s} xs
     | ANF_OPT s :: xs -> aux {o with anf_opts = add_anf_opt o.anf_opts s} xs

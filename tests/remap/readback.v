@@ -32,6 +32,14 @@ Definition others (n : nat) : positive * N * nat * N :=
 Example read_others : (ReadBack (others 1)) = others 1 := eq_refl.
 Example read_others_typed : (ReadBackTyped (others 0)) = others 0 := eq_refl.
 
+(* Shifting 0 gives 0, even by amounts too large to shift other numbers by (#301) *)
+Definition shifts (n : N) : list N * list Z :=
+  ([N.shiftl 0 (2 ^ 62 * n); N.shiftl 0 (2 ^ 100 * n); N.shiftr 5 (2 ^ 62 * n)]%N,
+   [Z.shiftl 0 (2 ^ 62 * Z.of_N n); Z.shiftr 0 (- 2 ^ 100 * Z.of_N n);
+    Z.shiftl (-5) (- 2 ^ 62 * Z.of_N n)]%Z).
+
+Example read_shifts : (ReadBack (shifts 1)) = ([0; 0; 0]%N, [0; 0; -1]%Z) := eq_refl.
+
 Local Open Scope bs_scope.
 
 Definition strings (s : string) : list string := [""; s; String.append s "cd"].

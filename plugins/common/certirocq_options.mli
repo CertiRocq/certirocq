@@ -74,6 +74,11 @@ type options =
     args : int;
     anf_variant : int;
     build_dir : string;
+    overwrite : bool;
+    (* The commands may write over existing files: only in a build directory that was
+       given ([Set CertiRocq Build Directory] or --build-dir), see [output_file] *)
+    output_given : bool;
+    (* --output named the files, which the commands write as given, see [output_file] *)
     filename : string;
     ext : string;
     toplevel_name : string;
@@ -110,19 +115,32 @@ val args_of_named : (string * string) list -> command_args list
 
 val check_build_dir : string -> string
 
+(** [output_file o path] is [path], a file that a command is about to write. Fails if
+    the file exists, unless it is under the build directory and [o.overwrite] (a build
+    directory was given), or a command of this process wrote it. With [named], [path]
+    is a file of the program, named after [o.filename]: if --output gave that name
+    ([o.output_given]), it is written as given. *)
+val output_file : ?named:bool -> options -> string -> string
+
+(** [warn_overridden ~what ~registered prims] warns (certirocq-override-registration, on
+    by default) about each constant of [prims], implemented in C by the command [what]
+    ("Extract Constants", "Register"), that [registered] implements with another C
+    function: [prims] override them (#299). *)
+val warn_overridden : what:string -> registered:prim list -> prim list -> unit
+
 (** Fails on the options that name the generated files and functions ([--output],
     [--output-suffix], [--entry-point]): [CertiRocq Eval] names them itself *)
 val check_eval_args : command_args list -> unit
 
 val default_options :
-  build_dir:string ->
+  build_dir:string option ->
   inductives_mapping:inductives_mapping ->
   extracted_inductives:extract_inductives ->
   unit ->
   options
 
 val make_options :
-  build_dir:string ->
+  build_dir:string option ->
   inductives_mapping:inductives_mapping ->
   extracted_inductives:extract_inductives ->
   command_args list ->

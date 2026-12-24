@@ -219,8 +219,8 @@ Section InductiveEnv.
   Fixpoint convert_cnstrs (tyname:string) (cct:list ctor_tag) (itC:list AstCommon.Cnstr)
            (ind:Kernames.inductive) (nCon:N) (unboxed : N) (boxed : N)
            (niT:ind_tag) (ce:ctor_env) (dcm:conId_map) :=
-    match (cct, itC) with
-    | (cn::cct', cst::icT') =>
+    match cct, itC with
+    | cn::cct', cst::icT' =>
       let (cname, ccn) := cst in
       let is_unboxed := Nat.eqb ccn 0 in
       let info := {| ctor_name := BasicAst.nNamed cname
@@ -235,7 +235,7 @@ Section InductiveEnv.
                      niT
                      (M.set cn info ce)
                      (((ind,nCon),niT,cn)::dcm)
-    | (_, _) => (ce, dcm)
+    | _, _ => (ce, dcm)
     end.
 
   Fixpoint convert_typack typ (idBundle:Kernames.kername) (n:nat)

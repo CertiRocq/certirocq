@@ -10,6 +10,9 @@ exception Failed of string
 
 type log = string -> unit
 
+(** The functions that write files take [output], called on the path of each file before
+    they write it (e.g. to refuse to overwrite a file). *)
+
 (** {1 Commands} *)
 
 val execute : ?log:log -> string -> Unix.process_status * string * string
@@ -63,8 +66,8 @@ val c_flags : compiler_kind -> string
     libraries that [CertiRocq Eval] loads, with any of the compilers. *)
 
 val compile_c :
-  ?log:log -> compiler:compiler -> ?flags:string -> include_dirs:string list ->
-  string -> string -> unit
+  ?log:log -> ?output:(string -> unit) -> compiler:compiler -> ?flags:string ->
+  include_dirs:string list -> string -> string -> unit
 (** [compile_c ~compiler ~include_dirs src obj] compiles the C file [src] to the
     object file [obj], with [flags] ([c_flags compiler.kind] by default). *)
 
@@ -73,20 +76,22 @@ val library_args : string -> string list
     [-lname] if it is not installed or does not know the library. *)
 
 val link_executable :
-  ?log:log -> compiler:compiler -> lib_dirs:string list -> string list -> string -> unit
+  ?log:log -> ?output:(string -> unit) -> compiler:compiler -> lib_dirs:string list ->
+  string list -> string -> unit
 (** [link_executable ~compiler ~lib_dirs args exe] links the object files and linker
-    arguments [args] into the executable [exe]. *)
+    arguments [args], and the math library ([-lm]), into the executable [exe]. *)
 
 val gc_runtime :
-  ?log:log -> compiler:compiler -> runtime_dir:string -> build_dir:string ->
-  ?compile_runtime:bool -> unit -> string list
+  ?log:log -> ?output:(string -> unit) -> compiler:compiler -> runtime_dir:string ->
+  build_dir:string -> ?compile_runtime:bool -> unit -> string list
 (** The object files of the garbage collector of the runtime: the installed ones, or,
     with [compile_runtime], the ones that [compiler] compiles from their sources, into
     [build_dir]. *)
 
 val build_executable :
-  ?log:log -> compiler:compiler -> runtime_dir:string -> build_dir:string ->
-  ?compile_runtime:bool -> ?main:string -> string list -> string -> unit
+  ?log:log -> ?output:(string -> unit) -> compiler:compiler -> runtime_dir:string ->
+  build_dir:string -> ?compile_runtime:bool -> ?main:string ->
+  string list -> string -> unit
 (** [build_executable ~compiler ~runtime_dir ~build_dir link_args name] compiles
     [name ^ ".c"], the C code of a program generated in [build_dir], and links it with
     the garbage collector of the runtime, the object file [main] of a [main] function

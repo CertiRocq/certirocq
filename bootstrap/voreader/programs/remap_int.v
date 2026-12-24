@@ -18,8 +18,8 @@
      the types of the constructors and of eliminators of these types, where [int]
      stands for each of them.
    - The usual operations on these types (Pos.add, Z.compare, ...) are implemented in C
-     on the integers (remap_int.c), by [CertiRocq Register], so that they do not go
-     through the constructors and eliminators.
+     on the integers (remap_int.c), by [CertiRocq Register Remapped], so that they do
+     not go through the constructors and eliminators, when the types are remapped.
    - The closed numbers of the program in [-2^62, 2^62) become primitive integer
      literals ([lits_positive], ..., CertiRocq's ERemapLiteralSpec.v), instead of
      applications of the constants of their constructors.
@@ -81,7 +81,7 @@ CertiRocq Extract Inductive To Constants [
   N => [ int [ N_N0 N_Npos | N_elim | lits_N ] ],
   Z => [ int [ Z_Z0 Z_Zpos Z_Zneg | Z_elim | lits_Z ] ] ].
 
-CertiRocq Register [
+CertiRocq Register Remapped [
   (* positive *)
   Pos.succ => "ri_pos_succ",
   Pos.pred => "ri_pos_pred",
