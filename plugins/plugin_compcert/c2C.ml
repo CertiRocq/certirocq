@@ -2,6 +2,7 @@
    asm printer. *)
 
 type inline_status = No_specifier | Noinline | Inline
+type literal_status = No_literal | String_literal | Wide_string_literal
 
 let local_symbols : (AST.ident, unit) Hashtbl.t = Hashtbl.create 64
 
@@ -28,6 +29,8 @@ let atom_sections (_ : AST.ident) : Sections.section_name list = []
 let atom_inline (_ : AST.ident) = No_specifier
 let atom_is_iso_inline_definition (_ : AST.ident) = false
 let atom_location (_ : AST.ident) = Cutil.no_loc
+(* Generated Clight carries no C literal metadata; print initializers element by element. *)
+let atom_literal (_ : AST.ident) = No_literal
 
 (* Used by CPragmas; there are no pragmas. *)
 let process_pragma_hook = ref (fun (_ : string) -> false)
