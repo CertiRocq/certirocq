@@ -11,6 +11,12 @@
 }:
 
 let
+  # CompCert's v3.18 tag still says 3.17 in VERSION. Apply the same
+  # corrections as the installed compiler for the backend's version check.
+  compcertSource = pkgs.applyPatches {
+    inherit (compcert) src patches;
+  };
+
   # Only theory sources and Dune package metadata affect this CI cache.
   theories = CertiRocq.overrideAttrs (old: {
     name = "CertiRocq-theories-${old.version}";
@@ -61,7 +67,7 @@ cached.overrideAttrs (old: {
     # This replaces the default plugin, so run the Asm route last.
     rm -rf submodules/CompCert
     mkdir -p submodules
-    cp -r ${compcert.src} submodules/CompCert
+    cp -r ${compcertSource} submodules/CompCert
     chmod -R u+w submodules/CompCert
     COMPCERT_BACKEND=1 build plugins @tests/fo_io/runtest
     echo "::notice title=COMPCERT_BACKEND=1::CompileIO passed through the Asm route"

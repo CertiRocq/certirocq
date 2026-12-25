@@ -44,7 +44,7 @@ in
   bundles."default" = { rocqPackages = {
       coq.override.version = "9.1";
       compcert.job = false;
-      compcert.override.version = "3.17";
+      compcert.override.version = "3.18";
       wasmcert.job = false;
       wasmcert.override.version = "v2.2.2";
       ExtLib.job = false;
