@@ -16,6 +16,12 @@ extern value body(struct thread_info *);
 
 extern value call(struct thread_info *, value, value);
 
+/* Messages live in CertiRocq's heap. OCaml 4's Obj.tag reports an
+   out-of-heap pointer rather than the tag of such a block. */
+CAMLprim value certirocqchk_is_flat_string(value s) {
+  return Val_bool(Is_block(s) && Tag_val(s) == String_tag);
+}
+
 /* The compiled checker recurses deeply, more than the main thread's stack allows on
    systems where it cannot be raised enough (it is capped at 64MB on macOS). We run it on
    a thread with a stack of CERTIROCQCHK_STACK_SIZE megabytes instead (4GB by default). */
