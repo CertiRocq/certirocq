@@ -63,11 +63,16 @@ in
       metarocq-safechecker.job = true;
       vochecker.job = true;
       vochecker.override.version = vocheckerVersion;
-      vochecker.overrideAttrs = _: {
+      vochecker.overrideAttrs = old: {
+        # MarshalWriteCorrect.v is memory-heavy; parallel Rocq compiles can OOM on CI runners.
+        enableParallelBuilding = false;
+        preBuild = (old.preBuild or "") + ''
+          ulimit -s unlimited || true
+        '';
         doCheck = true;
         checkPhase = ''
           runHook preCheck
-          dune build -p rocq-metarocq-vo-checker @runtest ''${enableParallelBuilding:+-j $NIX_BUILD_CORES}
+          dune build -p rocq-metarocq-vo-checker @runtest -j 1
           runHook postCheck
         '';
       };
