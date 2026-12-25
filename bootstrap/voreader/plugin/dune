@@ -11,15 +11,9 @@
   (glob_files %{workspace_root}/plugins/plugin/*.vo)
   (glob_files %{workspace_root}/plugins/cplugin/*.vo)
   (glob_files %{workspace_root}/bootstrap/certirocqc/theories/*.vo)
-  ; The primitives and their stripping (Pipeline_utils.vo), with its dependencies
-  %{workspace_root}/theories/Common/AstCommon.vo
-  %{workspace_root}/theories/Common/Pipeline_utils.vo
-  %{workspace_root}/theories/Common/classes.vo
-  %{workspace_root}/theories/Common/compM.vo
-  %{workspace_root}/theories/Common/exceptionMonad.vo
-  %{workspace_root}/theories/Compiler/recursor_inlining.vo
-  %{workspace_root}/theories/Compiler/ERemapLiterals.vo
-  %{workspace_root}/theories/Compiler/ERemapLiteralSpec.vo
+  ; Track Pipeline_utils and its dependencies only when built in this workspace.
+  (glob_files %{workspace_root}/theories/Common/{AstCommon,Pipeline_utils,classes,compM,exceptionMonad}.vo)
+  (glob_files %{workspace_root}/theories/Compiler/{recursor_inlining,ERemapLiterals,ERemapLiteralSpec}.vo)
   ; The theories of the reader (MetaRocq.VoChecker) are those of MetaRocq/vo-checker,
   ; installed: dune does not track them
   %{lib:rocq-certirocq.plugin:certirocq_plugin.cmxs}
