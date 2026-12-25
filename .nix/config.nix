@@ -60,7 +60,13 @@ in
       # One job per MetaRocq package that CertiRocq uses, which builds (and
       # caches) the packages they depend on.
       metarocq-erasure.job = true;
+      metarocq-erasure.overrideAttrs = _: {
+        enableParallelBuilding = false;
+      };
       metarocq-safechecker.job = true;
+      metarocq-safechecker.overrideAttrs = _: {
+        enableParallelBuilding = false;
+      };
       vochecker.job = true;
       vochecker.override.version = vocheckerVersion;
       vochecker.overrideAttrs = old: {
