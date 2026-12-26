@@ -35,7 +35,9 @@ jobs:
         run: |
           case "$GITHUB_JOB" in
             CertiRocq-theories) set -- --argstr job CertiRocq-tests -A 0.theories ;;
-            CertiRocq) set -- --argstr job CertiRocq-tests -A 0.tests.voreader-plugin ;;
+            # On a cold cache, building vochecker alongside MetaRocq erasure can exhaust runner memory.
+            CertiRocq) set -- --max-jobs 1 --argstr job CertiRocq-tests -A 0.tests.voreader-plugin ;;
+            CertiRocq-tests) set -- --max-jobs 1 --argstr job "$GITHUB_JOB" ;;
             *) set -- --argstr job "$GITHUB_JOB" ;;
           esac
           nix-build --no-out-link --argstr bundle default "$@"
