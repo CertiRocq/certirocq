@@ -111,6 +111,9 @@ Structure of the theories directory:
 * `theories/Glue`: contains glue-code generation support
 * `theories/Extraction` and `theories/ExtractionVanilla`: contain the extraction entry points used to build the two plugin variants
 
+## Acknowledgements
+
+[Formal Vindications](https://formalv.com) has been supporting the development of the CertiRocq compiler since 2025.
 
 ## Bugs 
 
