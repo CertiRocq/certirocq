@@ -433,9 +433,11 @@ Section CtorEnumTag.
               Sifthenelse
                 (Etempvar _b tbool)
                 (Scall (Some _t) (Evar _gbo ty_gbo) (Etempvar _v val :: nil) ;;;
-                Sswitch (Etempvar _t uval) (matches_to_LS boxed))
+                (* an ordinal fits in an [unsigned int]: switch on it as one, which
+                   VST's [semax_switch] can verify (it has no rule for a [long] switch) *)
+                Sswitch (Ecast (Etempvar _t uval) tuint) (matches_to_LS boxed))
                 (Scall (Some _t) (Evar _guo ty_guo) (Etempvar _v val :: nil) ;;;
-                Sswitch (Etempvar _t uval) (matches_to_LS unboxed))
+                Sswitch (Ecast (Etempvar _t uval) tuint) (matches_to_LS unboxed))
             in ((_b, tbool) :: (_t, uval) :: nil, body)
           end in
         gname <- gensym ("get_" ++ sanitize_qualified kn ++ "_tag") ;;
@@ -487,7 +489,8 @@ Section CConstructors.
     | (* Unboxed *) {| ctor_name := cname ; ctor_arity := O ; ctor_ordinal := ord |} :: ctors =>
         constr_fun_id <- gensym (make_name cname) ;;
         let body :=
-          Sreturn (Some (Ecast (Econst_int (Int.repr (Z.add (Z.shiftl (Z.of_nat ord) 1) 1)) val) val)) in
+          (* a [long long] constant: VST types the cast of an [int] to [value] as invalid *)
+          Sreturn (Some (Ecast (Econst_long (Int64.repr (Z.add (Z.shiftl (Z.of_nat ord) 1) 1)) val) val)) in
         let f := (constr_fun_id,
                   Gfun (Internal
                           {| fn_return := val
