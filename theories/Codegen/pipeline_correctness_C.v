@@ -64,9 +64,9 @@ Section EndToEnd.
   Local Notation ge := (globalenv pc).
 
   (* Its collector, with the invariant [gc_inv], and its pointer test meet their
-     specifications. A call of the collector returns with room, or it aborts the program. *)
-  Context (gc_inv : heap -> mem -> block -> Z -> Prop)
-          (Hgc : collector_ok (anf_cenv r) unb ge gc_inv (gc_aborted pc))
+     specifications. A call of the collector returns with room, or reaches a state in [aborted]. *)
+  Context (gc_inv : heap -> mem -> block -> Z -> Prop) (aborted : Clight.state -> Prop)
+          (Hgc : collector_ok (anf_cenv r) unb ge gc_inv aborted)
           (Hptr : is_ptr_spec ge).
 
   (* The thread info at [tb, tofs] is set up in the memory [m] *)
@@ -82,7 +82,7 @@ Section EndToEnd.
       value_ref_C (anf_cenv r) unb pc v m' w.
 
   (* The collector aborts the program during the call of [body] *)
-  Definition collector_aborts : Prop := collector_aborts_in pc bodyId [tinfo] m.
+  Definition collector_aborts : Prop := collector_aborts_in pc aborted bodyId [tinfo] m.
 
   (* The C function computes every value that the LambdaANF program computes, unless the
      collector aborts the program *)
@@ -105,8 +105,8 @@ Section EndToEnd.
     rewrite hunb in hunb'. injection hunb' as <-.
     assert (hids : forall x, Ensembles.In var (bound_var (anf_exp r)) x -> (100 <= x)%positive).
     { intros x hx. apply habove in hx. lia. }
-    exact (compile_top_correct (fuel := nat) (trace := nat * nat) (anf_cenv r) unb pc gc_inv Hgc Hptr
-             tb tofs h fs m Htinfo _ _ _ _ _ _ _ _ hcl hub hids hcomp hmk v c t hev).
+    exact (compile_top_correct (fuel := nat) (trace := nat * nat) (anf_cenv r) unb pc gc_inv aborted
+             Hgc Hptr tb tofs h fs m Htinfo _ _ _ _ _ _ _ _ hcl hub hids hcomp hmk v c t hev).
   Qed.
 
   Theorem CertiRocq_pipeline_C_correct w w' w'' names header prog :
@@ -613,7 +613,7 @@ Qed.
 (** ** The theorem *)
 
 (* For a Rocq program [p] that computes a value [v], the C function [body] returns the layout
-   of [v], unless the collector aborts the program. The constructors of [v] and of the
+   of [v], unless memory runs out. The constructors of [v] and of the
    environment are reordered by the inductive mapping of the options ([Extract Inductive]),
    as the C program numbers them ([reorder_term], [reorder_genv]). *)
 Theorem CertiRocq_C_correct (o : Options) (p : Ast.Env.program) (pc : Clight.program)
@@ -627,16 +627,16 @@ Theorem CertiRocq_C_correct (o : Options) (p : Ast.Env.program) (pc : Clight.pro
   C_program o p hwt hmap = Some pc ->
   (* The collector and the pointer test of the runtime meet their specifications, and the
      thread info at [tb, tofs] is set up in the memory [m] *)
-  (forall cenv, collector_ok cenv (M.empty unit) (globalenv pc) gc_inv (gc_aborted pc)) ->
+  (forall cenv, collector_ok cenv (M.empty unit) (globalenv pc) gc_inv (gc_oom (globalenv pc))) ->
   is_ptr_spec (globalenv pc) ->
   (forall cenv, tinfo_ok cenv (M.empty unit) (globalenv pc) gc_inv h [] m tb tofs) ->
   (* [p] evaluates to [v] *)
   TemplateProgram.eval_template_program p v ->
-  (* [body] returns the layout of [v], or the collector aborts the program *)
+  (* [body] returns the layout of [v], or the collector reports that memory ran out *)
   let im := Pipeline_utils.inductives_mapping o in
   (exists w m', call_evaluates pc bodyId [Vptr tb (Ptrofs.repr tofs)] m w m' /\
                 layout (reorder_genv im p.1) (globalenv pc) m' (reorder_term im v) w) \/
-  collector_aborts_in pc bodyId [Vptr tb (Ptrofs.repr tofs)] m.
+  collector_aborts_in pc (gc_oom (globalenv pc)) bodyId [Vptr tb (Ptrofs.repr tofs)] m.
 Proof.
   intros [hdirect [hprims [htyped [hunsafe hunbox]]]] hC hgc hptr htinfo hev im.
   move: hC. rewrite /C_program.
@@ -651,7 +651,7 @@ Proof.
   have hunb : unboxed_tags (unboxed_ctors o) (anf_cenv r) = compM.Ret (M.empty unit)
     by rewrite hunbox.
   destruct (CertiRocq_pipeline_C_correct next_id false o p hwt hmap r (M.empty unit) hunb pc' gc_inv
-              (hgc (anf_cenv r)) hptr tb tofs h [] m (htinfo (anf_cenv r)) w w' w'' names header
+              _ (hgc (anf_cenv r)) hptr tb tofs h [] m (htinfo (anf_cenv r)) w w' w'' names header
               prog hdirect (Pos.le_refl _) hrun hcl hmk v hev)
     as (v_er & v_tgt & _ & hev_er & hobs & [(w0 & m' & hcall & h' & hrepr) | habort]).
   - left. exists w0, m'. split; [exact hcall|].

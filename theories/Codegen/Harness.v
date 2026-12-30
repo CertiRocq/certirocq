@@ -120,17 +120,6 @@ Definition putchar_trace (bs : list Z) (rs : list int) : trace :=
 Definition string_bytes (s : String.t) : list Z :=
   map (fun b => Z.of_N (Byte.to_N b)) (String.print s).
 
-(* The collector reports that memory ran out *)
-Definition oom_name : String.string := "certirocq_out_of_memory".
-Definition oom_event (ev : event) : Prop := exists n, ev = Event_syscall oom_name [] (EVint n).
-
-(* About to call an external function that emits an out-of-memory event. *)
-Definition gc_oom (ge : genv) (s : Clight.state) : Prop :=
-  exists ef tys ty cc args k m,
-    s = Callstate (External ef tys ty cc) args k m /\
-    (exists t v m', external_call ef ge args m t v m') /\
-    (forall t v m', external_call ef ge args m t v m' -> exists ev, t = [ev] /\ oom_event ev).
-
 (** * The runtime *)
 
 (* Assumed behaviour of the external functions; each has an [extcall_properties] model. *)

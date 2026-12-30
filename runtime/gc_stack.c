@@ -159,7 +159,7 @@ void abort_with(char *s) {
   exit(1);
 }
 
-/* External call modelled as the out-of-memory event of theories/Codegen/Harness.v; exits with 2. */
+/* External call modelled as the out-of-memory event of theories/Codegen/LambdaANF_to_C_rel.v; exits with 2. */
 void certirocq_out_of_memory(void) {
   fprintf(stderr, "certirocq: out of memory\n");
   exit(2);
