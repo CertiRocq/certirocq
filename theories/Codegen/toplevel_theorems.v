@@ -24,18 +24,10 @@ Section Refinement.
 
   Local Notation ge := (globalenv p).
 
-  (* A call of the collector that never returns: the collector has aborted the program *)
-  Definition gc_aborted (s : Clight.state) : Prop :=
-    exists b fd args k m1,
-      Genv.find_symbol ge gcRootsId = Some b /\
-      Genv.find_funct_ptr ge b = Some fd /\
-      s = Callstate fd args k m1 /\
-      forall t w m', ~ star step2 ge s t (Returnstate w k m').
-
   (* Its collector, with the invariant [gc_inv], and its pointer test meet their
-     specifications. A call of the collector returns with room, or it aborts the program. *)
-  Context (gc_inv : heap -> mem -> block -> Z -> Prop)
-          (Hgc : collector_ok cenv unboxed ge gc_inv gc_aborted)
+     specifications. A call of the collector returns with room, or reaches a state in [aborted]. *)
+  Context (gc_inv : heap -> mem -> block -> Z -> Prop) (aborted : Clight.state -> Prop)
+          (Hgc : collector_ok cenv unboxed ge gc_inv aborted)
           (Hptr : is_ptr_spec ge).
 
   (* The thread info at [tb, tofs] is set up in the memory [m] *)
@@ -59,13 +51,13 @@ Section Refinement.
       forall k, is_call_cont k ->
                 star step2 ge (Callstate fd args k m1) E0 (Returnstate w k m').
 
-  (* The same call reaches a call of the collector that never returns *)
+  (* The same call reaches a state in which the collector has aborted the program *)
   Definition collector_aborts_in (id : ident) (args : list Values.val) (m1 : mem) : Prop :=
     exists b fd,
       Genv.find_symbol ge id = Some b /\
       Genv.find_funct_ptr ge b = Some fd /\
       forall k, is_call_cont k ->
-                exists s, star step2 ge (Callstate fd args k m1) E0 s /\ gc_aborted s.
+                exists s, star step2 ge (Callstate fd args k m1) E0 s /\ aborted s.
 
   (* The same call makes [n] steps *)
   Definition call_steps (id : ident) (args : list Values.val) (m1 : mem) (n : nat) : Prop :=
@@ -125,7 +117,7 @@ Section Refinement.
   Proof.
     intros Hcl Hub Hid Hcomp Hmk.
     destruct (compile_correct (fuel := fuel) (trace := trace)
-                              _ _ _ _ _ _ _ _ _ _ _ _ gc_inv gc_aborted Hcomp Hmk Hid Hub Hcl
+                              _ _ _ _ _ _ _ _ _ _ _ _ gc_inv aborted Hcomp Hmk Hid Hub Hcl
                               (bodyId_ok e Hid) Hgc Hptr)
       as (b & body & Hb & Hbody & _ & Hcorrect).
     intros v c t Hstep.
@@ -149,7 +141,7 @@ Section Refinement.
   Proof.
     intros Hcl Hub Hid Hcomp Hmk Hdiv n.
     destruct (compile_correct (fuel := fuel) (trace := trace)
-                              _ _ _ _ _ _ _ _ _ _ _ _ gc_inv gc_aborted Hcomp Hmk Hid Hub Hcl
+                              _ _ _ _ _ _ _ _ _ _ _ _ gc_inv aborted Hcomp Hmk Hid Hub Hcl
                               (bodyId_ok e Hid) Hgc Hptr)
       as (b & body & Hb & Hbody & _ & Hcorrect).
     destruct (fuel_for_steps e n) as [c Hc]. destruct (Hdiv c) as [t Hstep].
@@ -235,7 +227,7 @@ Section Refinement.
     destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp2 Hrt Hhas2)
       as (tmp2 & Htmp2 & Himp2 & Hprog2).
     destruct (link_correct (fuel := fuel) (trace := trace)
-                           nparam prims1 prims2 cenv unboxed tmp1 tmp2 ge gc_inv gc_aborted lf x e1 e2
+                           nparam prims1 prims2 cenv unboxed tmp1 tmp2 ge gc_inv aborted lf x e1 e2
                            id1 id2
                            Hprog1 Hprog2 Htmp1 Htmp2 Hnparam Hid1 Hub1 Hcl1 Hid2 Hub2
                            Hfv2 Hfuns2)
@@ -284,7 +276,7 @@ Section Refinement.
     destruct (compile_program_ok _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp2 Hrt Hhas2)
       as (tmp2 & Htmp2 & Himp2 & Hprog2).
     destruct (link_correct (fuel := fuel) (trace := trace)
-                           nparam prims1 prims2 cenv unboxed tmp1 tmp2 ge gc_inv gc_aborted lf x e1 e2
+                           nparam prims1 prims2 cenv unboxed tmp1 tmp2 ge gc_inv aborted lf x e1 e2
                            id1 id2
                            Hprog1 Hprog2 Htmp1 Htmp2 Hnparam Hid1 Hub1 Hcl1 Hid2 Hub2
                            Hfv2 Hfuns2)

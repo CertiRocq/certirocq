@@ -442,3 +442,17 @@ Section Relation.
                       [Vlong i] m E0 Vfalse m).
 
 End Relation.
+
+(** * Running out of memory *)
+
+(* The collector reports that memory ran out *)
+Definition oom_name : String.string := "certirocq_out_of_memory".
+Definition oom_event (ev : event) : Prop := exists n, ev = Event_syscall oom_name [] (EVint n).
+
+(* About to call an external function that emits an out-of-memory event. The final theorems
+   use it for [aborted]. *)
+Definition gc_oom (ge : genv) (s : Clight.state) : Prop :=
+  exists ef tys ty cc args k m,
+    s = Callstate (External ef tys ty cc) args k m /\
+    (exists t v m', external_call ef ge args m t v m') /\
+    (forall t v m', external_call ef ge args m t v m' -> exists ev, t = [ev] /\ oom_event ev).

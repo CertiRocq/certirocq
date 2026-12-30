@@ -14,8 +14,8 @@ Require Import LambdaANF.term LambdaANF.eval.
 From CertiRocq.LambdaBox_to_LambdaANF Require Import anf_cenv.
 From CertiRocq.Compiler Require Import metarocq_pipeline pipeline pipeline_correctness string_value
   string_layout.
-From CertiRocq.Codegen Require Import toplevel Behaviors_determ Harness Harness_correct
-  Clight_to_Asm pipeline_correctness_C.
+From CertiRocq.Codegen Require Import toplevel Behaviors_determ LambdaANF_to_C_rel Harness
+  Harness_correct Clight_to_Asm pipeline_correctness_C.
 
 Import ListNotations.
 
