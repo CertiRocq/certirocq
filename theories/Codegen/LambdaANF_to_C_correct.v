@@ -3075,7 +3075,9 @@ Section Correct.
         { split.
           - intros o Ho. change (size_chunk Mfloat64) with 8 in Ho.
             eapply Mem.perm_store_1; [exact Hm0 |]. apply Hfp. lia.
-          - change (align_chunk Mfloat64) with 4. destruct Hfa as [q Hq]. exists (2 * q + 2). lia. }
+          - eapply Z.divide_trans; [apply Memdata.align_size_chunk_divides |].
+            change (size_chunk Mfloat64) with 8.
+            apply Z.divide_add_r; [exact Hfa | exists 1; reflexivity]. }
         exists m'. split; [| split; [| split; [| split]]].
         + unfold prim_val. cbn [projT1 projT2]. eapply runs_seq; [exact Hnew |].
           eapply runs_store_float.

@@ -1,23 +1,22 @@
 ; The theories of the compiler, without its proofs: the rules below load the pipeline,
 ; and as they are sandboxed, they must depend on all the theories that it needs, which
 ; are computed with rocq dep. They read them from this file, one per line, relative
-; to this directory.
+; to this directory. With -p rocq-certirocqc the theories are installed instead:
+; the globs match no local targets, so there is no workspace closure to track.
 (rule
  (targets compiler_theories)
  (deps
   vo_closure.awk
+  (:roots
+   (glob_files %{workspace_root}/theories/Compiler/pipeline.vo)
+   (glob_files %{workspace_root}/theories/Common/Pipeline_utils.vo))
   (:sources (glob_files_rec %{workspace_root}/theories/*.v)))
  (action
   (with-stdout-to
    %{targets}
    (pipe-stdout
     (run rocq dep -R %{workspace_root}/theories CertiRocq %{sources})
-    (run
-     awk
-     -f
-     vo_closure.awk
-     -v
-     "roots=%{workspace_root}/theories/Compiler/pipeline.vo %{workspace_root}/theories/Common/Pipeline_utils.vo")))))
+    (run awk -f vo_closure.awk -v "roots=%{roots}")))))
 
 ; The compiler, compiled to C by the CertiRocq plugin. The rule uses the theories and
 ; the plugin of the build directory, without installing them: it depends on the files

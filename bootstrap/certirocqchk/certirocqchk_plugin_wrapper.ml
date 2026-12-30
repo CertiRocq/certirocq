@@ -12,9 +12,10 @@ external certirocqchk_wrapper :
   Config0.checker_flags -> bool -> Obj.t -> Ast0.Env.program -> bool = "certirocqchk_wrapper"
 let info s = Feedback.msg_info (Pp.str s)
 
-let msg_info s =
-  let s = Caml_bytestring.caml_string_of_bytestring s in
-  Feedback.msg_info (str s)
+(* Messages from the remapped checker can be primitive strings. *)
+let message s = Caml_bytestring.caml_string_of_bytestring (Repr.out_bytestring s)
+
+let msg_info s = Feedback.msg_info (str (message s))
   
 let _ = Callback.register "rocq_msg_info" msg_info
 (* The compiled code calls it on a thread of its own, where an exception would not be
@@ -22,7 +23,7 @@ let _ = Callback.register "rocq_msg_info" msg_info
 let error = ref None
 
 let user_error s =
-  if !error = None then error := Some (Caml_bytestring.caml_string_of_bytestring s)
+  if !error = None then error := Some (message s)
 
 let _ = Callback.register "rocq_user_error" user_error
 
@@ -31,8 +32,7 @@ let raise_error () =
   | None -> ()
   | Some s -> error := None; CErrors.user_err (str s)
 
-let msg_debug s = 
-  Feedback.msg_debug (str (Caml_bytestring.caml_string_of_bytestring s))
+let msg_debug s = Feedback.msg_debug (str (message s))
   
 let _ = Callback.register "rocq_msg_debug" msg_debug
 

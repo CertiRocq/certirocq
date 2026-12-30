@@ -14,9 +14,10 @@ let converts_names = true
 let bytestring (s : Bytestring.String.t) : Bytestring.String.t =
   Obj.magic (Caml_bytestring.caml_string_of_bytestring s)
 
-(* A bytestring of the compiled code, as a list of bytes *)
-let out_bytestring (s : Bytestring.String.t) : Bytestring.String.t =
-  let o = Obj.repr s in
-  if Obj.is_block o && Obj.tag o = Obj.string_tag then
-    Caml_bytestring.bytestring_of_caml_string (Obj.obj o)
+(* Messages can be flat strings in the checker's heap or lists of bytes. *)
+external is_flat_string : Bytestring.String.t -> bool = "certirocqchk_is_flat_string" [@@noalloc]
+
+let out_bytestring s =
+  if is_flat_string s then
+    Caml_bytestring.bytestring_of_caml_string (Obj.magic s)
   else s

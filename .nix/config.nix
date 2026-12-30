@@ -32,8 +32,7 @@ in
   ## and `.nix/coq-overlays`
   ## Will determine the default main-job of the bundles defined below
   attribute = "CertiRocq";
-
-  no-rocq-yet = true;
+  shell-attribute = "CertiRocq-tests";
 
   ## Maybe the shortname of the library is different from
   ## the name of the nixpkgs attribute, if so, set it here:
@@ -42,10 +41,10 @@ in
   default-bundle = "default";
   ## When generating GitHub Action CI, one workflow file
   ## will be created per bundle
-  bundles."default" = { coqPackages = {
+  bundles."default" = { rocqPackages = {
       coq.override.version = "9.1";
       compcert.job = false;
-      compcert.override.version = "3.17";
+      compcert.override.version = "3.18";
       wasmcert.job = false;
       wasmcert.override.version = "v2.2.2";
       ExtLib.job = false;
@@ -55,49 +54,41 @@ in
       # without them).
       equations.job = false;
       equations.override.version = "1.3.1+9.1";
-      # MetaRocq's 9.1 branch, or the version a PR's description asks for (see
-      # metarocqVersion above), built with dune by its overlay in
-      # .nix/coq-overlays/metarocq (a copy of that branch's).
+      # The split packages use metarocq-unstable, derived from this same override.
       metarocq.job = false;
       metarocq.override.version = metarocqVersion;
       # One job per MetaRocq package that CertiRocq uses, which builds (and
       # caches) the packages they depend on.
       metarocq-erasure.job = true;
+      metarocq-erasure.overrideAttrs = _: {
+        enableParallelBuilding = false;
+      };
       metarocq-safechecker.job = true;
-      # The theories of the .vo reader, which bootstrap/voreader compiles: the
-      # main branch of MetaRocq/vo-checker, or the version a PR's description asks
-      # for (see vocheckerVersion above), built by its overlay in
-      # .nix/coq-overlays/metarocq-vo-checker (a copy of vo-checker's).
-      metarocq-vo-checker.job = true;
-      metarocq-vo-checker.override.version = vocheckerVersion;
-      # theories/ alone, into dune's shared cache, from which the CertiRocq and
-      # CertiRocq-bootstrap jobs start: a PR that does not change theories/ reuses the
-      # cached build (see the CertiRocq overlay).
-      CertiRocq-theories.job = true;
-      # CertiRocq with bootstrap = true, see its overlay.
-      CertiRocq-bootstrap.job = true;
-    }; rocqPackages = {
+      metarocq-safechecker.overrideAttrs = _: {
+        enableParallelBuilding = false;
+      };
+      vochecker.job = true;
+      vochecker.override.version = vocheckerVersion;
+      vochecker.overrideAttrs = old: {
+        # MarshalWriteCorrect.v is memory-heavy; parallel Rocq compiles can OOM on CI runners.
+        enableParallelBuilding = false;
+        preBuild = (old.preBuild or "") + ''
+          ulimit -s unlimited || true
+        '';
+        doCheck = true;
+        checkPhase = ''
+          runHook preCheck
+          dune build -p rocq-metarocq-vo-checker @runtest -j 1
+          runHook postCheck
+        '';
+      };
       rocq-core.override.version = "9.1";
     };
   };
 
   bundles."default".push-branches = ["main"];
-  ## genNixActions makes the workflow run on pull_request_target, and on
-  ## pull_request only for changes to the workflow file.  GitHub no longer
-  ## starts the pull_request_target runs (startup_failure).  After regenerating
-  ## .github/workflows/nix-action-default.yml, replace its pull_request and
-  ## pull_request_target triggers by a plain, unfiltered pull_request one, as
-  ## in MetaRocq, so that each PR runs the workflow of its own branch (fork
-  ## PRs then cannot push to the cachix caches, but are still built), with
-  ## the "edited" type, and add back its top-level env PR_BODY (the PR's
-  ## description, which chooses the MetaRocq and vo-checker versions: see
-  ## metarocqVersion above).  The metarocq-vo-checker job, and the dependencies of the
-  ## CertiRocq and CertiRocq-bootstrap jobs on it and on CertiRocq-theories, are
-  ## also added by hand.  So is, until coq-nix-toolbox has it, the step
-  ## "Determine which commit to test" of each job: its trial merge with the base
-  ## gets a git identity (the runners have none, and git merge needs one even
-  ## with --no-commit: without it, the step tested the head of the PR instead of
-  ## its merge), and it warns when it tests the head.
+  # The workflow is maintained by hand: it tests both the Dune workspace
+  # and the split nixpkgs packages, and passes PR_BODY for version selection.
 
   ## Cachix caches to use in CI
   ## Below we list some standard ones

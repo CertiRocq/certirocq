@@ -9,3 +9,4 @@ let program p = p
    taken as MetaRocq's quotation shares them *)
 let converts_names = false
 let bytestring s = s
+let out_bytestring s = s

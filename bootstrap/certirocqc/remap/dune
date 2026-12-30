@@ -9,18 +9,16 @@
  (targets compiler_theories)
  (deps
   ../vo_closure.awk
+  (:roots
+   (glob_files %{workspace_root}/theories/Compiler/pipeline.vo)
+   (glob_files %{workspace_root}/theories/Common/Pipeline_utils.vo))
   (:sources (glob_files_rec %{workspace_root}/theories/*.v)))
  (action
   (with-stdout-to
    %{targets}
    (pipe-stdout
     (run rocq dep -R %{workspace_root}/theories CertiRocq %{sources})
-    (run
-     awk
-     -f
-     ../vo_closure.awk
-     -v
-     "roots=%{workspace_root}/theories/Compiler/pipeline.vo %{workspace_root}/theories/Common/Pipeline_utils.vo")))))
+    (run awk -f ../vo_closure.awk -v "roots=%{roots}")))))
 
 ; The compilation of .., with the remapping, at the same optimization level
 (rule
