@@ -31,13 +31,16 @@ $ opam repo add rocq-released https://rocq-prover.org/opam/released
 Whenever you open a new terminal, run
 `eval $(opam env --switch=certirocq --set-switch)` again to use this switch.
 
-## 3. Pin MetaRocq
+## 3. Pin MetaRocq and vo-checker
 
-CertiRocq currently depends on a version of MetaRocq that has not been
-released yet. Pin MetaRocq to its `9.1` branch:
+CertiRocq currently depends on versions of MetaRocq and of
+[vo-checker](https://github.com/MetaRocq/vo-checker) (the .vo reader that
+`bootstrap/voreader` compiles) that have not been released yet. Pin MetaRocq
+to its `9.1` branch and vo-checker to its `main` branch:
 
 ```console
 $ opam pin add --no-action -y git+https://github.com/MetaRocq/metarocq.git#9.1
+$ opam pin add --no-action -y git+https://github.com/MetaRocq/vo-checker.git#main
 ```
 
 ## 4. Install the dependencies
