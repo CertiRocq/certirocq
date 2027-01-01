@@ -394,12 +394,14 @@ Section Relation.
           store_words m0 (free_block h) (free_start h + 8) ws = Some m' ->
           gc_inv (alloc_block h (Z.of_nat (length ws))) m' tb tofs;
       (* So are a header with an ordinal that the collector does not look inside ([No_scan]
-         in [gc_stack.h]) and [n] words that are integers *)
+         in [gc_stack.h]) and [n] words that are integers, written into a free space that
+         is writable *)
       gc_alloc_raw : forall h m m' tb tofs ord n,
           gc_inv h m tb tofs ->
           max_block_ordinal < ord <= 255 ->
           0 < n ->
           free_start h + 8 * (n + 1) <= free_end h ->
+          Mem.range_perm m (free_block h) (free_start h) (free_end h) Cur Writable ->
           Mem.unchanged_on (fun b o => ~ (b = free_block h /\
                                           free_start h <= o < free_start h + 8 * (n + 1))) m m' ->
           (forall b o k p, Mem.perm m b o k p -> Mem.perm m' b o k p) ->
